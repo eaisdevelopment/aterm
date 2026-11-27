@@ -1,0 +1,265 @@
+"""Native GTK 3 dialogs and the message text they present.
+
+The text builders are pure so the contract (naming the session and its
+processes) is testable without a display; the wrappers are thin.
+"""
+
+from __future__ import annotations
+
+import os
+from typing import Sequence
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk  # noqa: E402
+
+MAX_DISPLAY_NAME = 200
+
+
+def validate_display_name(name: str) -> str | None:
+    """Return an error message, or ``None`` when the name is acceptable."""
+    if not isinstance(name, str):
+        return "Name must be text."
+    stripped = name.strip()
+    if not stripped:
+        return "Name cannot be empty."
+    if len(stripped) > MAX_DISPLAY_NAME:
+        return f"Name is too long (maximum {MAX_DISPLAY_NAME} characters)."
+    return None
+
+
+def close_confirmation_text(
+    terminal_name: str,
+    session_name: str,
+    processes: Sequence[str] = (),
+    *,
+    live: bool = True,
+) -> tuple[str, str]:
+    """Build the close-confirmation title and detail.
+
+    A live session's detail must make clear that the session and its processes
+    end, and that nothing else is affected (§5.4). An ended tab is only a
+    metadata removal and must not claim to end a running session.
+    """
+    if not live:
+        title = f"Remove {terminal_name}?"
+        detail = (
+            f"The tmux session {session_name} has already ended. Removing this "
+            "tab only removes the ATerm entry.\n\nOther terminals and sessions "
+            "are not affected."
+        )
+        return title, detail
+
+    title = f"Close {terminal_name}?"
+    detail = (
+        f"This will end the tmux session {session_name} and every process "
+        "running in it.\n\nOther terminals and sessions are not affected."
+    )
+    names = [
+        process.strip()
+        for process in processes
+        if isinstance(process, str) and process.strip()
+    ]
+    if names:
+        detail += "\n\nRunning processes:\n" + "\n".join(
+            f"  • {name}" for name in names
+        )
+    return title, detail
+
+
+def confirm_close(
+    parent,
+    terminal_name: str,
+    session_name: str,
+    processes: Sequence[str] = (),
+    *,
+    live: bool = True,
+) -> bool:
+    """Show a modal confirmation; return True only on explicit confirmation."""
+    title, detail = close_confirmation_text(
+        terminal_name, session_name, processes, live=live
+    )
+    dialog = Gtk.MessageDialog(
+        transient_for=parent,
+        modal=True,
+        destroy_with_parent=True,
+        message_type=Gtk.MessageType.WARNING,
+        buttons=Gtk.ButtonsType.NONE,
+        text=title,
+        secondary_text=detail,
+    )
+    dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+    dialog.add_button("Close Terminal", Gtk.ResponseType.OK)
+    dialog.set_default_response(Gtk.ResponseType.CANCEL)
+    response = dialog.run()
+    dialog.destroy()
+    return response == Gtk.ResponseType.OK
+
+
+def show_error(parent, title: str, detail: str) -> None:
+    """Show a modal error dialog."""
+    dialog = Gtk.MessageDialog(
+        transient_for=parent,
+        modal=True,
+        destroy_with_parent=True,
+        message_type=Gtk.MessageType.ERROR,
+        buttons=Gtk.ButtonsType.CLOSE,
+        text=title,
+        secondary_text=detail,
+    )
+    dialog.run()
+    dialog.destroy()
+
+
+def confirm(parent, title: str, detail: str, ok_label: str = "OK") -> bool:
+    """Ask for explicit confirmation; Cancel is the default."""
+    dialog = Gtk.MessageDialog(
+        transient_for=parent,
+        modal=True,
+        destroy_with_parent=True,
+        message_type=Gtk.MessageType.WARNING,
+        buttons=Gtk.ButtonsType.NONE,
+        text=title,
+        secondary_text=detail,
+    )
+    dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+    dialog.add_button(ok_label, Gtk.ResponseType.OK)
+    dialog.set_default_response(Gtk.ResponseType.CANCEL)
+    response = dialog.run()
+    dialog.destroy()
+    return response == Gtk.ResponseType.OK
+
+
+def save_changes_text(file_name: str) -> tuple[str, str]:
+    """Title and detail for the unsaved-changes prompt."""
+    title = f"Save changes to {file_name}?"
+    detail = (
+        "This file has unsaved edits.\n\n"
+        "Save writes them to disk and closes the tab. Discard closes the tab "
+        "and loses them. Cancel keeps the tab open."
+    )
+    return title, detail
+
+
+def conflict_text(path: str) -> tuple[str, str]:
+    """Title and detail for the "file changed underneath you" prompt."""
+    name = path.rsplit("/", 1)[-1] or path
+    title = f"{name} changed on disk"
+    detail = (
+        "This file was changed by something else while you were editing it.\n\n"
+        "Overwrite replaces the file with your edits. Reload discards your "
+        "edits and shows the version on disk. Cancel keeps your edits and "
+        "writes nothing."
+    )
+    return title, detail
+
+
+def ask_save_changes(parent, file_name: str) -> str:
+    """Ask what to do about unsaved edits: save, discard, or cancel."""
+    title, detail = save_changes_text(file_name)
+    dialog = Gtk.MessageDialog(
+        transient_for=parent,
+        modal=True,
+        destroy_with_parent=True,
+        message_type=Gtk.MessageType.QUESTION,
+        buttons=Gtk.ButtonsType.NONE,
+        text=title,
+        secondary_text=detail,
+    )
+    dialog.add_button("Save", Gtk.ResponseType.OK)
+    dialog.add_button("Discard", Gtk.ResponseType.REJECT)
+    dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+    dialog.set_default_response(Gtk.ResponseType.OK)
+    response = dialog.run()
+    dialog.destroy()
+    if response == Gtk.ResponseType.OK:
+        return "save"
+    if response == Gtk.ResponseType.REJECT:
+        return "discard"
+    return "cancel"
+
+
+def ask_conflict(parent, path: str) -> str:
+    """Ask how to resolve a file that changed while it was being edited."""
+    title, detail = conflict_text(path)
+    dialog = Gtk.MessageDialog(
+        transient_for=parent,
+        modal=True,
+        destroy_with_parent=True,
+        message_type=Gtk.MessageType.WARNING,
+        buttons=Gtk.ButtonsType.NONE,
+        text=title,
+        secondary_text=detail,
+    )
+    dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+    dialog.add_button("Reload from Disk", Gtk.ResponseType.REJECT)
+    dialog.add_button("Overwrite File", Gtk.ResponseType.OK)
+    dialog.set_default_response(Gtk.ResponseType.CANCEL)
+    response = dialog.run()
+    dialog.destroy()
+    if response == Gtk.ResponseType.OK:
+        return "overwrite"
+    if response == Gtk.ResponseType.REJECT:
+        return "reload"
+    return "cancel"
+
+
+def ask_save_path(parent, current_path: str) -> str | None:
+    """Choose a path for Save As; ``None`` when the user cancels."""
+    dialog = Gtk.FileChooserDialog(
+        title="Save As",
+        transient_for=parent,
+        action=Gtk.FileChooserAction.SAVE,
+    )
+    dialog.add_buttons(
+        "Cancel", Gtk.ResponseType.CANCEL, "Save", Gtk.ResponseType.OK
+    )
+    dialog.set_do_overwrite_confirmation(True)
+    dialog.set_current_name(os.path.basename(current_path) or "untitled.txt")
+    folder = os.path.dirname(current_path)
+    if folder and os.path.isdir(folder):
+        dialog.set_current_folder(folder)
+    dialog.set_default_response(Gtk.ResponseType.OK)
+    response = dialog.run()
+    path = dialog.get_filename() if response == Gtk.ResponseType.OK else None
+    dialog.destroy()
+    return path
+
+
+def ask_display_name(parent, title: str, initial: str = "") -> str | None:
+    """Prompt for a display name; return the stripped name or ``None``."""
+    dialog = Gtk.Dialog(
+        title=title,
+        transient_for=parent,
+        modal=True,
+        destroy_with_parent=True,
+    )
+    dialog.add_buttons(
+        "Cancel",
+        Gtk.ResponseType.CANCEL,
+        "OK",
+        Gtk.ResponseType.OK,
+    )
+    dialog.set_default_response(Gtk.ResponseType.OK)
+
+    entry = Gtk.Entry(text=initial)
+    entry.set_activates_default(True)
+    entry.select_region(0, -1)
+    dialog.get_content_area().add(entry)
+    entry.show()
+
+    result: str | None = None
+    while True:
+        response = dialog.run()
+        if response != Gtk.ResponseType.OK:
+            break
+        candidate = entry.get_text().strip()
+        error = validate_display_name(candidate)
+        if error is None:
+            result = candidate
+            break
+        show_error(dialog, "Invalid name", error)
+
+    dialog.destroy()
+    return result

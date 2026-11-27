@@ -1,0 +1,42 @@
+# Repository Guidelines
+
+ATerm is a Python 3 + GTK 3 desktop application with an in-progress implementation and no Git history in this directory yet.
+
+## Project Structure & Module Organization
+
+The package is flat at the repository root so `python3 -m aterm` runs without installation:
+
+- `aterm/__main__.py` — entry point; dependency bootstrap runs before GUI imports.
+- `aterm/model.py` — persisted entities (`Group`, `Project`, `Terminal`) and runtime state.
+- `aterm/config.py` — XDG path, validation, and atomic JSON replacement.
+- `aterm/tmux.py` — dedicated-server argv construction and bounded metadata execution.
+- `aterm/terminal.py` — terminal creation order and the VTE attachment tab.
+- `aterm/navigator.py` — groups/projects tree; only projects are selectable.
+- `aterm/workspace.py` — one notebook per project in a `Gtk.Stack`.
+- `aterm/viewer.py` — text viewer, its GIO monitor, and atomic saves (`specs/003-file-editing/`).
+- `aterm/sets.py`, `aterm/files.py` — saved-set store and the on-demand file tree.
+- `aterm/deps.py`, `aterm/dialogs.py`, `aterm/app.py` — startup checks, dialogs, application shell.
+- `aterm/icons.py`, `packaging/icons/` — the app mark (16–512 px) and the GTK default-icon wiring.
+- `bin/aterm` — launcher; `packaging/aterm.desktop.in` — desktop entry template.
+- `tests/unit/` — pytest suite; `tests/acceptance/` — manual A–F checklists and results.
+
+Keep configuration/model/tmux logic separate from widget code. Do not add abstractions for hypothetical platforms.
+
+## Build, Test, and Development Commands
+
+- Run: `python3 -m aterm` (repo root) or `bin/aterm` (any cwd).
+- Test: `python3 -m pytest -q`.
+- No build or install: use `/usr/bin/python3`; PEP 668 and the missing `python3.12-venv` rule out pip/venv workflows.
+- Isolate destructive tests with `XDG_CONFIG_HOME` and `TMUX_TMPDIR` set before launch.
+
+## Coding Style & Naming Conventions
+
+Python 3.12, standard library plus PyGObject. Use 4-space indentation, type hints on public functions, and module/class docstrings that state the invariant being protected. Keep tmux subprocess calls as argument arrays (never `shell=True`) and run blocking work off the GTK main thread. Follow the conventions in adjacent modules.
+
+## Testing Guidelines
+
+Use pytest for display-free logic (model invariants, config atomicity/preservation, tmux argv/parsing, dependency messages, monitor filtering). GTK widget tests may run on a live display and must skip cleanly when none is available. The specification's §10 tables A–F remain manual acceptance on the real integrated application; unit tests supplement but never replace them. Report the display server exercised (X11 or Wayland).
+
+## Commit & Pull Request Guidelines
+
+Use short, imperative commit subjects such as `Document local setup`. In pull requests, summarize the change and report the checks you ran. Link the issue when one exists and attach screenshots or sample output when they help reviewers verify a visible change.

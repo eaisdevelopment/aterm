@@ -1,0 +1,138 @@
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Vte", "2.91")
+
+import pytest
+from gi.repository import Gtk
+
+from aterm.model import Project, Terminal
+from aterm.terminal import TerminalTab
+
+
+def _display_available() -> bool:
+    result = Gtk.init_check()
+    return bool(result[0]) if isinstance(result, tuple) else bool(result)
+
+
+pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
+
+
+def _tab() -> TerminalTab:
+    project = Project(id="p_1", name="One", path="/tmp/one")
+    terminal = Terminal(id="t_1", name="Terminal 1")
+    return TerminalTab(project, terminal, "/home/dev/.local/bin/tmux")
+
+
+def test_initial_state_is_the_terminal_page():
+    tab = _tab()
+    try:
+        assert tab.state() == "terminal"
+        assert tab.widget.get_visible_child_name() == "terminal"
+    finally:
+        tab.destroy()
+
+
+def test_show_ended_switches_to_status_and_hides_reattach():
+    tab = _tab()
+    try:
+        tab.show_ended("Session ended. It was not recovered.")
+        assert tab.state() == "ended"
+        assert tab.widget.get_visible_child_name() == "status"
+        assert tab.status_text() == "Session ended. It was not recovered."
+        assert tab.reattach_visible() is False
+    finally:
+        tab.destroy()
+
+
+def test_show_detached_offers_a_reattach_action():
+    tab = _tab()
+    called = []
+    try:
+        tab.show_detached(lambda: called.append("reattach"))
+        assert tab.state() == "detached"
+        assert tab.widget.get_visible_child_name() == "status"
+        assert tab.reattach_visible() is True
+        tab.click_reattach()
+        assert called == ["reattach"]
+    finally:
+        tab.destroy()
+
+
+def test_show_terminal_returns_to_the_terminal_page():
+    tab = _tab()
+    try:
+        tab.show_ended("ended")
+        tab.show_terminal()
+        assert tab.state() == "terminal"
+        assert tab.widget.get_visible_child_name() == "terminal"
+    finally:
+        tab.destroy()
+
+
+def test_show_detached_can_explain_why_the_client_exited():
+    tab = _tab()
+    try:
+        tab.show_detached(
+            lambda: None,
+            message="Attachment client exited (exit 7). The session is still running.",
+        )
+        assert "exit 7" in tab.status_text()
+        assert "still running" in tab.status_text()
+    finally:
+        tab.destroy()
+
+
+def test_show_unknown_offers_a_retry_action():
+    tab = _tab()
+    called = []
+    try:
+        tab.show_unknown(lambda: called.append("retry"))
+        assert tab.state() == "unknown"
+        assert tab.reattach_visible() is True
+        assert "could not be verified" in tab.status_text().lower()
+        tab.click_reattach()
+        assert called == ["retry"]
+    finally:
+        tab.destroy()
+
+
+def test_child_exit_is_inert_after_handlers_are_disconnected():
+    project = Project(id="p_1", name="One", path="/tmp/one")
+    terminal = Terminal(id="t_1", name="Terminal 1")
+    exits = []
+    tab = TerminalTab(
+        project,
+        terminal,
+        "/home/dev/.local/bin/tmux",
+        on_exit=exits.append,
+    )
+    try:
+        tab.disconnect_handlers()
+        tab._on_child_exited(None, 0)
+        assert exits == []
+    finally:
+        tab.destroy()
+
+
+def test_show_ended_clears_a_previous_reattach_action():
+    tab = _tab()
+    called = []
+    try:
+        tab.show_detached(lambda: called.append("reattach"))
+        tab.show_ended("ended")
+        tab.click_reattach()
+        assert called == []
+        assert tab.reattach_visible() is False
+    finally:
+        tab.destroy()
+
+
+def test_vte_scrollback_is_bounded():
+    tab = _tab()
+    try:
+        tab._create_vte()
+        assert tab._vte is not None
+        assert tab._vte.get_scrollback_lines() == 5000
+    finally:
+        tab.destroy()

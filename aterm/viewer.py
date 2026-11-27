@@ -1,0 +1,516 @@
+"""Text viewer that can be edited and saved in place.
+
+Reads are monitored so an open file follows changes made outside ATerm; writes
+happen only when the user saves. Saves are atomic (temporary file in the same
+directory, then replace) and preserve the target's permission bits.
+"""
+
+from __future__ import annotations
+
+import os
+import stat as stat_module
+import tempfile
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
+
+DEBOUNCE_MS = 120
+DIRTY_MARK = "●"
+
+
+class ViewerError(Exception):
+    """A file cannot be shown as text."""
+
+
+class SaveError(Exception):
+    """A save failed."""
+
+
+class SaveConflictError(SaveError):
+    """The file changed on disk since it was loaded or last saved."""
+
+
+class SaveRefusedError(SaveError):
+    """This viewer is not editable, so it refuses to write."""
+
+
+def decode_text(data: bytes) -> str:
+    """Decode strict UTF-8; reject binary content (NUL bytes)."""
+    if not isinstance(data, (bytes, bytearray)):
+        raise ViewerError("file content is not bytes")
+    raw = bytes(data)
+    if b"\x00" in raw:
+        raise ViewerError("unsupported binary file")
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ViewerError(f"unsupported text encoding: {exc}") from exc
+
+
+def read_text_file(path: str) -> str:
+    try:
+        with open(path, "rb") as handle:
+            data = handle.read()
+    except FileNotFoundError as exc:
+        raise ViewerError(f"{path}: file was deleted or does not exist") from exc
+    except IsADirectoryError as exc:
+        raise ViewerError(f"{path}: is a directory, not a text file") from exc
+    except PermissionError as exc:
+        raise ViewerError(f"{path}: permission denied") from exc
+    except OSError as exc:
+        raise ViewerError(f"{path}: {exc.strerror or exc}") from exc
+    return decode_text(data)
+
+
+def disk_signature(path: str) -> tuple[int, int] | None:
+    """Cheap identity for "did this file change since we looked" checks."""
+    try:
+        info = os.stat(path)
+    except OSError:
+        return None
+    return (info.st_mtime_ns, info.st_size)
+
+
+def write_text_atomic(path: str, text: str, mode: int | None = None) -> None:
+    """Write ``text`` to ``path`` without ever exposing a partial file."""
+    directory = os.path.dirname(os.path.abspath(path)) or "."
+    try:
+        descriptor, temporary = tempfile.mkstemp(
+            prefix=".aterm-edit.", suffix=".tmp", dir=directory
+        )
+    except OSError as exc:
+        raise SaveError(f"{path}: {exc.strerror or exc}") from exc
+    try:
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(text.encode("utf-8"))
+            handle.flush()
+            os.fsync(handle.fileno())
+        if mode is not None:
+            os.chmod(temporary, mode)
+        os.replace(temporary, path)
+    except OSError as exc:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise SaveError(f"{path}: {exc.strerror or exc}") from exc
+
+
+def classify_monitor_event(
+    open_path: str,
+    file_path: str | None,
+    other_path: str | None,
+    event: str,
+) -> str | None:
+    """Classify a monitor event for the open path.
+
+    Returns ``"reload"``, ``"lost"``, or ``None``. ``file`` is the event
+    source and ``other`` is the destination for rename/move events.
+    """
+    target = os.path.realpath(open_path)
+
+    def same(candidate: str | None) -> bool:
+        return candidate is not None and os.path.realpath(candidate) == target
+
+    if event in ("deleted", "moved-out"):
+        return "lost" if same(file_path) else None
+    if event in ("renamed", "moved"):
+        if same(other_path):
+            return "reload"
+        if same(file_path):
+            return "lost"
+        return None
+    if event in (
+        "created",
+        "changed",
+        "changes-done-hint",
+        "moved-in",
+        "attribute-changed",
+        "pre-unmount",
+    ):
+        return "reload" if (same(file_path) or same(other_path)) else None
+    return None
+
+
+class Debouncer:
+    def __init__(self, delay_ms: int, callback) -> None:
+        self._delay = delay_ms
+        self._callback = callback
+        self._source: int | None = None
+
+    def trigger(self) -> None:
+        self.cancel()
+        self._source = GLib.timeout_add(self._delay, self._fire)
+
+    def _fire(self) -> bool:
+        self._source = None
+        self._callback()
+        return False
+
+    def cancel(self) -> None:
+        if self._source is not None:
+            try:
+                GLib.source_remove(self._source)
+            except Exception:
+                pass
+            self._source = None
+
+
+class ViewerTab:
+    """A read-only text tab that reloads by path when the file changes."""
+
+    def __init__(
+        self,
+        path: str,
+        content: str | None = None,
+        *,
+        status: str | None = None,
+        debounce_ms: int = DEBOUNCE_MS,
+        on_dirty_changed=None,
+        on_save_requested=None,
+        on_save_as_requested=None,
+    ) -> None:
+        self.path = os.path.abspath(path)
+        self._watch_path = os.path.realpath(self.path)
+        self._content = content.encode("utf-8") if content is not None else b""
+        self._saved_text = content if content is not None else ""
+        self._editable = content is not None
+        self._dirty = False
+        self._applying = False
+        self._discard_pending = False
+        self.conflict_pending = False
+        self._disk = disk_signature(self.path) if self._editable else None
+        self._on_dirty_changed = on_dirty_changed
+        self._on_save_requested = on_save_requested
+        self._on_save_as_requested = on_save_as_requested
+        self.reload_count = 0
+        self._read_cancellable: Gio.Cancellable | None = None
+        self._monitor: Gio.FileMonitor | None = None
+        self._monitor_handler: int | None = None
+
+        self.widget = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.status_label = Gtk.Label()
+        self.status_label.set_xalign(0.0)
+        self.status_label.set_line_wrap(True)
+        self.status_label.set_margin_top(6)
+        self.status_label.set_margin_start(8)
+        self.status_label.set_margin_end(8)
+
+        self.save_button = Gtk.Button(label="Save")
+        self.save_button.set_tooltip_text("Save this file (Ctrl+S)")
+        self.save_button.set_sensitive(False)
+        self.save_button.set_margin_start(8)
+        self.save_button.set_margin_top(6)
+        self.save_button.set_margin_end(8)
+        self.save_button.connect("clicked", self._on_save_clicked)
+        self.toolbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        self.toolbar.pack_start(self.save_button, False, False, 0)
+        self.toolbar.set_halign(Gtk.Align.START)
+
+        self.text_view = Gtk.TextView()
+        self.text_view.set_editable(self._editable)
+        self.text_view.set_cursor_visible(self._editable)
+        self.text_view.set_monospace(True)
+        self.text_view.set_wrap_mode(Gtk.WrapMode.NONE)
+        # An editable GtkTextView carries its own undo stack and Ctrl+Z bindings;
+        # this GTK build exposes no explicit enable-undo setter.
+        self.text_view.get_buffer().connect("changed", self._on_buffer_changed)
+        self.text_view.connect("key-press-event", self._on_key_press)
+        if content is not None:
+            self._applying = True
+            try:
+                self.text_view.get_buffer().set_text(content)
+            finally:
+                self._applying = False
+
+        self.scrolled = Gtk.ScrolledWindow()
+        self.scrolled.set_policy(
+            Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC
+        )
+        self.scrolled.add(self.text_view)
+
+        if self._editable:
+            self.widget.pack_start(self.toolbar, False, False, 0)
+        self.widget.pack_start(self.status_label, False, False, 0)
+        self.widget.pack_start(self.scrolled, True, True, 0)
+        self.widget.show_all()
+        if not self._editable:
+            self.toolbar.hide()
+        if status:
+            self._set_status(status)
+        else:
+            self.status_label.hide()
+
+        self._debouncer = Debouncer(debounce_ms, self._reload)
+        self._start_monitor()
+
+    def text(self) -> str:
+        buffer = self.text_view.get_buffer()
+        return buffer.get_text(
+            buffer.get_start_iter(), buffer.get_end_iter(), True
+        )
+
+    # ---- editing -------------------------------------------------------
+
+    def is_editable(self) -> bool:
+        return self._editable
+
+    def is_dirty(self) -> bool:
+        return self._dirty
+
+    def _refresh_dirty(self) -> None:
+        dirty = self._editable and self.text() != self._saved_text
+        if dirty == self._dirty:
+            return
+        self._dirty = dirty
+        self.save_button.set_sensitive(dirty)
+        if self._on_dirty_changed is not None:
+            self._on_dirty_changed(dirty)
+
+    def _on_buffer_changed(self, _buffer) -> None:
+        if self._applying:
+            return
+        self._refresh_dirty()
+
+    def _on_save_clicked(self, _button) -> None:
+        if self._on_save_requested is not None:
+            self._on_save_requested()
+        else:
+            self._save_reporting_errors()
+
+    def _on_key_press(self, _widget, event):
+        if not self._editable:
+            return False
+        control = bool(event.state & Gdk.ModifierType.CONTROL_MASK)
+        if not control:
+            return False
+        if event.keyval in (Gdk.KEY_s, Gdk.KEY_S):
+            shift = bool(event.state & Gdk.ModifierType.SHIFT_MASK)
+            if shift:
+                if self._on_save_as_requested is not None:
+                    self._on_save_as_requested()
+                return True
+            if self._on_save_requested is not None:
+                self._on_save_requested()
+            else:
+                self._save_reporting_errors()
+            return True
+        return False
+
+    def _save_reporting_errors(self) -> None:
+        try:
+            self.save()
+        except SaveError as exc:
+            self._set_status(str(exc))
+
+    def save(self, force: bool = False) -> None:
+        """Write the buffer back to its file.
+
+        Raises SaveRefusedError for a viewer that is not editable,
+        SaveConflictError when the file changed underneath pending edits, and
+        SaveError when the write itself fails.
+        """
+        if not self._editable:
+            raise SaveRefusedError(
+                "This viewer is read-only, so it will not write the file."
+            )
+        text = self.text()
+        if text == self._saved_text and not force:
+            return
+        if not force and self.conflict_pending:
+            raise SaveConflictError(
+                "The file changed on disk while you were editing it."
+            )
+        if not force and self._disk is not None:
+            current = disk_signature(self.path)
+            if current is not None and current != self._disk:
+                self.conflict_pending = True
+                raise SaveConflictError(
+                    "The file changed on disk while you were editing it."
+                )
+        mode = self._current_mode()
+        write_text_atomic(self.path, text, mode)
+        self._saved_text = text
+        self._content = text.encode("utf-8")
+        self._disk = disk_signature(self.path)
+        self.conflict_pending = False
+        self._refresh_dirty()
+        self._set_status("Saved")
+
+    def save_as(self, path: str | None) -> None:
+        """Write the buffer to another path, then follow that file."""
+        if path is None:
+            return
+        if not self._editable:
+            raise SaveRefusedError(
+                "This viewer is read-only, so it will not write the file."
+            )
+        target = os.path.abspath(path)
+        text = self.text()
+        mode = None
+        if os.path.exists(target):
+            mode = stat_module.S_IMODE(os.stat(target).st_mode)
+        else:
+            mode = 0o644
+        write_text_atomic(target, text, mode)
+        self._retarget(target)
+        self._saved_text = text
+        self._content = text.encode("utf-8")
+        self._disk = disk_signature(target)
+        self.conflict_pending = False
+        self._refresh_dirty()
+        self._set_status("Saved")
+
+    def _current_mode(self) -> int | None:
+        try:
+            return stat_module.S_IMODE(os.stat(self.path).st_mode)
+        except OSError:
+            return None
+
+    def _retarget(self, path: str) -> None:
+        self.path = path
+        self._watch_path = os.path.realpath(path)
+        self._restart_monitor()
+
+    def _start_monitor(self) -> None:
+        parent = Gio.File.new_for_path(os.path.dirname(self._watch_path))
+        self._monitor = parent.monitor_directory(
+            Gio.FileMonitorFlags.WATCH_MOVES, None
+        )
+        self._monitor_handler = self._monitor.connect(
+            "changed", self._on_monitor_changed
+        )
+
+    def _restart_monitor(self) -> None:
+        if self._monitor is not None:
+            if self._monitor_handler is not None:
+                try:
+                    self._monitor.disconnect(self._monitor_handler)
+                except Exception:
+                    pass
+                self._monitor_handler = None
+            self._monitor.cancel()
+            self._monitor = None
+        self._start_monitor()
+
+    def _on_monitor_changed(self, monitor, file, other, event) -> None:
+        action = classify_monitor_event(
+            self.path,
+            file.get_path() if file is not None else None,
+            other.get_path() if other is not None else None,
+            event.value_nick,
+        )
+        if action == "reload":
+            self._debouncer.trigger()
+        elif action == "lost":
+            self._set_status("File was deleted or renamed.")
+        if self._monitor is not None and self._monitor.is_cancelled():
+            self._restart_monitor()
+
+    def _reload(self) -> None:
+        if self._read_cancellable is not None:
+            self._read_cancellable.cancel()
+        self._read_cancellable = Gio.Cancellable()
+        gfile = Gio.File.new_for_path(self.path)
+        gfile.load_contents_async(
+            self._read_cancellable, self._on_loaded
+        )
+
+    def _on_loaded(self, gfile, result) -> None:
+        try:
+            success, contents, _etag = gfile.load_contents_finish(result)
+        except GLib.Error as exc:
+            if exc.matches(
+                Gio.io_error_quark(), int(Gio.IOErrorEnum.CANCELLED)
+            ):
+                return
+            self._set_status(f"Could not read file: {exc.message}")
+            return
+        if not success:
+            self._set_status("Could not read file.")
+            return
+
+        if hasattr(contents, "get_data"):
+            contents = contents.get_data()
+        raw = bytes(contents)
+        if raw == self._content:
+            return
+        try:
+            text = decode_text(raw)
+        except ViewerError as exc:
+            self._set_status(str(exc))
+            return
+        self._content = raw
+        self.apply_external_text(text)
+
+    def apply_external_text(self, text: str) -> None:
+        """Apply content read from disk, unless the user has pending edits."""
+        if self.is_dirty() and not self._discard_pending:
+            self.conflict_pending = True
+            self._set_status(
+                "File changed on disk. Your edits are unsaved — saving will ask."
+            )
+            return
+        self._discard_pending = False
+        self._saved_text = text
+        self._disk = disk_signature(self.path)
+        self.conflict_pending = False
+        self._apply_text(text)
+
+    def reload(self, discard_edits: bool = False) -> None:
+        """Re-read the file from disk.
+
+        ``discard_edits`` is what the conflict dialog's Reload action uses: it
+        means the user chose the disk copy over the buffer.
+        """
+        if discard_edits:
+            self._discard_pending = True
+        self._reload()
+
+    def _apply_text(self, text: str) -> None:
+        adjustment = self.scrolled.get_vadjustment()
+        value = adjustment.get_value()
+        self._applying = True
+        try:
+            self.text_view.get_buffer().set_text(text)
+        finally:
+            self._applying = False
+        self._saved_text = text
+        self._refresh_dirty()
+        self.reload_count += 1
+        upper = adjustment.get_upper()
+        page = adjustment.get_page_size()
+        if upper > page:
+            adjustment.set_value(min(value, upper - page))
+        self._set_status(None)
+
+    def _set_status(self, message: str | None) -> None:
+        if message:
+            self.status_label.set_text(message)
+            self.status_label.show()
+        else:
+            self.status_label.hide()
+
+    def grab_focus(self) -> None:
+        self.text_view.grab_focus()
+
+    def disconnect_handlers(self) -> None:
+        self._debouncer.cancel()
+        if self._read_cancellable is not None:
+            self._read_cancellable.cancel()
+            self._read_cancellable = None
+        if self._monitor is not None:
+            if self._monitor_handler is not None:
+                try:
+                    self._monitor.disconnect(self._monitor_handler)
+                except Exception:
+                    pass
+                self._monitor_handler = None
+            self._monitor.cancel()
+            self._monitor = None
+
+    def destroy(self) -> None:
+        self.disconnect_handlers()
+        self.widget.destroy()

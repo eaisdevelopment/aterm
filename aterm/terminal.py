@@ -1,0 +1,437 @@
+"""Terminal creation and VTE attachment.
+
+The creation order is fixed: allocate and persist the identity, create the tmux
+session, verify it exists, and only then create the GUI tab and attach. A save
+failure rolls the identity back; a session failure leaves the persisted
+association for truthful reconciliation on the next startup.
+"""
+
+from __future__ import annotations
+
+import os
+from typing import Callable
+
+import gi
+
+gi.require_version("Gdk", "3.0")
+gi.require_version("Gtk", "3.0")
+gi.require_version("Vte", "2.91")
+from gi.repository import Gdk, Gio, GLib, Gtk, Vte  # noqa: E402
+
+from aterm.model import Project, Terminal  # noqa: E402
+from aterm.tmux import CommandResult, attach_session_argv  # noqa: E402
+
+# Explicit bound: VTE's default is larger and the specification requires
+# bounded scrollback rather than relying on a toolkit default.
+SCROLLBACK_LINES = 5000
+
+
+class TerminalCreationError(Exception):
+    """A persisted terminal could not be turned into a live session."""
+
+
+def clipboard_action(keyval: int, state: int, has_selection: bool) -> str | None:
+    """Decide whether a keypress is our clipboard shortcut.
+
+    Returns ``"copy"`` only when Ctrl+C has a selection, ``"paste"`` for Ctrl+V,
+    and ``None`` for everything else (including Ctrl+Shift and Alt/Meta), so
+    VTE forwards the ordinary control byte.
+    """
+    mods = int(state) & int(Gtk.accelerator_get_default_mod_mask())
+    ctrl = bool(mods & int(Gdk.ModifierType.CONTROL_MASK))
+    shift = bool(mods & int(Gdk.ModifierType.SHIFT_MASK))
+    alt = bool(
+        mods
+        & int(Gdk.ModifierType.MOD1_MASK | Gdk.ModifierType.META_MASK)
+    )
+    if not ctrl or shift or alt:
+        return None
+    key = Gdk.keyval_to_lower(keyval)
+    if key == Gdk.KEY_c:
+        return "copy" if has_selection else None
+    if key == Gdk.KEY_v:
+        return "paste"
+    return None
+
+
+class TerminalClipboard:
+    """The terminal-only keyboard and context-menu clipboard contract.
+
+    Accepts any terminal-like object exposing ``get_has_selection``,
+    ``copy_clipboard_format``, ``paste_clipboard`` and ``set_context_menu``.
+    """
+
+    def __init__(self, vte) -> None:
+        self.vte = vte
+        self.copy_item: Gtk.MenuItem | None = None
+        self.menu: Gtk.Menu | None = self._build_menu()
+        self.vte.set_context_menu(self.menu)
+
+    def _build_menu(self) -> Gtk.Menu:
+        menu = Gtk.Menu()
+        copy_item = Gtk.MenuItem(label="Copy")
+        copy_item.connect("activate", lambda *_: self.copy_selection())
+        copy_item.set_sensitive(False)
+        paste_item = Gtk.MenuItem(label="Paste")
+        paste_item.connect("activate", lambda *_: self.paste_from_clipboard())
+        menu.append(copy_item)
+        menu.append(paste_item)
+        menu.show_all()
+        self.copy_item = copy_item
+        return menu
+
+    def copy_selection(self) -> bool:
+        """Copy only when a selection exists; never clear the clipboard."""
+        if not self.vte.get_has_selection():
+            return False
+        self.vte.copy_clipboard_format(Vte.Format.TEXT)
+        return True
+
+    def paste_from_clipboard(self) -> bool:
+        self.vte.paste_clipboard()
+        return True
+
+    def on_selection_changed(self, *_args) -> None:
+        if self.copy_item is not None:
+            self.copy_item.set_sensitive(self.vte.get_has_selection())
+
+    def on_key_press(self, event) -> bool:
+        action = clipboard_action(
+            event.keyval,
+            event.state,
+            self.vte.get_has_selection(),
+        )
+        if action == "copy":
+            return self.copy_selection()
+        if action == "paste":
+            return self.paste_from_clipboard()
+        return False
+
+    def disconnect(self) -> None:
+        self.copy_item = None
+        self.menu = None
+
+
+def create_terminal(
+    project: Project,
+    name: str,
+    *,
+    save: Callable[[], object],
+    create_session: Callable[[str, str], CommandResult],
+    has_session: Callable[[str], bool],
+    still_valid: Callable[[], bool] | None = None,
+) -> Terminal:
+    """Create a terminal in the required order and return it.
+
+    ``save`` must persist the identity and association. If it fails, the
+    in-memory terminal is removed and the exception propagates. If session
+    creation or verification fails, the association is kept (so startup can
+    reconcile truthfully) and :class:`TerminalCreationError` is raised.
+    """
+    terminal = project.add_terminal(name)
+    try:
+        save()
+    except Exception:
+        project.terminals.remove(terminal)
+        raise
+
+    if still_valid is not None and not still_valid():
+        project.terminals.remove(terminal)
+        raise TerminalCreationError(
+            "project was removed before the session could be created"
+        )
+
+    result = create_session(terminal.session_name, project.path)
+    if result.returncode != 0:
+        detail = (result.stderr or "").strip() or "no error output"
+        raise TerminalCreationError(
+            f"could not create tmux session {terminal.session_name} "
+            f"({result.returncode}): {detail}"
+        )
+    if not has_session(terminal.session_name):
+        raise TerminalCreationError(
+            f"tmux session {terminal.session_name} was not created"
+        )
+    return terminal
+
+
+def build_spawn_arguments(
+    project_path: str,
+    session_name: str,
+    tmux_path: str,
+    cancellable: Gio.Cancellable,
+    callback: Callable[..., object],
+) -> tuple:
+    """Return the verified 11-argument ``Vte.Terminal.spawn_async`` tuple.
+
+    The binding includes ``child_setup_data`` between ``child_setup`` and
+    ``timeout`` even though the introspection docstring omits it; keyword
+    arguments are rejected.
+    """
+    return (
+        Vte.PtyFlags.DEFAULT,
+        project_path,
+        attach_session_argv(tmux_path, session_name),
+        None,  # envv: additive; inherits the GUI environment, VTE injects TERM
+        GLib.SpawnFlags.DEFAULT,
+        None,  # child_setup
+        None,  # child_setup_data (undocumented positional)
+        -1,  # no spawn timeout: the attach client is long-lived
+        cancellable,
+        callback,
+        None,  # user_data
+    )
+
+
+class TerminalTab:
+    """One terminal tab with a VTE page and a detached/ended status page.
+
+    ``widget`` is the stable Gtk.Stack placed in the notebook. Switching to the
+    status page never destroys the notebook tab, and reattaching replaces only
+    the VTE child and its attachment client.
+    """
+
+    def __init__(
+        self,
+        project: Project,
+        terminal: Terminal,
+        tmux_path: str,
+        *,
+        on_exit: Callable[[int], object] | None = None,
+        on_spawn_failed: Callable[[object], object] | None = None,
+    ) -> None:
+        self.project = project
+        self.terminal = terminal
+        self.tmux_path = tmux_path
+        self.on_exit = on_exit
+        self.on_spawn_failed = on_spawn_failed
+        self._tearing_down = False
+        self._state = "terminal"
+        self._reattach_callback: Callable[[], object] | None = None
+        self._vte: Vte.Terminal | None = None
+        self._child_exited_id: int | None = None
+        self._key_press_id: int | None = None
+        self._selection_id: int | None = None
+        self._cancellable: Gio.Cancellable | None = None
+        self._clipboard: TerminalClipboard | None = None
+
+        self.widget = Gtk.Stack()
+        self._status_label = Gtk.Label()
+        self._status_label.set_line_wrap(True)
+        self._status_label.set_justify(Gtk.Justification.CENTER)
+        self._status_label.set_max_width_chars(60)
+
+        self._reattach_button = Gtk.Button(label="Reattach")
+        self._reattach_button.connect("clicked", self._on_reattach_clicked)
+
+        status_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        status_box.set_halign(Gtk.Align.CENTER)
+        status_box.set_valign(Gtk.Align.CENTER)
+        status_box.pack_start(self._status_label, False, False, 0)
+        status_box.pack_start(self._reattach_button, False, False, 0)
+        self.widget.add_named(status_box, "status")
+
+        # A placeholder keeps the "terminal" page stable until attach() creates
+        # the VTE. Ended tabs therefore hold no VTE at all.
+        self._placeholder: Gtk.Label | None = Gtk.Label(label="Connecting…")
+        self.widget.add_named(self._placeholder, "terminal")
+
+        self.widget.show_all()
+        self._reattach_button.set_visible(False)
+        self.widget.set_visible_child_name("terminal")
+
+    # ---- state ---------------------------------------------------------
+
+    def state(self) -> str:
+        return self._state
+
+    def show_terminal(self) -> None:
+        self._state = "terminal"
+        self.widget.set_visible_child_name("terminal")
+
+    def show_detached(
+        self,
+        on_reattach: Callable[[], object],
+        message: str | None = None,
+    ) -> None:
+        self._state = "detached"
+        self._reattach_callback = on_reattach
+        self._status_label.set_text(
+            message or "Session detached. The process is still running."
+        )
+        self._reattach_button.set_visible(True)
+        self.widget.set_visible_child_name("status")
+
+    def show_unknown(
+        self,
+        on_retry: Callable[[], object],
+        message: str | None = None,
+    ) -> None:
+        """The session state could not be verified; never claim ended."""
+        self._state = "unknown"
+        self._reattach_callback = on_retry
+        self._status_label.set_text(
+            message
+            or "Session state could not be verified. The session may still be running."
+        )
+        self._reattach_button.set_visible(True)
+        self.widget.set_visible_child_name("status")
+
+    def show_ended(self, reason: str) -> None:
+        self._state = "ended"
+        self._reattach_callback = None
+        self._status_label.set_text(reason)
+        self._reattach_button.set_visible(False)
+        self.widget.set_visible_child_name("status")
+
+    def status_text(self) -> str:
+        return self._status_label.get_text()
+
+    def reattach_visible(self) -> bool:
+        return self._reattach_button.get_visible()
+
+    def click_reattach(self) -> None:
+        if self._reattach_callback is not None:
+            self._reattach_callback()
+
+    # ---- VTE lifetime --------------------------------------------------
+
+    def _create_vte(self) -> None:
+        if self._placeholder is not None:
+            self.widget.remove(self._placeholder)
+            self._placeholder.destroy()
+            self._placeholder = None
+        self._cancellable = Gio.Cancellable()
+        vte = Vte.Terminal()
+        vte.set_scrollback_lines(SCROLLBACK_LINES)
+        self._child_exited_id = vte.connect(
+            "child-exited", self._on_child_exited
+        )
+        self._clipboard = TerminalClipboard(vte)
+        self._key_press_id = vte.connect("key-press-event", self._on_key_press)
+        self._selection_id = vte.connect(
+            "selection-changed", self._on_selection_changed
+        )
+        self.widget.add_named(vte, "terminal")
+        vte.show()
+        self._vte = vte
+
+    def _remove_vte(self) -> None:
+        if self._vte is None:
+            return
+        self._disconnect_vte_handlers()
+        if self._cancellable is not None:
+            self._cancellable.cancel()
+            self._cancellable = None
+        if self._clipboard is not None:
+            self._clipboard.disconnect()
+            self._clipboard = None
+        self.widget.remove(self._vte)
+        self._vte.destroy()
+        self._vte = None
+
+    def attach(self) -> None:
+        if self._vte is None:
+            self._create_vte()
+        self.show_terminal()
+        if self._vte is None or self._cancellable is None:
+            return
+        args = build_spawn_arguments(
+            self.project.path,
+            self.terminal.session_name,
+            self.tmux_path,
+            self._cancellable,
+            self._on_spawned,
+        )
+        self._vte.spawn_async(*args)
+
+    def reattach(self) -> None:
+        self._tearing_down = False
+        self._remove_vte()
+        self._create_vte()
+        self.attach()
+
+    def _on_spawned(self, widget, pid, error, user_data) -> None:
+        if (error is not None or pid <= 0) and self.on_spawn_failed is not None:
+            self.on_spawn_failed(error)
+
+    def _on_reattach_clicked(self, *_args) -> None:
+        self.click_reattach()
+
+    # ---- clipboard -----------------------------------------------------
+
+    def copy_selection(self) -> bool:
+        if self._clipboard is None:
+            return False
+        return self._clipboard.copy_selection()
+
+    def paste_from_clipboard(self) -> bool:
+        if self._clipboard is None:
+            return False
+        return self._clipboard.paste_from_clipboard()
+
+    def _on_selection_changed(self, *_args) -> None:
+        if self._clipboard is not None:
+            self._clipboard.on_selection_changed()
+
+    def _on_key_press(self, widget, event) -> bool:
+        if self._clipboard is None:
+            return False
+        return self._clipboard.on_key_press(event)
+
+    def _on_child_exited(self, widget, status) -> None:
+        if self._tearing_down:
+            return
+        try:
+            code = os.waitstatus_to_exitcode(status)
+        except Exception:
+            code = status
+        if self.on_exit is not None:
+            self.on_exit(code)
+
+    def grab_focus(self) -> None:
+        if self._state == "terminal" and self._vte is not None:
+            self._vte.grab_focus()
+        elif self._reattach_button.get_visible():
+            self._reattach_button.grab_focus()
+        else:
+            self.widget.grab_focus()
+
+    def _disconnect_vte_handlers(self) -> None:
+        if self._vte is None:
+            return
+        for attribute in (
+            "_child_exited_id",
+            "_key_press_id",
+            "_selection_id",
+        ):
+            handler_id = getattr(self, attribute)
+            if handler_id is not None:
+                try:
+                    self._vte.disconnect(handler_id)
+                except Exception:
+                    pass
+                setattr(self, attribute, None)
+
+    def disconnect_handlers(self) -> None:
+        """Detach callbacks without destroying the widget.
+
+        Used when GTK is tearing the window down: VTE destroys the attachment
+        client (SIGKILL) and would otherwise emit a misleading ``child-exited``.
+        """
+        self._tearing_down = True
+        self._reattach_callback = None
+        self._disconnect_vte_handlers()
+        if self._cancellable is not None:
+            self._cancellable.cancel()
+        if self._clipboard is not None:
+            self._clipboard.disconnect()
+            self._clipboard = None
+
+    def destroy(self) -> None:
+        """Disconnect handlers before destroying so teardown is not an exit."""
+        self.disconnect_handlers()
+        self._vte = None
+        # Destroying the stack destroys the VTE child; doing both can warn on
+        # an already-disposed instance.
+        self.widget.destroy()

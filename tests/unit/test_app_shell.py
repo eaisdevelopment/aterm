@@ -1,0 +1,134 @@
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Vte", "2.91")
+
+import pytest
+from gi.repository import Gio, Gtk
+
+from aterm.app import (
+    APP_ID,
+    build_window,
+    create_application,
+    next_terminal_name,
+)
+from aterm.model import AppState, Group, Project, Terminal
+
+
+def _display_available() -> bool:
+    # PyGObject 3.48 binds Gtk.init_check() as (initialized, argv).
+    result = Gtk.init_check()
+    return bool(result[0]) if isinstance(result, tuple) else bool(result)
+
+
+pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
+
+
+def test_application_id_is_valid_and_handles_command_line():
+    assert Gio.Application.id_is_valid(APP_ID)
+    app = create_application()
+    assert app.get_application_id() == APP_ID
+    assert app.get_flags() & Gio.ApplicationFlags.HANDLES_COMMAND_LINE
+
+
+def test_window_layout_is_nested_panes_with_navigator_and_workspace():
+    app = create_application()
+    window = build_window(app)
+
+    assert window.get_title() == "ATerm"
+    assert window.get_default_size() == (1000, 700)
+
+    outer = window.get_child()
+    assert isinstance(outer, Gtk.Paned)
+    assert outer.get_orientation() == Gtk.Orientation.HORIZONTAL
+
+    left = outer.get_child1()
+    assert isinstance(left, Gtk.Paned)
+    assert left.get_orientation() == Gtk.Orientation.VERTICAL
+    assert isinstance(left.get_child1(), Gtk.Box)  # add-project + navigator
+    file_pane = left.get_child2()
+    assert isinstance(file_pane, Gtk.Box)  # refresh button + file tree
+    assert any(child is app.file_tree for child in file_pane.get_children())
+    assert app.refresh_files_button is not None
+
+    workspace_pane = outer.get_child2()
+    assert isinstance(workspace_pane, Gtk.Box)
+    assert any(
+        child is app.workspace for child in workspace_pane.get_children()
+    )
+    assert app.add_terminal_button is not None
+    assert app.add_terminal_button.get_sensitive() is False
+
+    window.destroy()
+
+
+def test_selecting_a_project_shows_it_and_enables_new_terminal():
+    app = create_application()
+    app.state = AppState(
+        groups=[
+            Group(
+                id="g_1",
+                name="A",
+                projects=[Project(id="p_1", name="One", path="/tmp/one")],
+            )
+        ]
+    )
+    app.navigator.load(app.state)
+    window = build_window(app)
+
+    app.navigator.select_project("p_1")
+
+    assert app.add_terminal_button.get_sensitive() is True
+    assert app.workspace.visible_project_id() == "p_1"
+
+    window.destroy()
+
+
+def test_window_destroy_disconnects_tabs_without_killing_sessions():
+    class FakeTab:
+        def __init__(self):
+            self.widget = Gtk.Label(label="terminal")
+            self.disconnected = 0
+
+        def grab_focus(self) -> None:
+            return None
+
+        def destroy(self) -> None:
+            return None
+
+        def disconnect_handlers(self) -> None:
+            self.disconnected += 1
+
+    app = create_application()
+    project = Project(id="p_1", name="One", path="/tmp/one")
+    terminal = Terminal(id="t_1", name="Terminal 1")
+    tab = FakeTab()
+    app.workspace.add_terminal(
+        project, terminal, tab, on_close=lambda *_: None
+    )
+
+    app._on_window_destroyed()
+
+    assert tab.disconnected == 1
+
+
+def test_next_terminal_name_fills_the_first_gap():
+    project = Project(
+        id="p_1",
+        name="One",
+        path="/tmp/one",
+        terminals=[
+            Terminal(id="t_1", name="Terminal 1"),
+            Terminal(id="t_2", name="Terminal 3"),
+        ],
+    )
+    assert next_terminal_name(project) == "Terminal 2"
+
+
+def test_navigator_pane_reserves_room_for_several_projects():
+    app = create_application()
+    window = build_window(app)
+    left = window.get_child().get_child1()
+    navigator_pane = left.get_child1()
+    assert navigator_pane.get_size_request()[1] >= 200
+    window.destroy()

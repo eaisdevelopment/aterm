@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aterm.local/schemas/config.schema.json",
+  "title": "ATerm configuration",
+  "description": "Persisted hierarchy and terminal associations. Runtime liveness is deliberately absent: it is derived from tmux at startup. Array order is display order.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["groups"],
+  "properties": {
+    "groups": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/group" }
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "description": "Stable generated identity. Never derived from a name or path; never reused."
+    },
+    "displayName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "\\S"
+    },
+    "absolutePath": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 4096,
+      "pattern": "^/",
+      "description": "Absolute path to an existing local directory. The directory is never created or modified by ATerm."
+    },
+    "sessionName": {
+      "type": "string",
+      "minLength": 7,
+      "maxLength": 100,
+      "pattern": "^aterm_[A-Za-z0-9_-]+$",
+      "description": "Dedicated-server session name. Must be a deterministic function of the terminal id and safe for tmux exact-match targeting."
+    },
+    "group": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "projects"],
+      "properties": {
+        "id": { "$ref": "#/$defs/identifier" },
+        "name": { "$ref": "#/$defs/displayName" },
+        "projects": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/project" }
+        }
+      }
+    },
+    "project": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "path", "terminals"],
+      "properties": {
+        "id": { "$ref": "#/$defs/identifier" },
+        "name": { "$ref": "#/$defs/displayName" },
+        "path": { "$ref": "#/$defs/absolutePath" },
+        "terminals": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/terminal" }
+        }
+      }
+    },
+    "terminal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "session_name"],
+      "properties": {
+        "id": { "$ref": "#/$defs/identifier" },
+        "name": { "$ref": "#/$defs/displayName" },
+        "session_name": { "$ref": "#/$defs/sessionName" }
+      }
+    }
+  }
+}

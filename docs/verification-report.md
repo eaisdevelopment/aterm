@@ -1,0 +1,191 @@
+# ATerm MVP verification report
+
+**Date:** 2026-11-27
+**Environment:** Ubuntu 24.04.5, kernel 7.0.0-44, Python 3.12.3, PyGObject 3.48.2,
+GTK 3.24.41, VTE 0.76.0 (namespace 2.91), GLib 2.80.0, tmux 3.4 (`~/.local/bin/tmux`
+wrapper; `/usr/bin/tmux` absent).
+**Display server exercised:** Wayland (`wayland-0`) for the owner-run persistence and configuration
+rows; X11 (Xvfb `:99`) with XTEST-injected input for the clipboard rows. XWayland `:0` was
+available but not used. Wayland clipboard transfer and physical-keyboard input were not exercised.
+**Configuration:** isolated `XDG_CONFIG_HOME` and `TMUX_TMPDIR` for destructive runs.
+
+## Automated verification
+
+- `python3 -m pytest -q` — **298 passed, 2 failed** on 2026-11-27 (300 tests). Two or three
+  viewer-monitor tests fail because Nextcloud holds 523,315 of the 524,288 per-user inotify
+  watches, so `inotify_add_watch` returns `ENOSPC`; raising `fs.inotify.max_user_watches` is
+  required.
+- `DISPLAY=:99 WAYLAND_DISPLAY=nope-0 GDK_BACKEND=x11 python3 -m pytest -q` —
+  **149 passed, 114 skipped**.
+- `python3 -m compileall -q aterm` and `py_compile` of the packaging scripts — clean.
+- Targeted integration checks in an isolated tmux/config environment verified 9 sessions across
+  3 projects, correct pane cwds, independent `cd`, unchanged pane PIDs across project switches,
+  default-server isolation, attach-client teardown survival, same-shell reattach, detach and
+  ended detection, atomic-replacement reload, and no recursive project scan.
+
+## Acceptance tables
+
+`tests/acceptance/results.md` is the authoritative per-row record. Summary:
+
+| Table | Status |
+|---|---|
+| A groups/projects | A1–A5 PASS at controller level; native file chooser not clicked |
+| B terminals | B1/B2/B3/B5/B6/B7 PASS; **B4 PASS** — Codex and Claude Code both ran interactively and replied |
+| C persistence | C1–C7 PASS (C1–C5 owner-run on Wayland with 12/12 sessions and pane shell PIDs surviving close/relaunch and SIGKILL, one unexplained foreground-PID difference; C6/C7 automated on X11 with no recovery or recreation) |
+| D clipboard | **D1–D7 PASS on X11/Xvfb** with XTEST-injected input and a separate `xclip` client; Wayland clipboard and the Constitution V physical keyboard/mouse requirement remain open |
+| E files | E1–E7 PASS; E8 editing PASS — owner edited and saved a real project file on 2026-11-27, 24 automated tests |
+| F config | F1 PASS, F2 PASS, F3 PARTIAL (heuristic review; tab-label fix; owner sign-off outstanding), F4 PASS |
+| S supplemental | S1/S2/S3 PASS |
+
+**Reconnection identity:** a whole-GUI close/relaunch and a `kill -9`/relaunch were performed.
+All 12 session names and 12 pane shell PIDs matched before and after; 11 of 12 foreground
+command identities matched. The single gamma `sleep` foreground PID change is recorded as an
+unexplained anomaly, not as a stable result. The comparison required by Constitution V was
+therefore made.
+
+## Critic review and fixes applied
+
+An adversarial spec review confirmed twelve findings. Fixed in this pass:
+
+- acceptance report overclaim for C1/C3/C6/C7 → downgraded to PARTIAL and tasks unchecked;
+- terminal-tab rename wired (double-click tab label; app-level rename persists the display name
+  without changing identity);
+- async file-open/terminal-create completions no longer steal the selected project;
+- persist-before-create now aborts if the project disappears before session creation;
+- new terminal receives keyboard focus after its VTE is created;
+- removing a project destroys its orphaned viewer tabs and monitors;
+- close-confirmation queries every pane in the session, not only window 0;
+- symlinked opened files monitor the resolved target directory;
+- file-tab close tooltip no longer says “Close terminal”;
+- startup discovery failure creates unknown-state tabs with retry instead of aborting
+  reconciliation entirely;
+- README with prerequisites/launch instructions added (this report is the verification report).
+
+Still outstanding from the review:
+
+- F3 owner sign-off;
+- Wayland clipboard and physical-keyboard acceptance; D1–D7 were run on X11/Xvfb with injected
+  input and a separate clipboard client;
+- the clipboard driver is committed as `tests/acceptance/gui_launcher.py` with its procedure in
+  `tests/acceptance/automated_gui.md`; it was exercised on X11/Xvfb, not Wayland.
+
+## Packaging, error-handling, and resource pass (T044–T046)
+
+- `bin/install-desktop` renders `packaging/aterm.desktop.in` with the checkout path, installs to
+  `$XDG_DATA_HOME/applications/io.github.aterm.Aterm.desktop` (the filename must equal the
+  GtkApplication id because Wayland matches windows to desktop entries by app id), validates it
+  with `desktop-file-validate`, and refreshes the desktop database. It also copies the packaged
+  icons into the user's `hicolor` theme and refreshes its cache. Unit tests cover success,
+  validation failure, missing tools, reinstall, icon placement at every size, cache refresh, and
+  the entry name matching the real `APP_ID`; the real entry validates cleanly.
+- A cancelled or superseded viewer read no longer displays “Could not read file: Operation was
+  cancelled”; cancellation is ignored and the newer read owns the result. Covered by a new test.
+- VTE scrollback is explicitly bounded at 5,000 lines instead of relying on the toolkit default.
+  Covered by a new test.
+- Re-activating the selected project (double-click or Enter) and a visible **Refresh Files**
+  button now re-read the project root, so files created by an agent are discoverable without
+  switching projects or restarting. Covered by tests and verified in the integrated app (E2).
+- Threading/resource audit: tmux metadata, session creation, directory scans, file reads, and
+  process queries run on the two-worker pool, and completions marshal through `GLib.idle_add`.
+  Viewer monitors and async reads are cancelled when the viewer closes or its project is removed.
+  No project-wide watcher or recursive scan exists. Config writes are atomic and serialized by
+  `_SAVE_LOCK`; no subprocess or directory read waits on the GTK main thread.
+
+## Post-MVP feature: saved sets
+
+Owner-approved extension (`specs/002-saved-sets/`), implemented 2026-11-27.
+
+- Multiple named layouts are stored as individual JSON files under
+  `$XDG_CONFIG_HOME/aterm/sets/`, written atomically with mode `0600`.
+- Loading replaces the hierarchy in `config.json` **before** changing the UI, destroys existing
+  tabs (VTE clients detach only), and reconciles terminal identities against the dedicated tmux
+  server. Missing sessions are shown ended and are never recreated; live sessions are
+  reattached.
+- Saving an existing name overwrites that set after confirmation; deleting a set removes only
+  its file and asks for confirmation.
+- Tests: 16 additional (store round-trip/overwrite/corrupt/path safety, app actions, persistence
+  before reset, no tmux calls, workspace reset). Integrated GUI check: save, load, reattach with
+  the same session creation time, and delete (`tests/acceptance/evidence/saved-sets-*.png`).
+- No commands, prompts, credentials, processes, or file contents are stored. No background
+  watcher or indexing was added.
+
+## Application icon
+
+The owner supplied a neon ATerm mark. `packaging/icons/` holds it at 16, 24, 32, 48, 64, 128,
+256 and 512 px, keyed out of its black background: alpha rises with pixel brightness so the outer
+glow stays translucent, while fully-lit pixels keep their own colour so the mark stays mint on a
+light panel rather than washing out. Sizes up to 64 px carry the A mark alone, because the
+wordmark is illegible below roughly 128 px; larger sizes carry the full lockup.
+
+`aterm/icons.py` applies the 512 px master as GTK's default window icon at activation, so a
+checkout run shows the mark without installing anything. `bin/install-desktop` additionally
+installs every size into the user's `hicolor` theme, refreshes the icon cache, and names the
+desktop entry after the application id. Verified: eight icon files with real transparency at the
+required sizes, the default icon list populated after activation, the installed entry validating
+cleanly, and the icon-theme cache rebuilt (four new tests, plus three installer assertions). How
+the mark renders in the GNOME dock after this change is not asserted by a test; the owner's
+visual confirmation is the remaining check.
+
+## Post-MVP feature: file editing
+
+Owner-approved 2026-11-27 (`specs/003-file-editing/`); constitution principle IV amended to
+v2.0.0 because the ratified text required the viewer to remain read-only.
+
+- A viewer for content that decoded as UTF-8 is editable. Save is available from the viewer's
+  Save button (enabled only while there are unsaved edits) and from Ctrl+S; Ctrl+Shift+S saves
+  to another path and the tab follows it.
+- Saves write a temporary file in the same directory, flush, and replace the target, preserving
+  permission bits; unchanged content performs no write (asserted by spying on `os.replace`).
+- Edits are tracked by comparing the buffer with the last saved or loaded text, so a tab shows
+  `●` only while it really differs. Closing a dirty tab, removing its project, and quitting ask
+  Save / Discard / Cancel; Cancel leaves everything open.
+- If the file changes on disk while edits are pending, the edits are kept and the viewer says
+  so; saving then asks Overwrite / Reload / Cancel instead of choosing silently.
+- Tabs that could not be decoded stay read-only and refuse to save with a reason.
+- Our own save does not trigger a reload loop: the buffer already equals the saved bytes.
+
+Twenty-four tests cover this (13 viewer, 2 dialog texts, 2 workspace label, 7 app-level flows).
+The owner edited and saved a real project file in the running application on Wayland on
+2026-11-27, which closes the interactive check. Not covered by tests: the modal dialogs and the
+Save As file chooser run through GTK's own widgets; they are exercised only by hand.
+
+## Post-MVP feature: deleting empty groups
+
+Owner-approved 2026-11-27 (`specs/004-group-deletion/`). Specification §3.1 says a destructive
+group-deletion workflow is not *required*; the owner needed one for stray empty groups.
+
+- The navigator's group context menu gained **Delete Group**. An empty group is removed after a
+  confirmation that says projects, files and sessions are unaffected.
+- A group that still contains projects is refused with an explanation; those projects must be
+  removed or moved first, so there is no cascade and no silent reparenting.
+- The change is persisted through the normal atomic config write and reflected immediately.
+  Four tests cover deletion, refusal, cancellation and an unknown id.
+
+## Constitution compliance summary
+
+- **I. Scope:** no §1.2 feature is implemented; the desktop installer is packaging, not product
+  behaviour.
+- **II. tmux lifetime:** only `tmux -L aterm` is addressed, with `-f /dev/null` and exact `-t =`
+  targets; no `kill-server` in application code; real PTY through VTE; B5 confirms resize reaches
+  the PTY; scrollback is explicitly bounded.
+- **III. Durable state:** atomic JSON replacement, persist-before-create (F1), reconnect never
+  replaces a shell (C1–C7), invalid config preserved.
+- **IV. Project data (v2.0.0):** project files are written only by an explicit save from an
+  open viewer — atomic replace, permission bits preserved, no write when unchanged, saves
+  refused for content that did not decode as UTF-8, and unsaved edits never discarded by an
+  external change. Navigation, grouping, removal, reload and shutdown write nothing. Scans are
+  on-demand and non-recursive; monitoring exists only for open viewers and stops on close.
+- **V. Mandatory interactions:** the clipboard contract is implemented and D1–D7 passed on an
+  integrated X11/Xvfb run with XTEST-injected input and a separate clipboard client. The ratified
+  requirement for **physical keyboard and mouse** evidence is not met by that run and remains
+  outstanding, as does the Wayland path. This report states that rather than claiming V complete.
+- No numeric memory/performance budget is presented as acceptance; the remaining gaps are
+  reported rather than claimed as verified.
+
+## Verified vs assumed
+
+Verified: automated suites, A1–A5 (controller level), B1/B2/B3/B5/B6/B7, B4 (Codex and Claude Code), C1–C5 and F1 (owner-run
+on Wayland), C6/C7 (automated on X11), D1–D7 (automated on X11/Xvfb with XTEST-injected input
+and a separate clipboard client), E1–E7, and S1–S3.
+Assumed/outstanding: F3 owner sign-off, the Constitution V physical-input requirement, and Wayland clipboard
+transfer. The single foreground-PID anomaly in C1 is recorded, not explained.

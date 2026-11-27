@@ -1,0 +1,176 @@
+#!/usr/bin/python3
+"""Install the ATerm desktop entry for the current user.
+
+Renders ``packaging/aterm.desktop.in`` with this checkout's path, installs it
+under ``$XDG_DATA_HOME/applications`` (default ``~/.local/share/applications``),
+validates it when ``desktop-file-validate`` is available, and refreshes the
+desktop database when ``update-desktop-database`` is available.
+"""
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+TEMPLATE_NAME = "aterm.desktop.in"
+# Wayland matches a window to a desktop entry by app id, so the installed file
+# must be named after the GtkApplication id, not after the program.
+ENTRY_NAME = "io.github.aterm.Aterm.desktop"
+ICON_NAME = "aterm.png"
+ICON_SIZES = (16, 24, 32, 48, 64, 128, 256, 512)
+
+
+def repo_root() -> Path:
+    return Path(__file__).resolve().parent.parent
+
+
+def data_home() -> Path:
+    value = os.environ.get("XDG_DATA_HOME")
+    return Path(value) if value else Path.home() / ".local" / "share"
+
+
+def applications_dir() -> Path:
+    return data_home() / "applications"
+
+
+def theme_dir() -> Path:
+    return data_home() / "icons" / "hicolor"
+
+
+def render(template: str, root: Path) -> str:
+    return template.replace("@REPO@", str(root))
+
+
+def install(text: str, target_dir: Path) -> Path:
+    target_dir.mkdir(parents=True, exist_ok=True)
+    target = target_dir / ENTRY_NAME
+    fd, temporary = tempfile.mkstemp(
+        prefix=".aterm.desktop.", suffix=".tmp", dir=str(target_dir)
+    )
+    tmp_path = Path(temporary)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(tmp_path, 0o644)
+        os.replace(tmp_path, target)
+    except Exception:
+        try:
+            tmp_path.unlink()
+        except OSError:
+            pass
+        raise
+    return target
+
+
+def install_icons(icons_source: Path) -> list[Path]:
+    """Copy each packaged size into the user's hicolor theme."""
+    installed: list[Path] = []
+    for size in ICON_SIZES:
+        source = icons_source / f"aterm-{size}.png"
+        if not source.is_file():
+            continue
+        target_dir = theme_dir() / f"{size}x{size}" / "apps"
+        target_dir.mkdir(parents=True, exist_ok=True)
+        target = target_dir / ICON_NAME
+        fd, temporary = tempfile.mkstemp(
+            prefix=".aterm-icon.", suffix=".tmp", dir=str(target_dir)
+        )
+        os.close(fd)
+        tmp_path = Path(temporary)
+        try:
+            shutil.copyfile(source, tmp_path)
+            os.chmod(tmp_path, 0o644)
+            os.replace(tmp_path, target)
+        except Exception:
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+            raise
+        installed.append(target)
+    return installed
+
+
+def main() -> int:
+    root = repo_root()
+    template_path = root / "packaging" / TEMPLATE_NAME
+    try:
+        template = template_path.read_text(encoding="utf-8")
+    except OSError as exc:
+        print(f"cannot read {template_path}: {exc}", file=sys.stderr)
+        return 1
+
+    target_dir = applications_dir()
+    try:
+        target = install(render(template, root), target_dir)
+    except OSError as exc:
+        print(f"cannot install desktop entry in {target_dir}: {exc}", file=sys.stderr)
+        return 1
+
+    validator = shutil.which("desktop-file-validate")
+    if validator is None:
+        print("desktop-file-validate not found; skipped validation", file=sys.stderr)
+    else:
+        result = subprocess.run(
+            [validator, str(target)], capture_output=True, text=True
+        )
+        if result.returncode != 0:
+            try:
+                target.unlink()
+            except OSError:
+                pass
+            details = (result.stderr or result.stdout).strip()
+            print(
+                f"desktop entry failed validation and was not installed: {details}",
+                file=sys.stderr,
+            )
+            return 1
+
+    icons_source = root / "packaging" / "icons"
+    try:
+        installed_icons = install_icons(icons_source)
+    except OSError as exc:
+        print(f"cannot install icons from {icons_source}: {exc}", file=sys.stderr)
+        return 1
+    if not installed_icons:
+        print(f"warning: no icons found in {icons_source}", file=sys.stderr)
+
+    updater = shutil.which("update-desktop-database")
+    if updater is None:
+        print("update-desktop-database not found; skipped cache update", file=sys.stderr)
+    else:
+        result = subprocess.run(
+            [updater, str(target_dir)], capture_output=True, text=True
+        )
+        if result.returncode != 0:
+            details = (result.stderr or result.stdout).strip()
+            print(
+                f"warning: update-desktop-database failed: {details}",
+                file=sys.stderr,
+            )
+
+    if installed_icons:
+        cache = shutil.which("gtk-update-icon-cache")
+        if cache is None:
+            print("gtk-update-icon-cache not found; skipped icon cache", file=sys.stderr)
+        else:
+            result = subprocess.run(
+                [cache, "-f", "-t", str(theme_dir())], capture_output=True, text=True
+            )
+            if result.returncode != 0:
+                details = (result.stderr or result.stdout).strip()
+                print(
+                    f"warning: gtk-update-icon-cache failed: {details}",
+                    file=sys.stderr,
+                )
+
+    print(target)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

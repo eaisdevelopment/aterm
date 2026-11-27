@@ -1,0 +1,207 @@
+"""Startup dependency checks with actionable, non-GUI error reporting.
+
+Checks run before any window is built. If ``gi`` or the typelibs are missing,
+no GTK dialog is possible, so failures are written to stderr and the process
+exits non-zero.
+"""
+
+from __future__ import annotations
+
+import sys
+from dataclasses import dataclass
+from typing import Callable, Iterable, TextIO
+
+from aterm.tmux import probe_tmux_version, resolve_tmux_path
+
+
+@dataclass(frozen=True)
+class DependencyFailure:
+    name: str
+    problem: str
+    remedy: str
+
+
+@dataclass(frozen=True)
+class DependencyStatus:
+    failures: tuple[DependencyFailure, ...] = ()
+    tmux_path: str | None = None
+    tmux_version: str | None = None
+
+    @property
+    def ok(self) -> bool:
+        return not self.failures
+
+
+def format_failure(failure: DependencyFailure) -> str:
+    return f"ATerm: {failure.name}: {failure.problem}\n  {failure.remedy}"
+
+
+def report_failures(
+    failures: Iterable[DependencyFailure], stream: TextIO | None = None
+) -> int:
+    """Write each failure to ``stream`` and return 1, or 0 when none."""
+    failures = tuple(failures)
+    if not failures:
+        return 0
+    output = sys.stderr if stream is None else stream
+    for failure in failures:
+        print(format_failure(failure), file=output)
+    return 1
+
+
+def _display_ok(result) -> bool:
+    """Interpret ``Gtk.init_check()``.
+
+    PyGObject 3.48 binds GTK 3's call as ``(initialized, argv)``; a non-empty
+    tuple is truthy even when initialization failed, so the flag must be read
+    explicitly. Plain bools are also accepted for test injection.
+    """
+    if isinstance(result, tuple):
+        return bool(result[0]) if result else False
+    return bool(result)
+
+
+def _gi_failure(exc: Exception) -> DependencyFailure:
+    return DependencyFailure(
+        name="PyGObject (gi)",
+        problem=f"is not importable for this Python ({exc}).",
+        remedy=(
+            "Install it with 'sudo apt install python3-gi' and run ATerm "
+            "with the system /usr/bin/python3."
+        ),
+    )
+
+
+def _version_failure(exc: Exception) -> DependencyFailure:
+    return DependencyFailure(
+        name="GTK 3 / VTE 2.91",
+        problem=f"typelibs are unavailable ({exc}).",
+        remedy=(
+            "Install 'gir1.2-gtk-3.0' and 'gir1.2-vte-2.91', then run "
+            "ATerm with the system /usr/bin/python3."
+        ),
+    )
+
+
+def _import_gi() -> None:
+    import gi  # noqa: F401
+
+
+def _require_versions() -> None:
+    import gi
+
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Vte", "2.91")
+    from gi.repository import Gtk, Vte  # noqa: F401
+
+
+def _init_display() -> bool:
+    from gi.repository import Gtk
+
+    return _display_ok(Gtk.init_check())
+
+
+def _resolve_tmux() -> str | None:
+    return resolve_tmux_path()
+
+
+def _probe_tmux(tmux_path: str) -> str | None:
+    return probe_tmux_version(tmux_path)
+
+
+def bootstrap_environment(
+    *,
+    import_gi: Callable[[], object] = _import_gi,
+    require_versions: Callable[[], object] = _require_versions,
+    stream: TextIO | None = None,
+) -> int:
+    """Check only the imports needed before loading the GUI modules.
+
+    This runs in ``aterm.__main__`` before ``aterm.app`` is imported, so a
+    missing ``gi`` or typelib produces the actionable message instead of a raw
+    traceback. Returns 0 on success and 1 after reporting a failure.
+    """
+    failures: list[DependencyFailure] = []
+    try:
+        import_gi()
+    except Exception as exc:
+        failures.append(_gi_failure(exc))
+    else:
+        try:
+            require_versions()
+        except Exception as exc:
+            failures.append(_version_failure(exc))
+    return report_failures(failures, stream=stream)
+
+
+def run_checks(
+    *,
+    import_gi: Callable[[], object] = _import_gi,
+    require_versions: Callable[[], object] = _require_versions,
+    init_display: Callable[[], object] = _init_display,
+    resolve_tmux: Callable[[], str | None] = _resolve_tmux,
+    probe_version: Callable[[str], str | None] = _probe_tmux,
+) -> DependencyStatus:
+    """Run startup checks in order.
+
+    ``gi`` and the GTK/VTE typelibs are prerequisites for a display or a
+    dialog, so those failures short-circuit. Display and tmux failures are
+    collected together.
+    """
+    failures: list[DependencyFailure] = []
+
+    try:
+        import_gi()
+    except Exception as exc:
+        failures.append(_gi_failure(exc))
+        return DependencyStatus(tuple(failures))
+
+    try:
+        require_versions()
+    except Exception as exc:
+        failures.append(_version_failure(exc))
+        return DependencyStatus(tuple(failures))
+
+    try:
+        display_ok = _display_ok(init_display())
+        display_problem = "cannot open a display."
+    except Exception as exc:
+        display_ok = False
+        display_problem = f"cannot open a display ({exc})."
+    if not display_ok:
+        failures.append(
+            DependencyFailure(
+                name="display",
+                problem=display_problem,
+                remedy="Run ATerm inside an X11 or Wayland desktop session.",
+            )
+        )
+
+    tmux_path = resolve_tmux()
+    tmux_version: str | None = None
+    if not tmux_path:
+        failures.append(
+            DependencyFailure(
+                name="tmux",
+                problem="was not found on PATH or in common locations.",
+                remedy=(
+                    "Install tmux or add its directory to PATH "
+                    "(for example ~/.local/bin)."
+                ),
+            )
+        )
+    else:
+        tmux_version = probe_version(tmux_path)
+        if not tmux_version:
+            failures.append(
+                DependencyFailure(
+                    name="tmux",
+                    problem=f"{tmux_path} exists but 'tmux -V' failed.",
+                    remedy=(
+                        "Repair the tmux installation or put a working tmux on "
+                        f"PATH (checked {tmux_path})."
+                    ),
+                )
+            )
+
+    return DependencyStatus(tuple(failures), tmux_path, tmux_version)

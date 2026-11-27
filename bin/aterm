@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+
+# Resolve this script's real location so it works through a symlink, then run
+# the flat package with the system interpreter that can see the GTK/VTE typelibs.
+SELF=$(readlink -f -- "$0")
+HERE=$(CDPATH= cd -- "$(dirname -- "$SELF")/.." && pwd)
+PYTHONPATH="$HERE${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH
+exec /usr/bin/python3 -m aterm "$@"

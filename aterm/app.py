@@ -1,0 +1,1312 @@
+"""GTK application for ATerm.
+
+The GUI owns presentation and attachment clients. It contains no session
+shutdown logic: closing or killing it must leave the dedicated tmux server and
+all sessions running.
+"""
+
+from __future__ import annotations
+
+import copy
+import os
+import sys
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Vte", "2.91")
+from gi.repository import Gio, GLib, Gtk  # noqa: E402
+
+from aterm import dialogs  # noqa: E402
+from aterm import icons  # noqa: E402
+from aterm.config import (  # noqa: E402
+    ConfigError,
+    load_config,
+    resolve_config_path,
+    save_config,
+)
+from aterm.deps import report_failures, run_checks  # noqa: E402
+from aterm.files import FileTree  # noqa: E402
+from aterm.model import (  # noqa: E402
+    AppState,
+    Group,
+    Project,
+    Terminal,
+    add_group as add_group_metadata,
+    find_group,
+    find_project,
+    iter_projects,
+    move_project as move_project_metadata,
+    new_id,
+    remove_project as remove_project_metadata,
+    reorder_group as reorder_group_metadata,
+    reorder_project as reorder_project_metadata,
+)
+from aterm.navigator import (  # noqa: E402
+    KIND_GROUP,
+    KIND_PROJECT,
+    Navigator,
+)
+from aterm.sets import (  # noqa: E402
+    SetError,
+    delete_set,
+    list_sets,
+    load_set,
+    save_set,
+)
+from aterm.terminal import TerminalTab, create_terminal  # noqa: E402
+from aterm.tmux import (  # noqa: E402
+    AsyncRunner,
+    create_session_argv,
+    descendant_commands,
+    discover_sessions,
+    ensure_safe_server,
+    has_session_argv,
+    is_no_server,
+    kill_session_argv,
+    list_panes_argv,
+    parse_pane_pids,
+    parse_process_table,
+    process_table_argv,
+    run_metadata,
+    session_gone,
+)
+from aterm.viewer import (  # noqa: E402
+    SaveConflictError,
+    SaveError,
+    SaveRefusedError,
+    ViewerError,
+    ViewerTab,
+    read_text_file,
+)
+from aterm.workspace import Workspace  # noqa: E402
+
+APP_ID = "io.github.aterm.Aterm"
+WINDOW_TITLE = "ATerm"
+DEFAULT_WIDTH = 1000
+DEFAULT_HEIGHT = 700
+
+
+def next_terminal_name(project: Project) -> str:
+    """Return the first free ``Terminal N`` display name."""
+    used = {terminal.name for terminal in project.terminals}
+    index = 1
+    while f"Terminal {index}" in used:
+        index += 1
+    return f"Terminal {index}"
+
+
+class AtermApplication(Gtk.Application):
+    """Single-instance application; later launches present the existing window."""
+
+    def __init__(self, tmux_path: str | None = None) -> None:
+        super().__init__(
+            application_id=APP_ID,
+            flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE,
+        )
+        self.window: Gtk.ApplicationWindow | None = None
+        self.state = AppState()
+        self.config_path = resolve_config_path()
+        self.tmux_path = tmux_path
+        self.runner = AsyncRunner(max_workers=2)
+        self.navigator = Navigator(self.on_project_selected)
+        self.workspace = Workspace()
+        self.file_tree = FileTree(
+            self.on_open_file, submit=self.runner.submit_callable
+        )
+        self._pending_viewers: set[tuple[str, str]] = set()
+        self.add_project_button: Gtk.Button | None = None
+        self.add_group_button: Gtk.Button | None = None
+        self.add_terminal_button: Gtk.Button | None = None
+        self.refresh_files_button: Gtk.Button | None = None
+        self.sets_button: Gtk.MenuButton | None = None
+        self.sets_menu: Gtk.Menu | None = None
+        self._creating = False
+        self._closing = False
+
+    # ---- lifecycle -----------------------------------------------------
+
+    def do_activate(self) -> None:  # noqa: N802 - GTK vfunc name
+        if self.window is None:
+            self._closing = False
+            try:
+                self.state = load_config(self.config_path)
+            except ConfigError as exc:
+                dialogs.show_error(
+                    None,
+                    "Cannot read configuration",
+                    f"ATerm did not modify the file.\n\n{exc}",
+                )
+                self.quit()
+                return
+            icons.apply_default_icon()
+            self.window = build_window(self)
+            self.window.connect("destroy", self._on_window_destroyed)
+            self.window.connect("delete-event", self._on_window_delete)
+            self.navigator.load(self.state)
+            self._start_reconciliation()
+        self.window.show_all()
+        self.window.present()
+
+    def _on_window_destroyed(self, *_args) -> None:
+        self._closing = True
+        # No tmux kill and no state persistence here: sessions belong to tmux.
+        # GTK will destroy the VTE widgets and SIGKILL their attach clients;
+        # disconnect first so that teardown is not reported as a session exit.
+        for tab in self.workspace.tabs():
+            tab.disconnect_handlers()
+        self.window = None
+        self.runner.close()
+
+    def do_command_line(self, command_line) -> int:  # noqa: N802 - GTK vfunc name
+        self.activate()
+        return 0
+
+    # ---- project selection --------------------------------------------
+
+    def on_project_selected(self, project_id: str | None) -> None:
+        self.state.selected_project_id = project_id
+        if self.add_terminal_button is not None:
+            self.add_terminal_button.set_sensitive(project_id is not None)
+        if self.refresh_files_button is not None:
+            self.refresh_files_button.set_sensitive(project_id is not None)
+        if project_id is None:
+            self.file_tree.set_root(None)
+            self.workspace.show_project(None)
+            return
+        project = find_project(self.state, project_id)
+        if project is not None:
+            self.file_tree.set_root(project.path)
+            self.workspace.ensure_project(project)
+        else:
+            self.file_tree.set_root(None)
+        self.workspace.show_project(project_id)
+
+    def refresh_file_tree(self) -> None:
+        """Re-read the selected project's root without switching projects."""
+        project_id = self.state.selected_project_id
+        project = find_project(self.state, project_id) if project_id else None
+        if project is not None:
+            self.file_tree.set_root(project.path)
+
+    # ---- saved sets ----------------------------------------------------
+
+    def save_current_set(self, name: str) -> bool:
+        try:
+            save_set(self.config_path, name, self.state)
+        except SetError as exc:
+            dialogs.show_error(self.window, "Cannot save set", str(exc))
+            return False
+        self._rebuild_sets_menu()
+        return True
+
+    def load_named_set(self, set_id: str) -> bool:
+        """Replace the hierarchy with a saved set; never touch tmux."""
+        if self._creating or self._closing:
+            dialogs.show_error(
+                self.window,
+                "Cannot load set",
+                "Wait for the current terminal operation to finish.",
+            )
+            return False
+        try:
+            _saved, state = load_set(self.config_path, set_id)
+        except SetError as exc:
+            dialogs.show_error(self.window, "Cannot load set", str(exc))
+            return False
+
+        # Persist first: if this fails, the current layout remains untouched.
+        try:
+            save_config(self.config_path, state)
+        except ConfigError as exc:
+            dialogs.show_error(self.window, "Cannot load set", str(exc))
+            return False
+
+        self.workspace.reset()
+        self._pending_viewers.clear()
+        self.state = state
+        self.state.selected_project_id = None
+        self.navigator.load(self.state, preserve_selection=False)
+        self.on_project_selected(None)
+        # Reconciliation attaches live sessions and marks missing ones ended.
+        # It never creates a replacement session.
+        self._start_reconciliation()
+        return True
+
+    def delete_named_set(self, set_id: str) -> bool:
+        try:
+            removed = delete_set(self.config_path, set_id)
+        except SetError as exc:
+            dialogs.show_error(self.window, "Cannot delete set", str(exc))
+            return False
+        self._rebuild_sets_menu()
+        return removed
+
+    def on_save_set(self) -> None:
+        name = dialogs.ask_display_name(self.window, "Save Current Set")
+        if name is None:
+            return
+        existing = next(
+            (item for item in list_sets(self.config_path) if item.name == name),
+            None,
+        )
+        if existing is not None and not dialogs.confirm(
+            self.window,
+            f'Overwrite set "{name}"?',
+            "A saved set with this name already exists. Overwriting replaces "
+            "its saved layout; live sessions are not affected.",
+            "Overwrite",
+        ):
+            return
+        self.save_current_set(name)
+
+    def on_load_set(self, set_id: str, name: str) -> None:
+        if not dialogs.confirm(
+            self.window,
+            f'Load set "{name}"?',
+            "This replaces the current project list with the saved layout. "
+            "Live tmux sessions and project files are not touched. Terminals "
+            "whose session has ended are shown as ended, never recreated.",
+            "Load Set",
+        ):
+            return
+        self.load_named_set(set_id)
+
+    def on_delete_set(self, set_id: str, name: str) -> None:
+        if not dialogs.confirm(
+            self.window,
+            f'Delete set "{name}"?',
+            "This removes the saved layout only. Projects, files, and tmux "
+            "sessions are not affected.",
+            "Delete Set",
+        ):
+            return
+        self.delete_named_set(set_id)
+
+    def _rebuild_sets_menu(self) -> None:
+        if self.sets_menu is None:
+            return
+        for child in self.sets_menu.get_children():
+            self.sets_menu.remove(child)
+
+        save_item = Gtk.MenuItem(label="Save Current Set…")
+        save_item.set_use_underline(False)
+        save_item.connect("activate", lambda *_: self.on_save_set())
+        self.sets_menu.append(save_item)
+
+        saved_sets = list_sets(self.config_path)
+        if saved_sets:
+            self.sets_menu.append(Gtk.SeparatorMenuItem())
+            for saved in saved_sets:
+                item = Gtk.MenuItem(label=f"Load: {saved.name}")
+                item.set_use_underline(False)
+                item.connect(
+                    "activate",
+                    lambda *_, entry=saved: self.on_load_set(
+                        entry.id, entry.name
+                    ),
+                )
+                self.sets_menu.append(item)
+
+            delete_menu = Gtk.Menu()
+            for saved in saved_sets:
+                item = Gtk.MenuItem(label=saved.name)
+                item.set_use_underline(False)
+                item.connect(
+                    "activate",
+                    lambda *_, entry=saved: self.on_delete_set(
+                        entry.id, entry.name
+                    ),
+                )
+                delete_menu.append(item)
+            delete_item = Gtk.MenuItem(label="Delete Set")
+            delete_item.set_use_underline(False)
+            delete_item.set_submenu(delete_menu)
+            self.sets_menu.append(delete_item)
+        self.sets_menu.show_all()
+
+    # ---- startup reconciliation --------------------------------------
+
+    def _start_reconciliation(self) -> None:
+        if not self.tmux_path:
+            return
+        self._run_background(
+            lambda: discover_sessions(self.tmux_path), self._finish_discovery
+        )
+
+    def _finish_discovery(self, future) -> bool:
+        if self._closing:
+            return False
+        try:
+            discovery = future.result()
+        except Exception as exc:  # noqa: BLE001
+            dialogs.show_error(
+                self.window, "Could not inspect tmux sessions", str(exc)
+            )
+            return False
+        if discovery.error:
+            dialogs.show_error(
+                self.window,
+                "Could not inspect tmux sessions",
+                discovery.error,
+            )
+            self._reconcile(discovery)
+            return False
+        if discovery.server_present:
+            self._run_background(
+                lambda: ensure_safe_server(self.tmux_path),
+                self._finish_safety,
+                discovery,
+            )
+        else:
+            self._reconcile(discovery)
+        return False
+
+    def _finish_safety(self, future, discovery) -> bool:
+        if self._closing:
+            return False
+        try:
+            result = future.result()
+        except Exception as exc:  # noqa: BLE001
+            dialogs.show_error(
+                self.window,
+                "Could not enforce tmux survival options",
+                str(exc),
+            )
+            self._reconcile(discovery)
+            return False
+        if result.returncode != 0 and not is_no_server(
+            result.returncode, result.stderr
+        ):
+            dialogs.show_error(
+                self.window,
+                "Could not enforce tmux survival options",
+                (result.stderr or "").strip()
+                or "tmux rejected the survival options.",
+            )
+        self._reconcile(discovery)
+        return False
+
+    def _reconcile(self, discovery) -> None:
+        for project in iter_projects(self.state):
+            for terminal in project.terminals:
+                if (
+                    self.workspace.tab_for(project.id, terminal.id)
+                    is not None
+                ):
+                    continue
+                try:
+                    if discovery.error:
+                        self._show_unknown_terminal(project, terminal)
+                    elif discovery.is_live(terminal.session_name):
+                        self._attach_terminal(project, terminal)
+                    else:
+                        self._show_ended_terminal(project, terminal)
+                except Exception as exc:  # noqa: BLE001 - one tab must not block the rest
+                    dialogs.show_error(
+                        self.window,
+                        "Could not restore terminal",
+                        f"{terminal.name} ({terminal.session_name}): {exc}",
+                    )
+        # Reconciliation builds every project's tabs; do not leave the last
+        # restored project visible when no project is selected.
+        self.workspace.show_project(self.state.selected_project_id)
+
+    def _show_unknown_terminal(self, project: Project, terminal: Terminal) -> None:
+        if self.workspace.tab_for(project.id, terminal.id) is not None:
+            return
+        tab = TerminalTab(
+            project,
+            terminal,
+            self.tmux_path or "",
+            on_exit=lambda code: self._on_terminal_exit(
+                project, terminal, code
+            ),
+        )
+        tab.show_unknown(
+            lambda: self._check_session_state(
+                project, terminal, tab, None
+            ),
+            "Session state could not be verified at startup.",
+        )
+        self.workspace.add_terminal(
+            project,
+            terminal,
+            tab,
+            on_close=self.close_terminal,
+            on_rename=self._prompt_rename_terminal,
+            reveal=False,
+        )
+
+    def _show_ended_terminal(self, project: Project, terminal: Terminal) -> None:
+        if self.workspace.tab_for(project.id, terminal.id) is not None:
+            return
+        tab = TerminalTab(
+            project,
+            terminal,
+            self.tmux_path or "",
+            on_exit=lambda code: self._on_terminal_exit(
+                project, terminal, code
+            ),
+        )
+        tab.show_ended("Session ended. It was not recovered.")
+        self.workspace.add_terminal(
+            project,
+            terminal,
+            tab,
+            on_close=self.close_terminal,
+            on_rename=self._prompt_rename_terminal,
+            reveal=False,
+        )
+
+    # ---- group and project metadata ----------------------------------
+
+    def add_group(self, name: str) -> bool:
+        return self._mutate_and_save(
+            lambda: add_group_metadata(self.state, name),
+            self.state.selected_project_id,
+        )
+
+    def on_add_group(self) -> None:
+        if self.window is None:
+            return
+        name = dialogs.ask_display_name(self.window, "Add Group", "Group")
+        if name:
+            self.add_group(name)
+
+    def delete_group(self, group_id: str) -> bool:
+        """Delete an empty group. A group holding projects is refused."""
+        group = find_group(self.state, group_id)
+        if group is None:
+            return False
+        if group.projects:
+            dialogs.show_error(
+                self.window,
+                "Group is not empty",
+                f"{group.name} still contains projects. Move or remove them "
+                "before deleting the group.",
+            )
+            return False
+        if not dialogs.confirm(
+            self.window,
+            f"Delete {group.name}?",
+            "The group is removed from ATerm. Projects, files and sessions "
+            "are not affected.",
+            "Delete Group",
+        ):
+            return False
+        before = copy.deepcopy(self.state)
+        self.state.groups = [g for g in self.state.groups if g.id != group_id]
+        if not self._commit(before, None):
+            self.state = before
+            return False
+        self.navigator.load(self.state)
+        return True
+
+    def rename_group(self, group_id: str, name: str) -> bool:
+        def mutate():
+            group = find_group(self.state, group_id)
+            if group is None:
+                raise KeyError(f"unknown group: {group_id}")
+            group.rename(name)
+
+        return self._mutate_and_save(mutate, self.state.selected_project_id)
+
+    def rename_project(self, project_id: str, name: str) -> bool:
+        def mutate():
+            project = find_project(self.state, project_id)
+            if project is None:
+                raise KeyError(f"unknown project: {project_id}")
+            project.rename(name)
+
+        return self._mutate_and_save(mutate, project_id)
+
+    def move_group(self, group_id: str, offset: int) -> bool:
+        before = copy.deepcopy(self.state)
+        if not reorder_group_metadata(self.state, group_id, offset):
+            return False
+        return self._commit(before, self.state.selected_project_id)
+
+    def move_project(self, project_id: str, offset: int) -> bool:
+        before = copy.deepcopy(self.state)
+        if not reorder_project_metadata(self.state, project_id, offset):
+            return False
+        return self._commit(before, project_id)
+
+    def move_project_to_group(self, project_id: str, group_id: str) -> bool:
+        before = copy.deepcopy(self.state)
+        try:
+            move_project_metadata(self.state, project_id, group_id)
+        except KeyError:
+            self.state = before
+            return False
+        return self._commit(before, project_id)
+
+    def remove_project_entry(self, project_id: str) -> bool:
+        project = find_project(self.state, project_id)
+        if project is None:
+            return False
+        if project.terminals:
+            dialogs.show_error(
+                self.window,
+                "Close terminals first",
+                f"{project.name} still has terminal tabs. Close them before "
+                "removing the project.",
+            )
+            return False
+        if not self._confirm_dirty_viewers(project_id):
+            return False
+        before = copy.deepcopy(self.state)
+        remove_project_metadata(self.state, project_id)
+        if not self._commit(before, None):
+            return False
+        self.workspace.remove_project(project_id)
+        return True
+
+    def rename_terminal(
+        self, project: Project, terminal: Terminal, name: str
+    ) -> bool:
+        def mutate():
+            terminal.rename(name)
+
+        if not self._mutate_and_save(mutate, project.id):
+            return False
+        self.workspace.rename_terminal(project.id, terminal.id, name)
+        return True
+
+    def _prompt_rename_terminal(
+        self, project: Project, terminal: Terminal
+    ) -> None:
+        if self.window is None:
+            return
+        name = dialogs.ask_display_name(
+            self.window, "Rename Terminal", terminal.name
+        )
+        if name:
+            self.rename_terminal(project, terminal, name)
+
+    def _mutate_and_save(self, mutate, reselect_project_id) -> bool:
+        before = copy.deepcopy(self.state)
+        try:
+            mutate()
+        except (ValueError, KeyError, TypeError) as exc:
+            self.state = before
+            dialogs.show_error(
+                self.window, "Could not update project list", str(exc)
+            )
+            return False
+        return self._commit(before, reselect_project_id)
+
+    def _commit(self, before: AppState, reselect_project_id) -> bool:
+        try:
+            save_config(self.config_path, self.state)
+        except ConfigError as exc:
+            self.state = before
+            dialogs.show_error(
+                self.window, "Could not save configuration", str(exc)
+            )
+            return False
+        target = (
+            reselect_project_id
+            if reselect_project_id
+            and find_project(self.state, reselect_project_id) is not None
+            else None
+        )
+        self.state.selected_project_id = target
+        self.navigator.load(self.state, preserve_selection=target is not None)
+        if target is None:
+            self.on_project_selected(None)
+        return True
+
+    def _prompt_rename_group(self, group_id: str) -> None:
+        group = find_group(self.state, group_id)
+        if group is None or self.window is None:
+            return
+        name = dialogs.ask_display_name(self.window, "Rename Group", group.name)
+        if name:
+            self.rename_group(group_id, name)
+
+    def _prompt_rename_project(self, project_id: str) -> None:
+        project = find_project(self.state, project_id)
+        if project is None or self.window is None:
+            return
+        name = dialogs.ask_display_name(
+            self.window, "Rename Project", project.name
+        )
+        if name:
+            self.rename_project(project_id, name)
+
+    def _on_navigator_button(self, view, event) -> bool:
+        if event.button != 3:
+            return False
+        kind, node_id = self.navigator.node_at(event.x, event.y)
+        if kind is None:
+            return False
+        self._show_navigator_menu(kind, node_id, event)
+        return True
+
+    def _show_navigator_menu(self, kind: str, node_id: str, event) -> None:
+        menu = Gtk.Menu()
+
+        def add(label, callback):
+            item = Gtk.MenuItem(label=label)
+            item.connect("activate", lambda *_: callback())
+            menu.append(item)
+            return item
+
+        if kind == KIND_GROUP:
+            add(
+                "Rename Group",
+                lambda: self._prompt_rename_group(node_id),
+            )
+            add("Delete Group", lambda: self.delete_group(node_id))
+            add("Move Group Up", lambda: self.move_group(node_id, -1))
+            add("Move Group Down", lambda: self.move_group(node_id, 1))
+            add(
+                "Add Project Here",
+                lambda: self.on_add_project(group_id=node_id),
+            )
+            add("Add Group", self.on_add_group)
+        elif kind == KIND_PROJECT:
+            add(
+                "Rename Project",
+                lambda: self._prompt_rename_project(node_id),
+            )
+            add("Move Up", lambda: self.move_project(node_id, -1))
+            add("Move Down", lambda: self.move_project(node_id, 1))
+
+            current_group = None
+            for group in self.state.groups:
+                if any(project.id == node_id for project in group.projects):
+                    current_group = group
+                    break
+            other_groups = [
+                group
+                for group in self.state.groups
+                if current_group is None or group.id != current_group.id
+            ]
+            if other_groups:
+                submenu = Gtk.Menu()
+                for group in other_groups:
+                    item = Gtk.MenuItem(label=group.name)
+                    item.connect(
+                        "activate",
+                        lambda _item, gid=group.id: self.move_project_to_group(
+                            node_id, gid
+                        ),
+                    )
+                    submenu.append(item)
+                move_item = Gtk.MenuItem(label="Move to Group")
+                move_item.set_submenu(submenu)
+                menu.append(move_item)
+
+            add(
+                "Remove Project",
+                lambda: self.remove_project_entry(node_id),
+            )
+
+        menu.show_all()
+        menu.popup_at_pointer(event)
+
+    # ---- add project --------------------------------------------------
+
+    def add_project_path(
+        self, path: str, group_id: str | None = None
+    ) -> bool:
+        if not os.path.isdir(path):
+            dialogs.show_error(
+                self.window,
+                "Directory unavailable",
+                f"{path} is not an accessible directory.",
+            )
+            return False
+
+        name = os.path.basename(os.path.normpath(path)) or path
+        try:
+            project = Project(
+                id=new_id("p"), name=name, path=os.path.abspath(path)
+            )
+        except ValueError as exc:
+            dialogs.show_error(self.window, "Cannot add project", str(exc))
+            return False
+
+        def mutate():
+            group = find_group(self.state, group_id) if group_id else None
+            if group is None:
+                group = (
+                    self.state.groups[0]
+                    if self.state.groups
+                    else add_group_metadata(self.state, "Projects")
+                )
+            group.projects.append(project)
+
+        return self._mutate_and_save(mutate, project.id)
+
+    def on_add_project(self, group_id: str | None = None) -> None:
+        if self.window is None:
+            return
+        chooser = Gtk.FileChooserNative(
+            title="Add Project",
+            transient_for=self.window,
+            action=Gtk.FileChooserAction.SELECT_FOLDER,
+        )
+        response = chooser.run()
+        path = chooser.get_filename() if response == Gtk.ResponseType.ACCEPT else None
+        chooser.destroy()
+        if path:
+            self.add_project_path(path, group_id)
+
+    # ---- files and viewers -------------------------------------------
+
+    def on_open_file(self, path: str) -> None:
+        project_id = self.state.selected_project_id
+        project = find_project(self.state, project_id) if project_id else None
+        if project is None:
+            return
+        key = os.path.abspath(path)
+        if self.workspace.tab_for_viewer(project.id, key) is not None:
+            self.workspace.show_viewer(project.id, key)
+            return
+        pending = (project.id, key)
+        if pending in self._pending_viewers:
+            return
+        self._pending_viewers.add(pending)
+        self._run_background(
+            lambda: read_text_file(key),
+            self._finish_open_file,
+            project,
+            key,
+        )
+
+    def _finish_open_file(
+        self, future, project: Project, key: str
+    ) -> bool:
+        self._pending_viewers.discard((project.id, key))
+        if self._closing:
+            return False
+        if find_project(self.state, project.id) is None:
+            return False
+        try:
+            content: str | None = future.result()
+            tab = ViewerTab(key, content, **self._viewer_callbacks(project.id, key))
+        except ViewerError as exc:
+            tab = ViewerTab(key, None, status=str(exc))
+        except Exception as exc:  # noqa: BLE001
+            tab = ViewerTab(key, None, status=f"Could not read file: {exc}")
+
+        if self.workspace.tab_for_viewer(project.id, key) is not None:
+            tab.destroy()
+            self.workspace.show_viewer(project.id, key)
+            return False
+
+        label = os.path.basename(key) or key
+        self.workspace.add_viewer(
+            project,
+            key,
+            tab,
+            label,
+            on_close=self.close_viewer,
+            reveal=project.id == self.state.selected_project_id,
+        )
+        return False
+
+    def _viewer_callbacks(self, project_id: str, key: str) -> dict:
+        return {
+            "on_dirty_changed": lambda dirty: self.workspace.set_viewer_dirty(
+                project_id, key, dirty
+            ),
+            "on_save_requested": lambda: self.save_viewer(project_id, key),
+            "on_save_as_requested": lambda: self.save_viewer_as(project_id, key),
+        }
+
+    def _tab_of(self, project_id: str, key: str) -> ViewerTab | None:
+        tab = self.workspace.tab_for_viewer(project_id, key)
+        return tab if isinstance(tab, ViewerTab) else None
+
+    def save_viewer(self, project_id: str, key: str) -> bool:
+        """Save one viewer. Returns False when the user cancelled or it failed."""
+        tab = self._tab_of(project_id, key)
+        if tab is None:
+            return True
+        try:
+            tab.save()
+        except SaveConflictError:
+            choice = dialogs.ask_conflict(self.window, tab.path)
+            if choice == "reload":
+                tab.reload(discard_edits=True)
+                return True
+            if choice != "overwrite":
+                return False
+            try:
+                tab.save(force=True)
+            except SaveError as exc:
+                dialogs.show_error(self.window, "Could not save file", str(exc))
+                return False
+        except SaveRefusedError as exc:
+            dialogs.show_error(self.window, "This file cannot be saved", str(exc))
+            return False
+        except SaveError as exc:
+            dialogs.show_error(self.window, "Could not save file", str(exc))
+            return False
+        return True
+
+    def save_viewer_as(self, project_id: str, key: str) -> bool:
+        tab = self._tab_of(project_id, key)
+        if tab is None:
+            return True
+        path = dialogs.ask_save_path(self.window, tab.path)
+        if path is None:
+            return False
+        try:
+            tab.save_as(path)
+        except SaveError as exc:
+            dialogs.show_error(self.window, "Could not save file", str(exc))
+            return False
+        self.workspace.retitle_viewer(
+            project_id, key, os.path.basename(path) or path
+        )
+        return True
+
+    def _confirm_dirty_viewers(self, project_id: str | None = None) -> bool:
+        """Ask about every unsaved viewer. True means it is fine to proceed."""
+        for viewer_project, key, tab in list(self.workspace.viewer_entries()):
+            if project_id is not None and viewer_project != project_id:
+                continue
+            if not isinstance(tab, ViewerTab) or not tab.is_dirty():
+                continue
+            choice = dialogs.ask_save_changes(
+                self.window, os.path.basename(tab.path) or tab.path
+            )
+            if choice == "cancel":
+                return False
+            if choice == "save" and not self.save_viewer(viewer_project, key):
+                return False
+        return True
+
+    def _on_window_delete(self, *_args) -> bool:
+        return not self._confirm_dirty_viewers()
+
+    def close_viewer(self, project: Project, key: str) -> None:
+        tab = self._tab_of(project.id, key)
+        if tab is not None and tab.is_dirty():
+            choice = dialogs.ask_save_changes(
+                self.window, os.path.basename(tab.path) or tab.path
+            )
+            if choice == "cancel":
+                return
+            if choice == "save" and not self.save_viewer(project.id, key):
+                return
+        self.workspace.remove_viewer(project.id, key)
+
+    # ---- add terminal -------------------------------------------------
+
+    def on_add_terminal(self) -> None:
+        if self._creating or self.window is None:
+            return
+        project_id = self.state.selected_project_id
+        project = find_project(self.state, project_id) if project_id else None
+        if project is None:
+            return
+        if not os.path.isdir(project.path):
+            dialogs.show_error(
+                self.window,
+                "Project directory unavailable",
+                f"{project.path} is not an accessible directory.",
+            )
+            return
+        if not self.tmux_path:
+            dialogs.show_error(
+                self.window,
+                "tmux unavailable",
+                "ATerm could not resolve a working tmux executable.",
+            )
+            return
+
+        name = next_terminal_name(project)
+        self._creating = True
+        if self.add_terminal_button is not None:
+            self.add_terminal_button.set_sensitive(False)
+
+        def work():
+            return create_terminal(
+                project,
+                name,
+                save=lambda: save_config(self.config_path, self.state),
+                create_session=lambda session_name, directory: run_metadata(
+                    create_session_argv(self.tmux_path, session_name, directory)
+                ),
+                has_session=lambda session_name: run_metadata(
+                    has_session_argv(self.tmux_path, session_name)
+                ).returncode
+                == 0,
+                still_valid=lambda: find_project(
+                    self.state, project.id
+                )
+                is project,
+            )
+
+        self._run_background(work, self._finish_terminal_creation, project)
+
+    def _finish_terminal_creation(self, future, project: Project) -> bool:
+        self._creating = False
+        if self._closing:
+            return False
+        if self.add_terminal_button is not None:
+            self.add_terminal_button.set_sensitive(
+                self.state.selected_project_id is not None
+            )
+        try:
+            outcome = future.result()
+        except Exception as exc:  # noqa: BLE001 - report every creation failure
+            outcome = exc
+
+        if isinstance(outcome, Terminal):
+            self._attach_terminal(project, outcome)
+        else:
+            self.navigator.load(self.state)
+            dialogs.show_error(
+                self.window, "Could not create terminal", str(outcome)
+            )
+        return False
+
+    def _attach_terminal(self, project: Project, terminal: Terminal) -> None:
+        if self.workspace.tab_for(project.id, terminal.id) is not None:
+            return
+        tab = TerminalTab(
+            project,
+            terminal,
+            self.tmux_path or "",
+            on_exit=lambda code: self._on_terminal_exit(project, terminal, code),
+            on_spawn_failed=None,
+        )
+        tab.on_spawn_failed = lambda error: self._on_attach_failed(
+            project, terminal, tab, error
+        )
+        selected = project.id == self.state.selected_project_id
+        self.workspace.add_terminal(
+            project,
+            terminal,
+            tab,
+            on_close=self.close_terminal,
+            on_rename=self._prompt_rename_terminal,
+            reveal=selected,
+        )
+        tab.attach()
+        if selected:
+            tab.grab_focus()
+
+    def _on_attach_failed(self, project, terminal, tab, error) -> None:
+        if self._closing:
+            return
+        if self.workspace.tab_for(project.id, terminal.id) is not tab:
+            return
+        # Query the real state before claiming anything about the process.
+        self._check_session_state(
+            project,
+            terminal,
+            tab,
+            f"Could not attach to the session ({error})",
+        )
+        dialogs.show_error(
+            self.window,
+            "Could not attach terminal",
+            f"tmux could not attach to {terminal.session_name}.\n\n{error}",
+        )
+
+    def _on_terminal_exit(
+        self, project: Project, terminal: Terminal, code: int
+    ) -> None:
+        if self._closing:
+            return
+        tab = self.workspace.tab_for(project.id, terminal.id)
+        if tab is None:
+            return
+        note = None
+        if code != 0:
+            detail = f"exit {code}" if code > 0 else f"signal {-code}"
+            note = f"Attachment client exited ({detail})"
+        self._check_session_state(project, terminal, tab, note)
+
+    def _check_session_state(
+        self, project: Project, terminal: Terminal, tab, note: str | None
+    ) -> None:
+        """Query the session with pane_dead awareness before claiming a state."""
+        if self._closing or not self.tmux_path:
+            tab.show_unknown(
+                lambda: self._reattach(project, terminal, tab),
+                "Session state could not be verified. The session may still be running.",
+            )
+            return
+        if self.workspace.tab_for(project.id, terminal.id) is not tab:
+            return
+        self._run_background(
+            lambda: discover_sessions(self.tmux_path),
+            self._finish_state_check,
+            project,
+            terminal,
+            tab,
+            note,
+        )
+
+    def _finish_state_check(
+        self, future, project: Project, terminal: Terminal, tab, note
+    ) -> bool:
+        if self._closing:
+            return False
+        if self.workspace.tab_for(project.id, terminal.id) is not tab:
+            return False
+        try:
+            discovery = future.result()
+        except Exception as exc:  # noqa: BLE001
+            tab.show_unknown(
+                lambda: self._reattach(project, terminal, tab),
+                f"Session state could not be verified ({exc}).",
+            )
+            return False
+        if discovery.error:
+            tab.show_unknown(
+                lambda: self._reattach(project, terminal, tab),
+                "Session state could not be verified. The session may still be running.",
+            )
+            return False
+        if discovery.is_live(terminal.session_name):
+            message = f"{note}. The session is still running." if note else None
+            tab.show_detached(
+                lambda: self._reattach(project, terminal, tab),
+                message=message,
+            )
+        else:
+            reason = "Session ended. It was not recovered."
+            if note:
+                reason = f"{note}. The session has ended."
+            tab.show_ended(reason)
+        return False
+
+    def _reattach(self, project: Project, terminal: Terminal, tab) -> None:
+        if self._closing or not self.tmux_path:
+            return
+        if self.workspace.tab_for(project.id, terminal.id) is not tab:
+            return
+        tab.reattach()
+
+    # ---- close terminal ----------------------------------------------
+
+    def close_terminal(self, project: Project, terminal: Terminal) -> None:
+        tab = self.workspace.tab_for(project.id, terminal.id)
+        live = not (tab is not None and tab.state() == "ended")
+        if not live or not self.tmux_path:
+            self._confirm_and_close(project, terminal, live, [], tab)
+            return
+        self._run_background(
+            lambda: self._query_processes(terminal.session_name),
+            self._finish_process_query,
+            project,
+            terminal,
+            live,
+            tab,
+        )
+
+    def _query_processes(self, session_name: str) -> list[str]:
+        """Return the pane shell and descendant process commands."""
+        if not self.tmux_path:
+            return []
+        panes = run_metadata(list_panes_argv(self.tmux_path, session_name))
+        if panes.returncode != 0:
+            return []
+        pids = parse_pane_pids(panes.stdout)
+        if not pids:
+            return []
+        table_result = run_metadata(process_table_argv())
+        if table_result.returncode != 0:
+            return []
+        table = parse_process_table(table_result.stdout)
+        commands: list[str] = []
+        for pid in pids:
+            commands.extend(descendant_commands(pid, table))
+        return sorted(set(commands))
+
+    def _finish_process_query(
+        self, future, project: Project, terminal: Terminal, live: bool, tab
+    ) -> bool:
+        if self._closing:
+            return False
+        if tab is not None and self.workspace.tab_for(
+            project.id, terminal.id
+        ) is not tab:
+            return False
+        try:
+            processes = future.result()
+        except Exception:  # noqa: BLE001 - a process list is best effort
+            processes = []
+        self._confirm_and_close(project, terminal, live, processes, tab)
+        return False
+
+    def _confirm_and_close(
+        self, project: Project, terminal: Terminal, live: bool, processes, tab
+    ) -> None:
+        if self._closing:
+            return
+        if tab is not None and self.workspace.tab_for(
+            project.id, terminal.id
+        ) is not tab:
+            return
+        if not dialogs.confirm_close(
+            self.window,
+            terminal.name,
+            terminal.session_name,
+            processes,
+            live=live,
+        ):
+            return
+        if not live:
+            self._remove_terminal_and_persist(project, terminal)
+            return
+        if not self.tmux_path:
+            dialogs.show_error(
+                self.window,
+                "tmux unavailable",
+                "ATerm cannot terminate this session without tmux.",
+            )
+            return
+        self._run_background(
+            lambda: run_metadata(
+                kill_session_argv(self.tmux_path, terminal.session_name)
+            ),
+            self._finish_close,
+            project,
+            terminal,
+        )
+
+    def _finish_close(self, future, project: Project, terminal: Terminal) -> bool:
+        if self._closing:
+            return False
+        try:
+            result = future.result()
+        except Exception as exc:  # noqa: BLE001
+            dialogs.show_error(self.window, "Could not close terminal", str(exc))
+            return False
+        if result.returncode != 0 and not session_gone(
+            result.returncode, result.stderr
+        ):
+            dialogs.show_error(
+                self.window,
+                "Could not close terminal",
+                (result.stderr or "").strip()
+                or "tmux did not terminate the session.",
+            )
+            return False
+
+        # A missing session is already gone; removing the tab is truthful.
+        self._remove_terminal_and_persist(project, terminal)
+        return False
+
+    def _remove_terminal_and_persist(
+        self, project: Project, terminal: Terminal
+    ) -> None:
+        self.workspace.remove_terminal(project.id, terminal.id)
+        if terminal in project.terminals:
+            project.terminals.remove(terminal)
+        try:
+            save_config(self.config_path, self.state)
+        except ConfigError as exc:
+            dialogs.show_error(
+                self.window,
+                "Terminal removed, but configuration was not saved",
+                str(exc),
+            )
+
+    # ---- background helper -------------------------------------------
+
+    def _run_background(self, function, on_done, *args) -> None:
+        future = self.runner.submit_callable(function)
+        future.add_done_callback(
+            lambda completed: GLib.idle_add(on_done, completed, *args)
+        )
+
+
+def create_application(tmux_path: str | None = None) -> AtermApplication:
+    return AtermApplication(tmux_path)
+
+
+def build_window(app: AtermApplication) -> Gtk.ApplicationWindow:
+    """Build the single primary window: navigator | files, and the workspace."""
+    window = Gtk.ApplicationWindow(application=app, title=WINDOW_TITLE)
+    window.set_default_size(DEFAULT_WIDTH, DEFAULT_HEIGHT)
+
+    navigator_pane = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    navigator_pane.set_size_request(-1, 220)
+    navigator_toolbar = Gtk.Box(
+        orientation=Gtk.Orientation.HORIZONTAL, spacing=4
+    )
+    app.add_group_button = Gtk.Button(label="Add Group")
+    app.add_group_button.connect("clicked", lambda *_: app.on_add_group())
+    app.add_project_button = Gtk.Button(label="Add Project")
+    app.add_project_button.connect("clicked", lambda *_: app.on_add_project())
+    navigator_toolbar.pack_start(app.add_group_button, False, False, 0)
+    navigator_toolbar.pack_start(app.add_project_button, False, False, 0)
+    app.sets_menu = Gtk.Menu()
+    app.sets_button = Gtk.MenuButton(label="Sets")
+    app.sets_button.set_tooltip_text(
+        "Save or load named project and terminal layouts"
+    )
+    app.sets_button.set_popup(app.sets_menu)
+    app.sets_button.connect(
+        "toggled",
+        lambda button: app._rebuild_sets_menu()
+        if button.get_active()
+        else None,
+    )
+    navigator_toolbar.pack_start(app.sets_button, False, False, 0)
+    app._rebuild_sets_menu()
+    navigator_pane.pack_start(navigator_toolbar, False, False, 0)
+    navigator_pane.pack_start(app.navigator, True, True, 0)
+    app.navigator.view.connect(
+        "button-press-event", app._on_navigator_button
+    )
+
+    left = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL)
+    left.pack1(navigator_pane, False, False)
+
+    file_pane = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    file_toolbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+    app.refresh_files_button = Gtk.Button(label="Refresh Files")
+    app.refresh_files_button.set_tooltip_text(
+        "Re-read the selected project's directory"
+    )
+    app.refresh_files_button.set_sensitive(False)
+    app.refresh_files_button.connect(
+        "clicked", lambda *_: app.refresh_file_tree()
+    )
+    file_toolbar.pack_start(app.refresh_files_button, False, False, 0)
+    file_pane.pack_start(file_toolbar, False, False, 0)
+    file_pane.pack_start(app.file_tree, True, True, 0)
+    left.pack2(file_pane, True, True)
+
+    workspace_pane = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    toolbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+    app.add_terminal_button = Gtk.Button(label="+")
+    app.add_terminal_button.set_tooltip_text("New terminal in the selected project")
+    app.add_terminal_button.set_sensitive(False)
+    app.add_terminal_button.connect("clicked", lambda *_: app.on_add_terminal())
+    toolbar.pack_start(app.add_terminal_button, False, False, 4)
+    workspace_pane.pack_start(toolbar, False, False, 0)
+    workspace_pane.pack_start(app.workspace, True, True, 0)
+
+    outer = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
+    outer.pack1(left, False, False)
+    outer.pack2(workspace_pane, True, True)
+
+    window.add(outer)
+    return window
+
+
+def main(argv: list[str] | None = None) -> int:
+    status = run_checks()
+    if not status.ok:
+        return report_failures(status.failures)
+    application = create_application(status.tmux_path)
+    return application.run(argv if argv is not None else sys.argv)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

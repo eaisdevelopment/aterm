@@ -1,0 +1,140 @@
+# Acceptance results
+
+**Date**: 2026-11-27
+**Environment**: Ubuntu 24.04.5, kernel 7.0.0-44, Python 3.12.3, PyGObject 3.48.2,
+GTK 3.24.41, VTE 0.76.0, GLib 2.80.0, tmux 3.4 (`~/.local/bin/tmux` wrapper)
+**Display server**: Wayland (`wayland-0`) for the owner-run GUI rows (C1–C5, F1);
+X11 (Xvfb `:99`) with XTEST-injected input for the automated clipboard rows (D1–D7).
+Wayland clipboard and physical-keyboard transfer were not exercised.
+**Isolation**: `XDG_CONFIG_HOME` and `TMUX_TMPDIR` set to fresh directories before launch.
+
+Status meanings: **PASS** = observed on the integrated code in this environment.
+**PASS (X11/XTEST)** = observed on the integrated app with XTEST-injected keyboard/mouse and a
+real X11 clipboard; it does not satisfy the Constitution V physical-input clause.
+**PARTIAL** = mechanism tested but not through the real GUI dialog/input path.
+**NOT RUN** = requires real keyboard/mouse or an interactive GUI action not available here.
+
+## A. Groups and projects
+
+| ID | Result | Evidence |
+|---|---|---|
+| A1 | PASS | Two groups × two project directories created through the app controller; config matched; project directories contained no ATerm files |
+| A2 | PASS | Rename + move between groups + reorder; project id/path unchanged |
+| A3 | PASS | `load_config` after restart restored group/project order and names |
+| A4 | PASS | Removing an empty project deleted only its entry; directory and file remained |
+| A5 | PASS | Unavailable project directory kept metadata; file tree showed an error row; other projects still worked |
+
+The native file chooser was bypassed by calling the same `add_project_path` path the
+chooser uses; the chooser itself was not clicked.
+
+## B. Terminals and isolation
+
+| ID | Result | Evidence |
+|---|---|---|
+| B1 | PASS | 9 sessions created in 3 projects; `discover_sessions` reported 9 |
+| B2 | PASS | Every pane's `pane_current_path` equalled its project root |
+| B3 | PASS | `cd /` in one pane changed only that pane; another pane kept its project cwd |
+| B4 | PASS | Codex 0.172.0 ran interactively in ATerm and replied `B4_OK`; Claude Code 2.1.332 (Opus 5.5) also replied `B4_OK` when launched with a clean environment, because the host-managed provider variables inherited by a child CLI carry no token. Both exited cleanly and the shell ran a command afterwards. Screenshots: `evidence/b4-codex-tui.png`, `evidence/b4-codex-reply.png`, `evidence/b4-claude-tui-clean-env.png`, `evidence/b4-claude-reply.png`, `evidence/b4-claude-shell-after.png` |
+| B5 | PASS | `stty size` changed 35×98 → 50×160 after the window was resized; a live `top` redrew to the new 1100×700 geometry (`evidence/b5-top-resized.png`) |
+| B6 | PASS | Switching all projects left pane PIDs unchanged and sessions live |
+| B7 | PASS | An isolated default-server session survived ATerm operations and `kill-server` was not used on it |
+
+## C. Persistence and destructive actions
+
+| ID | Result | Evidence |
+|---|---|---|
+| C1 | PASS | Window closed and relaunched: 12/12 tmux sessions and 12/12 pane shell PIDs identical; 11/12 foreground command identities identical. One gamma `sleep` foreground PID differed and was not explained; no session was recreated |
+| C2 | PASS | `kill -9` of the GUI process; all 12 sessions survived; relaunch attached them again |
+| C3 | PASS | beta `cat > /tmp/aterm-accept/waiting.txt` accepted `hello after restart` after relaunch; file content matched exactly |
+| C4 | PASS | Cancel in the close dialog left all 12 sessions and all 12 config entries untouched |
+| C5 | PASS | Confirming close of alfa Terminal 1 removed only that session; 11 sessions and 11 config entries remained |
+| C6 | PASS | External `kill-session` produced “Session ended. It was not recovered.”; reopening showed the ended tab with Reattach; Reattach with no server stayed ended and created no session (`evidence/c6-ended.png`, `evidence/c7-reopen-ended.png`) |
+| C7 | PASS | Killing the last session ended the dedicated server; after restart the config still held both groups and the one terminal, no session existed, and no shell was recreated (`evidence/c7-reattach-absent.png`) |
+
+**C1–C3 identity evidence**: a whole-GUI close/relaunch and a `kill -9`/relaunch were performed on
+the owner's desktop. Session names and pane shell PIDs were compared before and after: all 12
+matched. Foreground command identities matched for 11 of 12; the single gamma `sleep` PID change
+is recorded as an unexplained anomaly rather than claimed as stable.
+
+## D. Clipboard and keyboard (real input required)
+
+| ID | Result | Evidence |
+|---|---|---|
+| D1 | PASS (X11/XTEST) | External `xclip` owner → Ctrl+V inserted `printf D1_PASTED > …` with no newline (target absent before Return) and executed on Return |
+| D2 | PASS (X11/XTEST) | Mouse triple-click selected `COPY_ME_123`; Ctrl+C placed it on the real X11 clipboard; the shell was not interrupted (next command ran) |
+| D3 | PASS (X11/XTEST) | No selection + Ctrl+C interrupted `cat`; the following command ran at the returned prompt |
+| D4 | PASS (X11/XTEST) | Right-click inside the terminal showed the Copy/Paste menu; menu Copy populated the clipboard; menu Paste inserted a command that executed |
+| D5 | PASS (X11/XTEST) | `héllo ✓` pasted byte-exact; a two-line paste was inserted literally by bracketed paste and both commands executed on Enter |
+| D6 | PASS (X11/XTEST) | Select-all + Ctrl+C in the read-only viewer, Ctrl+V into the terminal, executed; the viewer stayed intact |
+| D7 | PASS (X11/XTEST) | Unicode `PastedGroupé✓` pasted into the Add Group entry; the persisted config contained exactly that name |
+
+**Method**: ATerm ran under Xvfb (`:99`, X11) with isolated `XDG_CONFIG_HOME` and
+`TMUX_TMPDIR`, a live tmux session, and the real VTE widget. `xdotool` injected keyboard and
+mouse events through XTEST; `xclip` was a separate process owning and reading the X11 clipboard;
+`scrot` captured the menu and dialog states. This is real GDK event delivery and a real
+display-server clipboard between separate clients, but it is **not** a physical keyboard on
+Wayland. The Wayland clipboard path and human input remain unverified. The procedure is in
+`automated_gui.md` with `gui_launcher.py`. Screenshots:
+`evidence/d4-context-menu.png`, `evidence/d4-paste-menu.png`,
+`evidence/d5-multiline-bracketed.png`, `evidence/d6-viewer.png`,
+`evidence/d7-entry-paste.png`.
+
+**Constitution V note**: these rows used XTEST-injected events, not a physical keyboard and
+mouse. They establish the integrated X11 path and the real display-server clipboard, but they do
+not satisfy the ratified clause that requires physical keyboard/mouse evidence. That clause, and
+the Wayland path, remain outstanding.
+
+## E. File browsing and updates
+
+| ID | Result | Evidence |
+|---|---|---|
+| E1 | PASS | File tree loaded root lazily; two viewers opened; text visible (originally read-only; editable since `specs/003-file-editing/`) |
+| E2 | PASS | A file created after the tree loaded stayed absent until **Refresh Files** (or double-click/Enter on the selected project) re-read the root; it then appeared without restarting (`evidence/e2-refresh-button-before.png`, `evidence/e2-refresh-button-after.png`) |
+| E3 | PASS | An open viewer updated after an external write |
+| E4 | PASS | Temp-file + rename replacement updated the viewer |
+| E5 | PASS | Closing the viewer stopped monitoring; later writes did not reload |
+| E6 | PASS | Binary file opened an error viewer without affecting terminals |
+| E7 | PASS | Instrumented scan counted only the project root; no nested directory scan; no project-wide monitor |
+| E8 | PASS | Editing (`specs/003-file-editing/`): owner edited and saved a real project file in the running app on Wayland on 2026-11-27 ("file edit works"). Automated coverage: atomic save, permissions preserved, no write when unchanged, `●` dirty marker, Save/Discard/Cancel on close, Overwrite/Reload/Cancel on conflict — 24 tests |
+
+## F. Configuration and usability
+
+| ID | Result | Evidence |
+|---|---|---|
+| F1 | PASS | A new alfa terminal was created, the GUI was `kill -9`ed immediately afterwards, and the relaunch showed the tab with its live session; config contained all 12 terminals |
+| F2 | PASS | Malformed config reported and preserved byte-for-byte (unit tests) |
+| F3 | PARTIAL | Heuristic review: terminal tab labels collapsed to “…” at every size because an ellipsizing label has near-zero minimum width; fixed by pinning the requested width to the name (capped at 24). Toolbar labels, empty state, and close affordances read clearly. Owner interactive sign-off remains (`evidence/f3-tab-labels.png`) |
+| F4 | PASS | Missing display / `gi` / typelib produce actionable messages and exit 1 (observed) |
+
+## Supplemental
+
+| ID | Result | Evidence |
+|---|---|---|
+| S1 `Ctrl-b d` detached state | PASS | `detach-client` exited 0; discovery reported the session live; reattach returned to the same shell |
+| S2 Ended tab | PASS | External kill produced absent discovery; ended state shown; no replacement shell |
+| S3 Hostile `~/.tmux.conf` | PASS | `-f /dev/null` isolation verified; sessions survive `destroy-unattached on` config |
+
+## US6 / A2 / B6 interplay
+
+| Check | Result | Evidence |
+|---|---|---|
+| Switching away/back preserves terminal and file tabs | PASS | `test_switching.py`; file tree re-rooted; workspace visible project matched selection |
+| Switching performs no tmux operations | PASS | tmux call spy observed zero calls |
+
+## Not run
+
+- F3 owner interactive sign-off (a heuristic review and one fix are recorded).
+- Wayland clipboard transfer and physical-keyboard input; D1–D7 were exercised on X11/Xvfb with
+  XTEST injection.
+
+## Verified vs assumed
+
+- Verified: all PASS rows above on this machine. C1–C5 and F1 were run by the owner on Wayland;
+  B4 (both agents), C6/C7, and D1–D7 were run automatically on X11/Xvfb with injected input and,
+  for D, a separate clipboard client.
+- Assumed / outstanding: F3 owner sign-off, the Constitution V physical-input clause, and the
+  Wayland clipboard path. No compatibility with an untested display server or external agent is
+  claimed.
+- Unit suite: run `python3 -m pytest -q`. Latest: 293 passed, 3 failed — the three failures are
+  viewer-monitor tests that cannot watch a file because this host's inotify watches are exhausted
+  by Nextcloud (`ENOSPC`). Headless runs skip GTK-dependent tests rather than failing.

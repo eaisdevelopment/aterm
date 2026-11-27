@@ -1,0 +1,169 @@
+"""Project navigator: groups and their projects in a native tree.
+
+Only project rows can be selected; selecting a group must not desynchronise
+the file tree and workspace. All lookups use stable ids, never names or paths.
+"""
+
+from __future__ import annotations
+
+from typing import Callable
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk, Pango  # noqa: E402
+
+from aterm.model import AppState  # noqa: E402
+
+COL_KIND = 0
+COL_ID = 1
+COL_NAME = 2
+
+KIND_GROUP = "group"
+KIND_PROJECT = "project"
+
+
+class Navigator(Gtk.ScrolledWindow):
+    def __init__(
+        self, on_project_selected: Callable[[str | None], object] | None = None
+    ) -> None:
+        super().__init__()
+        self._on_project_selected = on_project_selected or (lambda project_id: None)
+        self._selected_project_id: str | None = None
+        self._suppress_selection = False
+
+        self.store = Gtk.TreeStore(str, str, str)
+        self.view = Gtk.TreeView(model=self.store)
+        self.view.set_headers_visible(False)
+
+        renderer = Gtk.CellRendererText()
+        renderer.set_property("ellipsize", Pango.EllipsizeMode.END)
+        self.view.append_column(
+            Gtk.TreeViewColumn("Projects", renderer, text=COL_NAME)
+        )
+
+        selection = self.view.get_selection()
+        selection.set_mode(Gtk.SelectionMode.SINGLE)
+        selection.set_select_function(self._select_allowed)
+        selection.connect("changed", self._on_selection_changed)
+        self.view.connect("row-activated", self._on_row_activated)
+
+        self.add(self.view)
+        self.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        self.show_all()
+
+    def load(self, state: AppState, preserve_selection: bool = True) -> None:
+        """Rebuild groups and projects.
+
+        ``state.selected_project_id`` wins. When it is absent, the current
+        selection is preserved only if ``preserve_selection`` is true.
+        """
+        self._suppress_selection = True
+        try:
+            self.store.clear()
+            for group in state.groups:
+                group_iter = self.store.append(
+                    None, [KIND_GROUP, group.id, group.name]
+                )
+                for project in group.projects:
+                    self.store.append(
+                        group_iter, [KIND_PROJECT, project.id, project.name]
+                    )
+        finally:
+            self._suppress_selection = False
+
+        target = state.selected_project_id
+        if target is None and preserve_selection:
+            target = self._selected_project_id
+        if target is None:
+            self._selected_project_id = None
+            return
+        if not self.select_project(target):
+            self._selected_project_id = None
+
+    def node_at(self, x: float, y: float) -> tuple[str | None, str | None]:
+        """Return ``(kind, id)`` for the row under the pointer."""
+        info = self.view.get_path_at_pos(int(x), int(y))
+        if info is None:
+            return None, None
+        model_iter = self.store.get_iter(info[0])
+        return (
+            self.store.get_value(model_iter, COL_KIND),
+            self.store.get_value(model_iter, COL_ID),
+        )
+
+    def selected_project_id(self) -> str | None:
+        return self._selected_project_id
+
+    def select_project(self, project_id: str) -> bool:
+        project_iter = self._find_project_iter(project_id)
+        if project_iter is None:
+            return False
+        path = self.store.get_path(project_iter)
+        self.view.expand_to_path(path)
+
+        self._suppress_selection = True
+        try:
+            self.view.get_selection().select_iter(project_iter)
+        finally:
+            self._suppress_selection = False
+
+        self._selected_project_id = project_id
+        self._on_project_selected(project_id)
+        return True
+
+    def _select_allowed(self, selection, model, path, current) -> bool:
+        model_iter = model.get_iter(path)
+        return model.get_value(model_iter, COL_KIND) == KIND_PROJECT
+
+    def _on_selection_changed(self, selection) -> None:
+        if self._suppress_selection:
+            return
+        model, model_iter = selection.get_selected()
+        if model_iter is None:
+            self._selected_project_id = None
+            return
+        if model.get_value(model_iter, COL_KIND) != KIND_PROJECT:
+            return
+        project_id = model.get_value(model_iter, COL_ID)
+        if project_id == self._selected_project_id:
+            return
+        self._selected_project_id = project_id
+        self._on_project_selected(project_id)
+
+    def _on_row_activated(self, view, path, column) -> None:
+        model_iter = self.store.get_iter(path)
+        kind = self.store.get_value(model_iter, COL_KIND)
+        if kind == KIND_GROUP:
+            if view.row_expanded(path):
+                view.collapse_row(path)
+            else:
+                view.expand_row(path, False)
+            return
+        if kind != KIND_PROJECT:
+            return
+        project_id = self.store.get_value(model_iter, COL_ID)
+        # Re-activating the selected project is an explicit refresh: re-rooting
+        # the file tree re-reads the project directory, so files created by an
+        # agent are discoverable without restarting ATerm.
+        if project_id == self._selected_project_id:
+            self._on_project_selected(project_id)
+
+    def _find_project_iter(self, project_id: str):
+        def walk(parent):
+            model_iter = self.store.iter_children(parent)
+            while model_iter is not None:
+                kind = self.store.get_value(model_iter, COL_KIND)
+                if (
+                    kind == KIND_PROJECT
+                    and self.store.get_value(model_iter, COL_ID) == project_id
+                ):
+                    return model_iter
+                if kind == KIND_GROUP:
+                    found = walk(model_iter)
+                    if found is not None:
+                        return found
+                model_iter = self.store.iter_next(model_iter)
+            return None
+
+        return walk(None)

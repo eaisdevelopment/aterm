@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=ATerm
+Comment=Organise terminal sessions across projects
+Exec=@REPO@/bin/aterm
+Terminal=false
+Icon=aterm
+Categories=System;TerminalEmulator;
+StartupWMClass=io.github.aterm.Aterm
+StartupNotify=true

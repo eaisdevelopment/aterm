@@ -1,0 +1,367 @@
+"""Per-project tabbed workspaces.
+
+A Gtk.Stack holds one Gtk.Notebook per project, keyed by stable project id.
+Switching projects changes the visible stack child; it never removes or
+reparents notebooks, so terminal attachments and tabs survive.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Callable, Protocol
+
+import gi
+
+gi.require_version("Gdk", "3.0")
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, Gtk, Pango  # noqa: E402
+
+from aterm.model import Project, Terminal  # noqa: E402
+from aterm.viewer import DIRTY_MARK  # noqa: E402
+
+
+class TabLike(Protocol):
+    widget: Gtk.Widget
+
+    def grab_focus(self) -> None: ...
+
+    def destroy(self) -> None: ...
+
+    def disconnect_handlers(self) -> None: ...
+
+
+@dataclass
+class _TabEntry:
+    page: Gtk.Widget
+    tab: TabLike
+    label_box: Gtk.Box
+    label: Gtk.Label
+    base_label: str = ""
+
+
+class ProjectWorkspace:
+    def __init__(self, project: Project) -> None:
+        self.project = project
+        self.notebook = Gtk.Notebook()
+        self.notebook.set_scrollable(True)
+        self.tabs: dict[str, _TabEntry] = {}
+        self.viewers: dict[str, _TabEntry] = {}
+
+
+class Workspace(Gtk.Stack):
+    def __init__(self) -> None:
+        super().__init__()
+        self._projects: dict[str, ProjectWorkspace] = {}
+        self._visible_project_id: str | None = None
+        self._blank = Gtk.Label(
+            label="Select a project to open its terminal workspace"
+        )
+        self._blank.set_line_wrap(True)
+        self.add_named(self._blank, "none")
+        self.set_visible_child_name("none")
+        self.show_all()
+
+    def ensure_project(self, project: Project) -> ProjectWorkspace:
+        workspace = self._projects.get(project.id)
+        if workspace is None:
+            workspace = ProjectWorkspace(project)
+            self._projects[project.id] = workspace
+            self.add_named(workspace.notebook, project.id)
+            workspace.notebook.show_all()
+        return workspace
+
+    def add_terminal(
+        self,
+        project: Project,
+        terminal: Terminal,
+        tab: TabLike,
+        *,
+        on_close: Callable[[Project, Terminal], object],
+        on_rename: Callable[[Project, Terminal], object] | None = None,
+        reveal: bool = True,
+    ) -> None:
+        workspace = self.ensure_project(project)
+        if terminal.id in workspace.tabs:
+            return
+
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        page.pack_start(tab.widget, True, True, 0)
+
+        label_box, label = self._tab_label(
+            terminal.name,
+            lambda: on_close(project, terminal),
+            on_rename=(
+                (lambda: on_rename(project, terminal))
+                if on_rename is not None
+                else None
+            ),
+            close_tooltip="Close terminal",
+        )
+        index = workspace.notebook.append_page(page, label_box)
+        page.show_all()
+        label_box.show_all()
+        workspace.notebook.set_current_page(index)
+
+        workspace.tabs[terminal.id] = _TabEntry(page, tab, label_box, label)
+        if reveal:
+            self.show_project(project.id)
+
+    def add_viewer(
+        self,
+        project: Project,
+        key: str,
+        tab: TabLike,
+        label: str,
+        *,
+        on_close: Callable[[Project, str], object],
+        reveal: bool = True,
+    ) -> None:
+        workspace = self.ensure_project(project)
+        if key in workspace.viewers:
+            return
+
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        page.pack_start(tab.widget, True, True, 0)
+        label_box, label_widget = self._tab_label(
+            label,
+            lambda: on_close(project, key),
+            close_tooltip="Close file",
+        )
+        index = workspace.notebook.append_page(page, label_box)
+        page.show_all()
+        label_box.show_all()
+        workspace.notebook.set_current_page(index)
+
+        workspace.viewers[key] = _TabEntry(
+            page, tab, label_box, label_widget, label
+        )
+        if reveal:
+            self.show_project(project.id)
+
+    def show_project(self, project_id: str | None) -> None:
+        workspace = self._projects.get(project_id) if project_id else None
+        if workspace is None:
+            self._visible_project_id = None
+            self.set_visible_child_name("none")
+            return
+
+        self._visible_project_id = project_id
+        self.set_visible_child_name(project_id)
+
+        current_index = workspace.notebook.get_current_page()
+        if current_index >= 0:
+            current_page = workspace.notebook.get_nth_page(current_index)
+            for entry in (
+                tuple(workspace.tabs.values())
+                + tuple(workspace.viewers.values())
+            ):
+                if entry.page is current_page:
+                    entry.tab.grab_focus()
+                    break
+
+    def visible_project_id(self) -> str | None:
+        return self._visible_project_id
+
+    def notebook_for(self, project_id: str) -> Gtk.Notebook:
+        return self._projects[project_id].notebook
+
+    def tabs(self):
+        """Yield every open terminal and viewer tab across all projects."""
+        for workspace in self._projects.values():
+            for entry in workspace.tabs.values():
+                yield entry.tab
+            for entry in workspace.viewers.values():
+                yield entry.tab
+
+    def tab_for_viewer(self, project_id: str, key: str) -> TabLike | None:
+        workspace = self._projects.get(project_id)
+        if workspace is None:
+            return None
+        entry = workspace.viewers.get(key)
+        return entry.tab if entry is not None else None
+
+    def viewer_label_text(self, project_id: str, key: str) -> str | None:
+        workspace = self._projects.get(project_id)
+        if workspace is None:
+            return None
+        entry = workspace.viewers.get(key)
+        return entry.label.get_text() if entry is not None else None
+
+    def viewer_entries(self):
+        """Yield (project_id, key, tab) for every open viewer."""
+        for project_id, workspace in self._projects.items():
+            for key, entry in workspace.viewers.items():
+                yield project_id, key, entry.tab
+
+    def retitle_viewer(self, project_id: str, key: str, base_label: str) -> None:
+        """Rename a viewer tab, keeping its unsaved marker if it has one."""
+        workspace = self._projects.get(project_id)
+        if workspace is None:
+            return
+        entry = workspace.viewers.get(key)
+        if entry is None:
+            return
+        dirty = entry.label.get_text().startswith(DIRTY_MARK)
+        entry.base_label = base_label
+        entry.label.set_text(
+            f"{DIRTY_MARK} {base_label}" if dirty else base_label
+        )
+
+    def set_viewer_dirty(self, project_id: str, key: str, dirty: bool) -> None:
+        """Mark a viewer tab as having unsaved edits."""
+        workspace = self._projects.get(project_id)
+        if workspace is None:
+            return
+        entry = workspace.viewers.get(key)
+        if entry is None:
+            return
+        base = entry.base_label or entry.label.get_text()
+        entry.label.set_text(f"{DIRTY_MARK} {base}" if dirty else base)
+
+    def show_viewer(self, project_id: str, key: str) -> bool:
+        workspace = self._projects.get(project_id)
+        if workspace is None:
+            return False
+        entry = workspace.viewers.get(key)
+        if entry is None:
+            return False
+        index = workspace.notebook.page_num(entry.page)
+        if index < 0:
+            return False
+        workspace.notebook.set_current_page(index)
+        self.show_project(project_id)
+        return True
+
+    def remove_project(self, project_id: str) -> None:
+        """Destroy a removed project's viewers and its stack page."""
+        workspace = self._projects.pop(project_id, None)
+        if workspace is None:
+            return
+        for entry in list(workspace.tabs.values()):
+            entry.tab.destroy()
+        for entry in list(workspace.viewers.values()):
+            entry.tab.destroy()
+        if self._visible_project_id == project_id:
+            self._visible_project_id = None
+            self.set_visible_child_name("none")
+        self.remove(workspace.notebook)
+
+    def reset(self) -> None:
+        """Destroy every tab and notebook without touching any tmux session.
+
+        Used when explicitly replacing the hierarchy with a saved set. VTE
+        destruction only detaches the client; the session keeps running.
+        """
+        for project_id in list(self._projects):
+            self.remove_project(project_id)
+
+    def remove_viewer(self, project_id: str, key: str):
+        workspace = self._projects.get(project_id)
+        if workspace is None:
+            return None
+        entry = workspace.viewers.pop(key, None)
+        if entry is None:
+            return None
+        entry.tab.destroy()
+        index = workspace.notebook.page_num(entry.page)
+        if index >= 0:
+            workspace.notebook.remove_page(index)
+        self.show_project(project_id)
+        return entry.tab
+
+    def tab_for(self, project_id: str, terminal_id: str) -> TabLike | None:
+        workspace = self._projects.get(project_id)
+        if workspace is None:
+            return None
+        entry = workspace.tabs.get(terminal_id)
+        return entry.tab if entry is not None else None
+
+    def remove_terminal(self, project_id: str, terminal_id: str):
+        workspace = self._projects.get(project_id)
+        if workspace is None:
+            return None
+        entry = workspace.tabs.pop(terminal_id, None)
+        if entry is None:
+            return None
+
+        entry.tab.destroy()
+        index = workspace.notebook.page_num(entry.page)
+        if index >= 0:
+            workspace.notebook.remove_page(index)
+        self.show_project(project_id)
+        return entry.tab
+
+    def rename_terminal(self, project_id: str, terminal_id: str, name: str) -> None:
+        workspace = self._projects.get(project_id)
+        if workspace is None:
+            return
+        entry = workspace.tabs.get(terminal_id)
+        if entry is not None:
+            entry.label.set_text(name)
+
+    def terminal_label_text(self, project_id: str, terminal_id: str) -> str | None:
+        workspace = self._projects.get(project_id)
+        if workspace is None:
+            return None
+        entry = workspace.tabs.get(terminal_id)
+        return entry.label.get_text() if entry is not None else None
+
+    def current_terminal_id(self, project_id: str) -> str | None:
+        workspace = self._projects.get(project_id)
+        if workspace is None:
+            return None
+        current_index = workspace.notebook.get_current_page()
+        if current_index < 0:
+            return None
+        current_page = workspace.notebook.get_nth_page(current_index)
+        for terminal_id, entry in workspace.tabs.items():
+            if entry.page is current_page:
+                return terminal_id
+        return None
+
+    @staticmethod
+    def _tab_label(
+        name: str,
+        on_close: Callable[[], object],
+        on_rename: Callable[[], object] | None = None,
+        close_tooltip: str = "Close",
+    ) -> tuple[Gtk.Box, Gtk.Label]:
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        label = Gtk.Label(label=name)
+        label.set_ellipsize(Pango.EllipsizeMode.END)
+        label.set_max_width_chars(24)
+        # An ellipsizing label has a near-zero minimum width, so a notebook tab
+        # can collapse to "...". Pin the requested width to the name instead.
+        label.set_width_chars(max(1, min(len(name), 24)))
+
+        if on_rename is None:
+            box.pack_start(label, True, True, 0)
+        else:
+            event_box = Gtk.EventBox()
+            event_box.add(label)
+            event_box.set_tooltip_text("Double-click to rename")
+
+            def on_press(widget, event):
+                double = getattr(Gdk.EventType, "_2BUTTON_PRESS", None)
+                if double is not None and event.type == double:
+                    on_rename()
+                    return True
+                return False
+
+            event_box.connect("button-press-event", on_press)
+            box.pack_start(event_box, True, True, 0)
+
+        close = Gtk.Button()
+        close.set_relief(Gtk.ReliefStyle.NONE)
+        close.set_focus_on_click(False)
+        close.set_tooltip_text(close_tooltip)
+        close.add(
+            Gtk.Image.new_from_icon_name(
+                "window-close-symbolic", Gtk.IconSize.MENU
+            )
+        )
+        close.connect("clicked", lambda *_: on_close())
+
+        box.pack_start(close, False, False, 0)
+        box.show_all()
+        return box, label

@@ -1,0 +1,370 @@
+import types
+
+import pytest
+
+from aterm.tmux import (
+    AsyncRunner,
+    CommandResult,
+    ProcessEntry,
+    TmuxError,
+    attach_session_argv,
+    create_session_argv,
+    descendant_commands,
+    discover_sessions,
+    ensure_safe_server,
+    has_session_argv,
+    is_no_server,
+    kill_session_argv,
+    list_panes_argv,
+    list_sessions_argv,
+    list_sessions_state_argv,
+    parse_pane_pids,
+    parse_process_table,
+    parse_session_list,
+    parse_session_state_list,
+    probe_tmux_version,
+    process_table_argv,
+    resolve_tmux_path,
+    run_metadata,
+    safety_options_argv,
+    session_gone,
+)
+
+TMUX = "/home/dev/.local/bin/tmux"
+NAME = "aterm_t_abc123"
+
+
+def test_create_argv_is_exact_and_isolated():
+    assert create_session_argv(TMUX, NAME, "/tmp/project") == [
+        TMUX,
+        "-L",
+        "aterm",
+        "-f",
+        "/dev/null",
+        "new-session",
+        "-d",
+        "-s",
+        NAME,
+        "-c",
+        "/tmp/project",
+    ]
+
+
+def test_session_commands_use_exact_targeting():
+    assert has_session_argv(TMUX, NAME) == [
+        TMUX, "-L", "aterm", "has-session", "-t", "=" + NAME
+    ]
+    assert attach_session_argv(TMUX, NAME) == [
+        TMUX,
+        "-L",
+        "aterm",
+        "-f",
+        "/dev/null",
+        "attach-session",
+        "-t",
+        "=" + NAME,
+    ]
+    assert kill_session_argv(TMUX, NAME) == [
+        TMUX, "-L", "aterm", "kill-session", "-t", "=" + NAME
+    ]
+
+
+def test_list_argv_requests_only_session_names():
+    assert list_sessions_argv(TMUX) == [
+        TMUX, "-L", "aterm", "list-sessions", "-F", "#{session_name}"
+    ]
+
+
+def test_all_argv_are_string_lists():
+    for argv in (
+        create_session_argv(TMUX, NAME, "/tmp/p"),
+        has_session_argv(TMUX, NAME),
+        attach_session_argv(TMUX, NAME),
+        kill_session_argv(TMUX, NAME),
+        list_sessions_argv(TMUX),
+    ):
+        assert isinstance(argv, list)
+        assert all(isinstance(part, str) for part in argv)
+
+
+@pytest.mark.parametrize(
+    "bad", ["", "t_abc123", "aterm_bad name", "aterm_a.b", "aterm_a:b", "aterm_" + "x" * 95]
+)
+def test_unsafe_session_names_are_rejected(bad):
+    with pytest.raises(ValueError):
+        has_session_argv(TMUX, bad)
+    with pytest.raises(ValueError):
+        create_session_argv(TMUX, bad, "/tmp/p")
+
+
+@pytest.mark.parametrize("bad", ["relative", "", "tmp/p"])
+def test_relative_working_directory_is_rejected(bad):
+    with pytest.raises(ValueError):
+        create_session_argv(TMUX, NAME, bad)
+
+
+def test_parse_session_list_handles_crlf_blank_and_safe_names():
+    output = "aterm_t_1\r\naterm_t_2\n\n"
+    assert parse_session_list(output) == ["aterm_t_1", "aterm_t_2"]
+    assert parse_session_list("") == []
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        "no server running on /tmp/tmux-1000/aterm\n",
+        "error connecting to /tmp/tmux-1000/aterm (No such file or directory)\n",
+    ],
+)
+def test_no_server_is_recognised(stderr):
+    assert is_no_server(1, stderr) is True
+
+
+def test_no_server_does_not_mask_other_errors():
+    assert is_no_server(1, "permission denied\n") is False
+    assert is_no_server(0, "no server running\n") is False
+    assert is_no_server(2, "no server running\n") is False
+
+
+def test_no_server_does_not_mask_socket_connectivity_failures():
+    assert is_no_server(
+        1, "error connecting to /tmp/tmux-1000/aterm (Permission denied)\n"
+    ) is False
+    assert is_no_server(
+        1, "error connecting to /tmp/tmux-1000/aterm (Connection refused)\n"
+    ) is False
+
+
+def test_safety_options_are_forced_on_the_dedicated_server():
+    assert safety_options_argv(TMUX) == [
+        TMUX,
+        "-L",
+        "aterm",
+        "set-option",
+        "-g",
+        "destroy-unattached",
+        "off",
+        ";",
+        "set-option",
+        "-s",
+        "exit-unattached",
+        "off",
+        ";",
+        "set-option",
+        "-gw",
+        "remain-on-exit",
+        "off",
+    ]
+
+
+def test_ensure_safe_server_runs_the_safety_options():
+    seen = {}
+
+    def fake_run(argv, timeout=5.0):
+        seen["argv"] = argv
+        return CommandResult(0, "", "")
+
+    result = ensure_safe_server(TMUX, run=fake_run)
+    assert result.returncode == 0
+    assert seen["argv"] == safety_options_argv(TMUX)
+
+
+def test_session_state_listing_includes_pane_dead():
+    assert list_sessions_state_argv(TMUX) == [
+        TMUX,
+        "-L",
+        "aterm",
+        "list-sessions",
+        "-F",
+        "#{session_name}\t#{pane_dead}",
+    ]
+    assert parse_session_state_list("aterm_t_1\t0\naterm_t_2\t1\n") == [
+        ("aterm_t_1", False),
+        ("aterm_t_2", True),
+    ]
+    assert parse_session_state_list("") == []
+    assert parse_session_state_list("malformed\n") == []
+
+
+def test_resolve_tmux_prefers_which():
+    path = resolve_tmux_path(
+        which=lambda name: "/custom/tmux" if name == "tmux" else None,
+        exists=lambda candidate: candidate == "/custom/tmux",
+        extra_dirs=(),
+    )
+    assert path == "/custom/tmux"
+
+
+def test_resolve_tmux_falls_back_to_common_directories():
+    path = resolve_tmux_path(
+        which=lambda name: None,
+        exists=lambda candidate: candidate == "/home/u/.local/bin/tmux",
+        extra_dirs=("/home/u/.local/bin", "/usr/bin"),
+    )
+    assert path == "/home/u/.local/bin/tmux"
+
+
+def test_resolve_tmux_returns_none_when_absent():
+    assert (
+        resolve_tmux_path(which=lambda name: None, exists=lambda p: False, extra_dirs=())
+        is None
+    )
+
+
+def test_probe_tmux_version_returns_reported_version():
+    def fake_run(argv, **kwargs):
+        assert argv == ["/custom/tmux", "-V"]
+        return types.SimpleNamespace(returncode=0, stdout="tmux 3.4\n", stderr="")
+
+    assert probe_tmux_version("/custom/tmux", run=fake_run) == "tmux 3.4"
+
+
+def test_probe_tmux_version_returns_none_on_failure():
+    def fake_run(argv, **kwargs):
+        return types.SimpleNamespace(returncode=1, stdout="", stderr="broken")
+
+    assert probe_tmux_version("/custom/tmux", run=fake_run) is None
+
+
+def test_run_metadata_executes_without_a_shell():
+    result = run_metadata(["/bin/sh", "-c", "printf hi"], timeout=2)
+    assert result.returncode == 0
+    assert result.stdout == "hi"
+    assert result.stderr == ""
+
+
+def test_run_metadata_rejects_non_string_argv():
+    with pytest.raises(TypeError):
+        run_metadata(["/bin/true", 1])
+
+
+def test_run_metadata_times_out():
+    with pytest.raises(TmuxError):
+        run_metadata(["/bin/sh", "-c", "sleep 2"], timeout=0.05)
+
+
+def test_async_runner_returns_a_future():
+    runner = AsyncRunner(max_workers=1)
+    try:
+        future = runner.submit(["/bin/sh", "-c", "printf async"], timeout=2)
+        result = future.result(timeout=3)
+        assert result.stdout == "async"
+    finally:
+        runner.close()
+
+
+def test_async_runner_runs_a_callable():
+    runner = AsyncRunner(max_workers=1)
+    try:
+        future = runner.submit_callable(lambda: 42)
+        assert future.result(timeout=3) == 42
+    finally:
+        runner.close()
+
+
+def test_discover_sessions_reads_live_and_dead():
+    def fake_run(argv, timeout=5.0):
+        assert argv == list_sessions_state_argv(TMUX)
+        return CommandResult(0, "aterm_t_1\t0\naterm_t_2\t1\n", "")
+
+    discovery = discover_sessions(TMUX, run=fake_run)
+    assert discovery.server_present is True
+    assert discovery.error is None
+    assert discovery.is_live("aterm_t_1") is True
+    assert discovery.is_live("aterm_t_2") is False
+    assert discovery.is_live("aterm_t_missing") is False
+
+
+def test_discover_sessions_absent_server_is_not_an_error():
+    def fake_run(argv, timeout=5.0):
+        return CommandResult(
+            1,
+            "",
+            "error connecting to /tmp/tmux-1000/aterm (No such file or directory)",
+        )
+
+    discovery = discover_sessions(TMUX, run=fake_run)
+    assert discovery.server_present is False
+    assert discovery.error is None
+    assert discovery.sessions == {}
+    assert discovery.is_live("aterm_t_1") is False
+
+
+def test_discover_sessions_connectivity_error_is_reported():
+    def fake_run(argv, timeout=5.0):
+        return CommandResult(
+            1,
+            "",
+            "error connecting to /tmp/tmux-1000/aterm (Permission denied)",
+        )
+
+    discovery = discover_sessions(TMUX, run=fake_run)
+    assert discovery.server_present is False
+    assert discovery.error is not None
+    assert "Permission" in discovery.error
+
+
+def test_discover_sessions_malformed_lines_are_ignored():
+    def fake_run(argv, timeout=5.0):
+        return CommandResult(0, "aterm_t_1\t0\nmalformed\n\n", "")
+
+    discovery = discover_sessions(TMUX, run=fake_run)
+    assert discovery.sessions == {"aterm_t_1": False}
+
+
+def test_list_panes_argv_names_the_exact_pane():
+    assert list_panes_argv(TMUX, NAME) == [
+        TMUX,
+        "-L",
+        "aterm",
+        "list-panes",
+        "-s",
+        "-t",
+        "=" + NAME,
+        "-F",
+        "#{pane_pid}",
+    ]
+
+
+def test_parse_pane_pids_ignores_empty_and_invalid_lines():
+    assert parse_pane_pids("123\n\n456\nnot-a-pid\n") == [123, 456]
+    assert parse_pane_pids("") == []
+
+
+def test_parse_process_table_and_descendants():
+    table = (
+        "  100   1 bash\n"
+        "  200 100 sleep\n"
+        "  300 200 claude\n"
+        "  400   1 other\n"
+    )
+    entries = parse_process_table(table)
+    assert entries[0] == ProcessEntry(100, 1, "bash")
+    assert descendant_commands(100, entries) == ["bash", "claude", "sleep"]
+
+
+def test_process_table_argv_is_bounded_and_shell_free():
+    assert process_table_argv() == ["ps", "-eo", "pid=,ppid=,comm="]
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        "can't find session: aterm_t_1\n",
+        "no server running on /tmp/tmux-1000/aterm\n",
+        "no sessions\n",
+        "error connecting to /tmp/tmux-1000/aterm (No such file or directory)\n",
+    ],
+)
+def test_session_gone_recognises_absent_sessions(stderr):
+    assert session_gone(1, stderr) is True
+
+
+def test_session_gone_does_not_mask_permission_errors():
+    assert (
+        session_gone(
+            1, "error connecting to /tmp/tmux-1000/aterm (Permission denied)\n"
+        )
+        is False
+    )
+    assert session_gone(0, "can't find session: x\n") is False

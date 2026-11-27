@@ -1,0 +1,126 @@
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Vte", "2.91")
+
+import pytest
+from gi.repository import Gtk
+
+import aterm.app as app_module
+from aterm.app import create_application
+from aterm.config import save_config
+from aterm.model import AppState, Group, Project, Terminal
+
+
+def _display_available() -> bool:
+    result = Gtk.init_check()
+    return bool(result[0]) if isinstance(result, tuple) else bool(result)
+
+
+pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
+
+
+class FakeTab:
+    def __init__(self):
+        self.widget = Gtk.Label(label="tab")
+        self.focus_count = 0
+        self.destroyed = 0
+
+    def grab_focus(self):
+        self.focus_count += 1
+
+    def destroy(self):
+        self.destroyed += 1
+
+    def disconnect_handlers(self):
+        return None
+
+
+def _app(tmp_path):
+    app = create_application()
+    app.config_path = tmp_path / "aterm" / "config.json"
+    p1 = tmp_path / "one"
+    p2 = tmp_path / "two"
+    p1.mkdir()
+    p2.mkdir()
+    project1 = Project(id="p_1", name="One", path=str(p1))
+    project2 = Project(id="p_2", name="Two", path=str(p2))
+    app.state = AppState(
+        groups=[Group(id="g_1", name="A", projects=[project1, project2])]
+    )
+    save_config(app.config_path, app.state)
+    app.navigator.load(app.state)
+    return app, project1, project2
+
+
+def test_switching_projects_preserves_terminal_tabs_and_aligns_the_tree(tmp_path):
+    app, project1, project2 = _app(tmp_path)
+    tab1 = FakeTab()
+    tab2 = FakeTab()
+    app.workspace.add_terminal(
+        project1,
+        Terminal(id="t_1", name="Terminal 1"),
+        tab1,
+        on_close=lambda *_: None,
+    )
+    app.workspace.add_terminal(
+        project2,
+        Terminal(id="t_2", name="Terminal 2"),
+        tab2,
+        on_close=lambda *_: None,
+    )
+
+    app.on_project_selected("p_1")
+    assert app.workspace.visible_project_id() == "p_1"
+    assert app.file_tree._root == project1.path
+    assert tab1.focus_count >= 1
+    assert app.workspace.notebook_for("p_1").get_n_pages() == 1
+    assert app.workspace.notebook_for("p_2").get_n_pages() == 1
+
+    app.on_project_selected("p_2")
+    assert app.workspace.visible_project_id() == "p_2"
+    assert app.file_tree._root == project2.path
+    assert app.workspace.notebook_for("p_1").get_n_pages() == 1
+
+    app.on_project_selected("p_1")
+    assert app.workspace.visible_project_id() == "p_1"
+    assert app.workspace.notebook_for("p_2").get_n_pages() == 1
+    assert tab2.focus_count >= 1
+
+
+def test_switching_projects_does_not_call_tmux(tmp_path, monkeypatch):
+    app, project1, project2 = _app(tmp_path)
+    calls = []
+    monkeypatch.setattr(
+        app_module,
+        "run_metadata",
+        lambda *args, **kwargs: calls.append(args),
+    )
+
+    app.on_project_selected("p_1")
+    app.on_project_selected("p_2")
+    app.on_project_selected(None)
+
+    assert calls == []
+
+
+def test_switching_away_and_back_keeps_viewer_tabs(tmp_path):
+    app, project1, project2 = _app(tmp_path)
+    path = project1.path + "/readme.txt"
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write("hello")
+
+    app.on_project_selected("p_1")
+    app.on_open_file(path)
+    from gi.repository import GLib
+
+    loop = GLib.MainLoop()
+    GLib.timeout_add(600, loop.quit)
+    loop.run()
+    key = __import__("os").path.abspath(path)
+    assert app.workspace.tab_for_viewer("p_1", key) is not None
+
+    app.on_project_selected("p_2")
+    assert app.workspace.tab_for_viewer("p_1", key) is not None
+    app.on_project_selected("p_1")
+    assert app.workspace.tab_for_viewer("p_1", key) is not None

@@ -1,0 +1,182 @@
+import os
+import stat
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+
+import pytest
+from gi.repository import Gtk
+
+from aterm.viewer import (
+    SaveConflictError,
+    SaveError,
+    SaveRefusedError,
+    ViewerTab,
+)
+
+
+def _display_available() -> bool:
+    result = Gtk.init_check()
+    return bool(result[0]) if isinstance(result, tuple) else bool(result)
+
+
+pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
+
+
+def _viewer(tmp_path, text="one\ntwo\n", name="file.txt"):
+    path = tmp_path / name
+    path.write_text(text, encoding="utf-8")
+    return ViewerTab(str(path), text)
+
+
+def _type(tab, addition="three\n"):
+    buffer = tab.text_view.get_buffer()
+    buffer.insert(buffer.get_end_iter(), addition)
+
+
+def test_a_loaded_viewer_is_editable(tmp_path):
+    tab = _viewer(tmp_path)
+    assert tab.is_editable() is True
+    assert tab.is_dirty() is False
+
+
+def test_typing_marks_the_buffer_dirty(tmp_path):
+    tab = _viewer(tmp_path)
+    _type(tab)
+    assert tab.is_dirty() is True
+
+
+def test_save_writes_the_buffer_and_clears_the_dirty_state(tmp_path):
+    tab = _viewer(tmp_path)
+    _type(tab)
+
+    tab.save()
+
+    assert (tmp_path / "file.txt").read_text(encoding="utf-8") == "one\ntwo\nthree\n"
+    assert tab.is_dirty() is False
+
+
+def test_save_preserves_permission_bits_and_leaves_no_temporary_file(tmp_path):
+    tab = _viewer(tmp_path)
+    target = tmp_path / "file.txt"
+    os.chmod(target, 0o640)
+    _type(tab)
+
+    tab.save()
+
+    assert stat.S_IMODE(target.stat().st_mode) == 0o640
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["file.txt"]
+
+
+def test_saving_unchanged_content_does_not_write(tmp_path, monkeypatch):
+    tab = _viewer(tmp_path)
+    calls = []
+    monkeypatch.setattr(os, "replace", lambda *a, **k: calls.append(a))
+
+    tab.save()
+
+    assert calls == []
+    assert tab.is_dirty() is False
+
+
+def test_an_external_change_while_editing_blocks_a_plain_save(tmp_path):
+    tab = _viewer(tmp_path)
+    _type(tab)
+    (tmp_path / "file.txt").write_text("changed by someone else\n", encoding="utf-8")
+
+    with pytest.raises(SaveConflictError):
+        tab.save()
+
+    assert tab.is_dirty() is True
+    assert (tmp_path / "file.txt").read_text(encoding="utf-8") == "changed by someone else\n"
+
+
+def test_forcing_a_save_overwrites_the_external_change(tmp_path):
+    tab = _viewer(tmp_path)
+    _type(tab)
+    (tmp_path / "file.txt").write_text("changed by someone else\n", encoding="utf-8")
+
+    tab.save(force=True)
+
+    assert (tmp_path / "file.txt").read_text(encoding="utf-8") == "one\ntwo\nthree\n"
+    assert tab.is_dirty() is False
+
+
+def test_a_viewer_that_could_not_decode_stays_read_only_and_refuses_to_save(tmp_path):
+    path = tmp_path / "blob.bin"
+    path.write_bytes(b"a\x00b")
+    tab = ViewerTab(str(path), None, status="unsupported binary file")
+    assert tab.is_editable() is False
+
+    with pytest.raises(SaveRefusedError):
+        tab.save()
+
+    assert path.read_bytes() == b"a\x00b"
+
+
+def test_a_failed_save_keeps_the_edits_and_reports_the_error(tmp_path, monkeypatch):
+    tab = _viewer(tmp_path)
+    _type(tab)
+
+    def boom(*args, **kwargs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(os, "replace", boom)
+
+    with pytest.raises(SaveError):
+        tab.save()
+
+    assert tab.is_dirty() is True
+    assert (tmp_path / "file.txt").read_text(encoding="utf-8") == "one\ntwo\n"
+
+
+def test_save_as_writes_a_new_file_and_the_tab_follows_it(tmp_path):
+    tab = _viewer(tmp_path)
+    _type(tab)
+    new_path = tmp_path / "copy.txt"
+
+    tab.save_as(str(new_path))
+
+    assert new_path.read_text(encoding="utf-8") == "one\ntwo\nthree\n"
+    assert tab.path == os.path.abspath(str(new_path))
+    assert tab.is_dirty() is False
+    assert (tmp_path / "file.txt").read_text(encoding="utf-8") == "one\ntwo\n"
+
+
+def test_a_cancelled_save_as_writes_nothing(tmp_path):
+    tab = _viewer(tmp_path)
+    _type(tab)
+
+    tab.save_as(None)
+
+    assert tab.is_dirty() is True
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["file.txt"]
+
+
+def test_our_own_save_does_not_trigger_a_reload(tmp_path):
+    tab = _viewer(tmp_path)
+    _type(tab)
+    tab.save()
+    before = tab.reload_count
+
+    tab.reload()
+    from gi.repository import GLib
+
+    loop = GLib.MainLoop()
+    GLib.timeout_add(200, loop.quit)
+    loop.run()
+
+    assert tab.reload_count == before
+    assert tab.text() == "one\ntwo\nthree\n"
+
+
+def test_an_external_change_does_not_replace_pending_edits(tmp_path):
+    tab = _viewer(tmp_path)
+    _type(tab)
+
+    tab.apply_external_text("replaced from disk\n")
+
+    assert tab.is_dirty() is True
+    assert tab.text() == "one\ntwo\nthree\n"
+    assert tab.conflict_pending is True

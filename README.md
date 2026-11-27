@@ -1,0 +1,137 @@
+# ATerm
+
+ATerm is a local Ubuntu desktop application for organising terminal work by project. It runs
+independent terminals in existing project directories, keeps them alive in a dedicated tmux
+server when the GUI closes, and browses and edits project files with automatic reload.
+
+**Status:** all required feature areas are implemented. C1–C7, B1–B3, B5–B7, D1–D7, F1, and
+E1–E7 have been exercised, including interactive Codex and Claude Code runs; F3 and physical
+Wayland clipboard input remain outstanding. See
+`tests/acceptance/results.md` and `docs/verification-report.md`.
+
+## Requirements
+
+Ubuntu 24.04 (or a comparable desktop) with:
+
+```sh
+sudo apt install python3 python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91 tmux
+```
+
+Verified versions: Python 3.12.3, PyGObject 3.48.2, GTK 3.24.41, VTE 0.76.0, GLib 2.80.0,
+tmux 3.4.
+
+## Run
+
+There is no build or install step. ATerm uses the system interpreter, because PEP 668 blocks
+pip installs and `python3.12-venv` is absent on the target machine.
+
+```sh
+# from the repository root
+python3 -m aterm
+
+# or from any directory
+bin/aterm
+```
+
+Configuration is written atomically to `$XDG_CONFIG_HOME/aterm/config.json`
+(default `~/.config/aterm/config.json`). ATerm uses only the dedicated `tmux -L aterm` server;
+your default tmux server is never used or modified.
+
+## Desktop entry
+
+```sh
+bin/install-desktop
+```
+
+Renders `packaging/aterm.desktop.in` with this checkout's path, installs it under
+`$XDG_DATA_HOME/applications` (default `~/.local/share/applications`), validates it with
+`desktop-file-validate`, and refreshes the desktop database.
+
+The entry is installed as `io.github.aterm.Aterm.desktop` — Wayland resolves a window to a
+desktop entry by application id, so the filename must be the app id, not `aterm`. The same run
+copies the packaged icons from `packaging/icons/` into the user's `hicolor` theme (16–512 px) and
+refreshes its cache, so the dock, taskbar and window switcher show the ATerm mark. The running
+window applies the 512 px master itself, which covers checkout-only runs where nothing is
+installed.
+
+## Editing files
+
+A text viewer is editable: type, then press **Ctrl+S** or the **Save** button. Saves are
+atomic, preserve the file's permission bits, and do not write when nothing changed. An edited
+tab shows `●` in its label; closing it, removing its project, or quitting asks Save / Discard /
+Cancel. If the file changes on disk while you have unsaved edits, the viewer keeps your edits
+and saving then asks whether to overwrite, reload from disk, or cancel. Files that did not
+decode as UTF-8 stay read-only. **Ctrl+Shift+S** saves to another path and the tab follows it.
+
+This capability is an owner-approved extension (`specs/003-file-editing/`) and amended
+constitution principle IV to v2.0.0.
+
+## Groups
+
+Right-click a group for **Rename Group**, **Delete Group**, **Add Project Here** and reordering.
+**Delete Group** removes only an empty group: a group that still holds projects is refused, so
+the action can never take a project or a session with it (`specs/004-group-deletion/`).
+
+## Saved sets
+
+The **Sets** button in the navigator toolbar saves and restores named layouts:
+
+- **Save Current Set…** stores the current groups, projects, terminal names, identities and order.
+- **Load: name** replaces the current hierarchy with that layout.
+- **Delete Set** removes only the saved file.
+
+Sets are metadata only, stored as individual JSON files under
+`$XDG_CONFIG_HOME/aterm/sets/`. Loading resets the open tabs (detaching VTE clients only) and
+leaves tmux sessions and project files untouched. Terminals whose session has ended are shown as
+ended and are **never recreated**; live sessions are reattached to the same process. Saving a
+name that already exists overwrites that set after confirmation.
+
+## Tests
+
+```sh
+python3 -m pytest -q
+```
+
+Current result: **300 tests**; 298 pass. Two or three viewer-monitor tests fail on this host, depending on the moment, because
+Nextcloud holds 523,315 of the 524,288 inotify watches (`inotify_add_watch` returns `ENOSPC`);
+raising `fs.inotify.max_user_watches` resolves it. Headless: **149 passed, 114 skipped**.
+
+Destructive manual testing should use private directories:
+
+```sh
+export XDG_CONFIG_HOME=$(mktemp -d)
+export TMUX_TMPDIR=$(mktemp -d)
+bin/aterm
+# cleanup, with the same TMUX_TMPDIR still set:
+tmux -L aterm kill-server
+```
+
+## Layout
+
+```text
+aterm/          Python package (model, config, tmux, terminal, navigator, workspace, files, viewer, app)
+bin/aterm       launcher for the system interpreter
+packaging/      desktop-entry template
+tests/unit/     display-free and GTK unit tests
+tests/acceptance/  manual acceptance checklist and recorded results
+specs/001-aterm-mvp/  specification, plan, research, data model, contracts, tasks
+docs/           authoritative specification and verification report
+```
+
+## Acceptance
+
+`tests/acceptance/results.md` records what was verified and what was not. Clipboard rows D1–D7
+and persistence rows C6/C7 passed on X11/Xvfb with XTEST-injected input; the real TUI resize (B5)
+passed, and both Codex and Claude Code ran interactively in a terminal. F3 usability and
+physical Wayland clipboard input remain outstanding. The unit suite and
+component/integration checks do not substitute for those.
+
+## Known limitations
+
+- Terminal-tab rename is available by double-clicking the tab label; the session identity never
+  changes.
+- File viewers reject NUL-containing or invalid UTF-8 files; arbitrary binary detection is a
+  heuristic.
+- A symlinked opened file monitors the resolved target's directory.
+- Real clipboard transfer to another application requires a focused desktop session and remains
+  a manual acceptance step.

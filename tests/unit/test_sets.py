@@ -1,0 +1,113 @@
+import json
+
+import pytest
+
+from aterm.model import AppState, Group, Project, Terminal
+from aterm.sets import (
+    SetError,
+    delete_set,
+    list_sets,
+    load_set,
+    save_set,
+    sets_directory,
+)
+
+
+def _state(project_name="One", terminal_name="Terminal 1"):
+    return AppState(
+        groups=[
+            Group(
+                id="g_1",
+                name="Group",
+                projects=[
+                    Project(
+                        id="p_1",
+                        name=project_name,
+                        path="/tmp/one",
+                        terminals=[
+                            Terminal(
+                                id="t_1",
+                                name=terminal_name,
+                                session_name="aterm_t_1",
+                            )
+                        ],
+                    )
+                ],
+            )
+        ]
+    )
+
+
+def _config(tmp_path):
+    return tmp_path / "aterm" / "config.json"
+
+
+def test_save_and_load_round_trip(tmp_path):
+    config = _config(tmp_path)
+    saved = save_set(config, "Work", _state())
+
+    assert saved.name == "Work"
+    assert saved.path.parent == sets_directory(config)
+    assert saved.path.exists()
+    listed = list_sets(config)
+    assert [item.name for item in listed] == ["Work"]
+
+    loaded_set, state = load_set(config, saved.id)
+    assert loaded_set.id == saved.id
+    assert state.groups[0].projects[0].name == "One"
+    assert state.groups[0].projects[0].terminals[0].session_name == "aterm_t_1"
+
+
+def test_saving_the_same_name_overwrites_the_same_file(tmp_path):
+    config = _config(tmp_path)
+    first = save_set(config, "Work", _state("One"))
+    second = save_set(config, "Work", _state("Two"))
+
+    assert second.id == first.id
+    assert len(list_sets(config)) == 1
+    _, state = load_set(config, second.id)
+    assert state.groups[0].projects[0].name == "Two"
+
+
+def test_list_skips_invalid_files(tmp_path):
+    config = _config(tmp_path)
+    save_set(config, "Good", _state())
+    directory = sets_directory(config)
+    (directory / "set_0000000000000000.json").write_text("{ bad", encoding="utf-8")
+    (directory / "set_1111111111111111.json").write_text(
+        json.dumps({"name": "", "groups": []}), encoding="utf-8"
+    )
+
+    assert [item.name for item in list_sets(config)] == ["Good"]
+
+
+@pytest.mark.parametrize("name", ["", "   ", "x" * 201, None])
+def test_invalid_names_are_rejected(tmp_path, name):
+    with pytest.raises(SetError):
+        save_set(_config(tmp_path), name, _state())
+
+
+def test_missing_and_corrupt_sets_raise_set_error(tmp_path):
+    config = _config(tmp_path)
+    with pytest.raises(SetError):
+        load_set(config, "set_0000000000000000")
+
+    save_set(config, "Good", _state())
+    path = sets_directory(config) / "set_2222222222222222.json"
+    path.write_text("not json", encoding="utf-8")
+    with pytest.raises(SetError):
+        load_set(config, path.stem)
+
+
+def test_delete_set(tmp_path):
+    config = _config(tmp_path)
+    saved = save_set(config, "Work", _state())
+
+    assert delete_set(config, saved.id) is True
+    assert list_sets(config) == []
+    assert delete_set(config, saved.id) is False
+
+
+def test_set_ids_cannot_escape_the_sets_directory(tmp_path):
+    with pytest.raises(SetError):
+        load_set(_config(tmp_path), "../config")

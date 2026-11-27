@@ -1,0 +1,413 @@
+"""tmux command construction and execution for the dedicated ``aterm`` server.
+
+Every command addresses ``-L aterm``; destructive operations use ``=name``
+exact matching. Argument arrays are built here, never shell strings.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass
+from typing import Callable, Iterable
+
+from aterm.model import SESSION_PATTERN
+
+TMUX_SERVER = "aterm"
+DEFAULT_EXTRA_DIRS = ("~/.local/bin", "/usr/local/bin", "/usr/bin", "/snap/bin")
+
+
+class TmuxError(Exception):
+    """A tmux command could not be executed or timed out."""
+
+
+@dataclass(frozen=True)
+class CommandResult:
+    returncode: int
+    stdout: str
+    stderr: str
+
+
+@dataclass(frozen=True)
+class ProcessEntry:
+    pid: int
+    ppid: int
+    command: str
+
+
+@dataclass(frozen=True)
+class Discovery:
+    """Result of a read-only session discovery."""
+
+    server_present: bool
+    sessions: dict[str, bool]  # session name -> pane_dead
+    error: str | None = None
+
+    def is_live(self, session_name: str) -> bool:
+        return (
+            self.server_present
+            and session_name in self.sessions
+            and not self.sessions[session_name]
+        )
+
+
+def _validate_session_name(session_name: str) -> None:
+    if not isinstance(session_name, str) or not SESSION_PATTERN.fullmatch(session_name):
+        raise ValueError(f"unsafe tmux session name: {session_name!r}")
+
+
+def _validate_directory(directory: str) -> None:
+    if not isinstance(directory, str) or not os.path.isabs(directory):
+        raise ValueError(f"working directory must be absolute: {directory!r}")
+
+
+def create_session_argv(tmux_path: str, session_name: str, directory: str) -> list[str]:
+    _validate_session_name(session_name)
+    _validate_directory(directory)
+    return [
+        tmux_path,
+        "-L",
+        TMUX_SERVER,
+        "-f",
+        "/dev/null",
+        "new-session",
+        "-d",
+        "-s",
+        session_name,
+        "-c",
+        directory,
+    ]
+
+
+def has_session_argv(tmux_path: str, session_name: str) -> list[str]:
+    _validate_session_name(session_name)
+    return [tmux_path, "-L", TMUX_SERVER, "has-session", "-t", "=" + session_name]
+
+
+def list_sessions_argv(tmux_path: str) -> list[str]:
+    return [
+        tmux_path,
+        "-L",
+        TMUX_SERVER,
+        "list-sessions",
+        "-F",
+        "#{session_name}",
+    ]
+
+
+def list_sessions_state_argv(tmux_path: str) -> list[str]:
+    """List session names with their ``pane_dead`` flag.
+
+    A listed session with ``pane_dead=1`` is ended, not live, when
+    ``remain-on-exit`` is on.
+    """
+    return [
+        tmux_path,
+        "-L",
+        TMUX_SERVER,
+        "list-sessions",
+        "-F",
+        "#{session_name}\t#{pane_dead}",
+    ]
+
+
+def attach_session_argv(tmux_path: str, session_name: str) -> list[str]:
+    _validate_session_name(session_name)
+    return [
+        tmux_path,
+        "-L",
+        TMUX_SERVER,
+        "-f",
+        "/dev/null",
+        "attach-session",
+        "-t",
+        "=" + session_name,
+    ]
+
+
+def kill_session_argv(tmux_path: str, session_name: str) -> list[str]:
+    _validate_session_name(session_name)
+    return [tmux_path, "-L", TMUX_SERVER, "kill-session", "-t", "=" + session_name]
+
+
+def list_panes_argv(tmux_path: str, session_name: str) -> list[str]:
+    _validate_session_name(session_name)
+    return [
+        tmux_path,
+        "-L",
+        TMUX_SERVER,
+        "list-panes",
+        "-s",
+        "-t",
+        "=" + session_name,
+        "-F",
+        "#{pane_pid}",
+    ]
+
+
+def parse_pane_pids(stdout: str) -> list[int]:
+    pids: list[int] = []
+    if not stdout:
+        return pids
+    for line in stdout.splitlines():
+        value = line.strip()
+        if value.isdigit():
+            pids.append(int(value))
+    return pids
+
+
+def process_table_argv() -> list[str]:
+    return ["ps", "-eo", "pid=,ppid=,comm="]
+
+
+def parse_process_table(stdout: str) -> list[ProcessEntry]:
+    entries: list[ProcessEntry] = []
+    if not stdout:
+        return entries
+    for line in stdout.splitlines():
+        parts = line.split(None, 2)
+        if len(parts) != 3:
+            continue
+        try:
+            pid = int(parts[0])
+            ppid = int(parts[1])
+        except ValueError:
+            continue
+        command = parts[2].strip()
+        if command:
+            entries.append(ProcessEntry(pid, ppid, command))
+    return entries
+
+
+def descendant_commands(root_pid: int, table: list[ProcessEntry]) -> list[str]:
+    """Return the root command and every descendant command, sorted."""
+    by_parent: dict[int, list[ProcessEntry]] = {}
+    root_command: str | None = None
+    for entry in table:
+        if entry.pid == root_pid:
+            root_command = entry.command
+        by_parent.setdefault(entry.ppid, []).append(entry)
+
+    commands = [] if root_command is None else [root_command]
+    seen: set[int] = set()
+    stack = [root_pid]
+    while stack:
+        parent = stack.pop()
+        for child in by_parent.get(parent, []):
+            if child.pid in seen:
+                continue
+            seen.add(child.pid)
+            commands.append(child.command)
+            stack.append(child.pid)
+    return sorted(set(commands))
+
+
+def session_gone(returncode: int, stderr: str) -> bool:
+    """True when a session-level command failed because it no longer exists."""
+    if returncode != 1:
+        return False
+    text = (stderr or "").lower()
+    return (
+        "can't find session" in text
+        or "no server running" in text
+        or "no sessions" in text
+        or (
+            "error connecting" in text
+            and ("no such file or directory" in text or "no such file" in text)
+        )
+    )
+
+
+def safety_options_argv(tmux_path: str) -> list[str]:
+    """Force the survival options on an existing dedicated server.
+
+    A server ATerm starts with ``-f /dev/null`` already has these defaults;
+    this guards a server left by an earlier run or altered by the user.
+    """
+    return [
+        tmux_path,
+        "-L",
+        TMUX_SERVER,
+        "set-option",
+        "-g",
+        "destroy-unattached",
+        "off",
+        ";",
+        "set-option",
+        "-s",
+        "exit-unattached",
+        "off",
+        ";",
+        "set-option",
+        "-gw",
+        "remain-on-exit",
+        "off",
+    ]
+
+
+def parse_session_list(stdout: str) -> list[str]:
+    """Return session names from ``list-sessions -F '#{session_name}'``."""
+    if not stdout:
+        return []
+    return [line for line in stdout.splitlines() if line]
+
+
+def parse_session_state_list(stdout: str) -> list[tuple[str, bool]]:
+    """Parse ``session_name<TAB>pane_dead`` lines; skip malformed output."""
+    states: list[tuple[str, bool]] = []
+    if not stdout:
+        return states
+    for line in stdout.splitlines():
+        if not line:
+            continue
+        parts = line.split("\t")
+        if len(parts) != 2 or not parts[0]:
+            continue
+        states.append((parts[0], parts[1].strip() == "1"))
+    return states
+
+
+def is_no_server(returncode: int, stderr: str) -> bool:
+    """True when a command failed because the dedicated server is absent.
+
+    tmux reports an absent socket as ``error connecting ... (No such file or
+    directory)`` and a stale socket as ``no server running on ...``; both mean
+    "no live sessions", not an application error.
+    """
+    if returncode != 1:
+        return False
+    text = (stderr or "").lower()
+    if "no server running" in text:
+        return True
+    # An absent socket is reported as "error connecting ... (No such file or
+    # directory)". Permission or connection failures are real errors and must
+    # not be treated as the normal first-launch case.
+    if "error connecting" in text and (
+        "no such file or directory" in text or "no such file" in text
+    ):
+        return True
+    return False
+
+
+def resolve_tmux_path(
+    which: Callable[[str], str | None] = shutil.which,
+    exists: Callable[[str], bool] = os.path.exists,
+    extra_dirs: Iterable[str] = DEFAULT_EXTRA_DIRS,
+) -> str | None:
+    """Resolve an executable tmux, preferring ``PATH`` then common locations.
+
+    On this machine tmux is a user-local wrapper; ``/usr/bin/tmux`` is absent.
+    """
+    found = which("tmux")
+    if found and exists(found):
+        return os.path.abspath(found)
+    for directory in extra_dirs:
+        candidate = os.path.join(os.path.expanduser(directory), "tmux")
+        if exists(candidate):
+            return candidate
+    return None
+
+
+def ensure_safe_server(
+    tmux_path: str, run: Callable[..., CommandResult] | None = None
+) -> CommandResult:
+    """Force the survival options on an existing dedicated server.
+
+    ``set-option`` does not start a server, so an absent server simply returns
+    non-zero and there is nothing to enforce. Callers should run this after a
+    successful discovery and report a non-zero result that is not an
+    absent-server case.
+    """
+    runner = run_metadata if run is None else run
+    return runner(safety_options_argv(tmux_path), timeout=5.0)
+
+
+def probe_tmux_version(
+    tmux_path: str,
+    run: Callable[..., object] = subprocess.run,
+    timeout: float = 5.0,
+) -> str | None:
+    """Return the output of ``tmux -V`` when it succeeds, else ``None``."""
+    try:
+        result = run(
+            [tmux_path, "-V"], capture_output=True, text=True, timeout=timeout
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if getattr(result, "returncode", 1) != 0:
+        return None
+    version = (getattr(result, "stdout", "") or "").strip()
+    return version or None
+
+
+def run_metadata(argv: list[str], timeout: float = 5.0) -> CommandResult:
+    """Run a bounded tmux metadata command without a shell.
+
+    Callers must invoke this off the GTK main thread (or use
+    :class:`AsyncRunner`). Non-zero exits are returned, not raised; only exec
+    failure and timeout raise :class:`TmuxError`.
+    """
+    if (
+        not isinstance(argv, (list, tuple))
+        or not argv
+        or not all(isinstance(part, str) for part in argv)
+    ):
+        raise TypeError("argv must be a non-empty list of strings")
+    try:
+        completed = subprocess.run(
+            list(argv), capture_output=True, text=True, timeout=timeout
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise TmuxError(f"tmux command timed out after {timeout}s: {argv!r}") from exc
+    except OSError as exc:
+        raise TmuxError(f"could not execute {argv[0]!r}: {exc}") from exc
+    return CommandResult(
+        returncode=completed.returncode,
+        stdout=completed.stdout or "",
+        stderr=completed.stderr or "",
+    )
+
+
+def discover_sessions(
+    tmux_path: str, run: Callable[..., CommandResult] | None = None
+) -> Discovery:
+    """Read live sessions and their ``pane_dead`` state.
+
+    rc 0 with names means the server is present. rc 1 for an absent/stale
+    socket means no server (not an error). Any other failure is reported.
+    """
+    runner = run_metadata if run is None else run
+    result = runner(list_sessions_state_argv(tmux_path))
+    if result.returncode == 0:
+        return Discovery(True, dict(parse_session_state_list(result.stdout)))
+    if is_no_server(result.returncode, result.stderr):
+        return Discovery(False, {}, None)
+    detail = (result.stderr or "").strip() or (
+        f"list-sessions exited {result.returncode}"
+    )
+    return Discovery(False, {}, detail)
+
+
+class AsyncRunner:
+    """A small worker pool for bounded tmux metadata commands.
+
+    ``submit`` returns a future; the caller marshals the result back to the GTK
+    loop (for example with ``GLib.idle_add``).
+    """
+
+    def __init__(self, max_workers: int = 2) -> None:
+        self._pool = ThreadPoolExecutor(
+            max_workers=max_workers, thread_name_prefix="aterm-tmux"
+        )
+
+    def submit(self, argv: list[str], timeout: float = 5.0) -> Future[CommandResult]:
+        return self._pool.submit(run_metadata, argv, timeout)
+
+    def submit_callable(self, function: Callable[[], object]) -> Future:
+        """Run arbitrary non-GUI work (for example a create sequence)."""
+        return self._pool.submit(function)
+
+    def close(self) -> None:
+        self._pool.shutdown(wait=False)
