@@ -28,4 +28,4 @@ Format: `- [ ] [TaskID] [P?] Description with file path`
 - [x] T009 `tests/unit/` — workspace and app tests for the dirty label and close prompt
 - [x] T010 Update `CLAUDE.md`, `AGENTS.md`, `README.md`, `docs/verification-report.md`,
       `tests/acceptance/results.md` (E-table extension)
-- [x] T011 Full suite run (300 tests, 298 pass); owner edited and saved a real project file on 2026-11-27
+- [x] T011 Full suite run (300 tests, all pass); owner edited and saved a real project file on 2026-11-27

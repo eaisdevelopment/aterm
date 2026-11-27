@@ -11,10 +11,10 @@ available but not used. Wayland clipboard transfer and physical-keyboard input w
 
 ## Automated verification
 
-- `python3 -m pytest -q` — **298 passed, 2 failed** on 2026-11-27 (300 tests). Two or three
-  viewer-monitor tests fail because Nextcloud holds 523,315 of the 524,288 per-user inotify
-  watches, so `inotify_add_watch` returns `ENOSPC`; raising `fs.inotify.max_user_watches` is
-  required.
+- `python3 -m pytest -q` — **300 passed, 0 failed** on 2026-11-27. Earlier runs in the same day
+  lost two or three viewer-monitor tests to `inotify_add_watch` returning `ENOSPC`, because
+  Nextcloud held 523,315 of 524,288 per-user watches; `fs.inotify.max_user_watches` was raised
+  to 2,097,152 (persisted in `/etc/sysctl.d/99-inotify.conf`) and the suite is now green.
 - `DISPLAY=:99 WAYLAND_DISPLAY=nope-0 GDK_BACKEND=x11 python3 -m pytest -q` —
   **149 passed, 114 skipped**.
 - `python3 -m compileall -q aterm` and `py_compile` of the packaging scripts — clean.

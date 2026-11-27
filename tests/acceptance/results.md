@@ -135,6 +135,7 @@ the Wayland path, remain outstanding.
 - Assumed / outstanding: F3 owner sign-off, the Constitution V physical-input clause, and the
   Wayland clipboard path. No compatibility with an untested display server or external agent is
   claimed.
-- Unit suite: run `python3 -m pytest -q`. Latest: 293 passed, 3 failed — the three failures are
-  viewer-monitor tests that cannot watch a file because this host's inotify watches are exhausted
-  by Nextcloud (`ENOSPC`). Headless runs skip GTK-dependent tests rather than failing.
+- Unit suite: run `python3 -m pytest -q`. Latest: **300 passed, 0 failed**. Earlier failures were
+  viewer-monitor tests that could not get an inotify watch because Nextcloud had exhausted the
+  per-user limit (`ENOSPC`); raising `fs.inotify.max_user_watches` cleared them. Headless runs
+  skip GTK-dependent tests rather than failing.

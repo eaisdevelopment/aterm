@@ -92,9 +92,10 @@ name that already exists overwrites that set after confirmation.
 python3 -m pytest -q
 ```
 
-Current result: **300 tests**; 298 pass. Two or three viewer-monitor tests fail on this host, depending on the moment, because
-Nextcloud holds 523,315 of the 524,288 inotify watches (`inotify_add_watch` returns `ENOSPC`);
-raising `fs.inotify.max_user_watches` resolves it. Headless: **149 passed, 114 skipped**.
+Current result: **300 tests, all pass**. Earlier runs on this host lost two or three viewer-monitor
+tests to `inotify_add_watch` returning `ENOSPC`, because Nextcloud held 523,315 of the 524,288
+per-user watches; raising `fs.inotify.max_user_watches` to 2,097,152 cleared them. Headless:
+**149 passed, 114 skipped**.
 
 Destructive manual testing should use private directories:
 
