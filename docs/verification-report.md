@@ -11,7 +11,7 @@ available but not used. Wayland clipboard transfer and physical-keyboard input w
 
 ## Automated verification
 
-- `python3 -m pytest -q` — **325 passed, 0 failed** on 2026-11-29. Earlier runs in the same day
+- `python3 -m pytest -q` — **326 passed, 0 failed** on 2026-11-29. Earlier runs in the same day
   lost two or three viewer-monitor tests to `inotify_add_watch` returning `ENOSPC`, because
   Nextcloud held 523,315 of 524,288 per-user watches; `fs.inotify.max_user_watches` was raised
   to 2,097,152 (persisted in `/etc/sysctl.d/99-inotify.conf`) and the suite is now green.
@@ -178,6 +178,10 @@ Owner-approved 2026-11-27 (`specs/005-terminal-grid/`).
   The grid is transient state and is never persisted.
 - 24 tests cover the shape function, cell placement, the move-and-restore cycle, live updates,
   the navigator action and the app wiring. The owner's visual check is outstanding.
+- A third defect was found by exercising an SDK-shaped layout (3 terminals): a 2x2 grid left
+  the fourth slot empty and it painted in the theme background, which read as a white hole.
+  The first cell of a part-filled last row now spans the remaining columns (`cell_widths`), so
+  the grid has no empty slot; the rule is a pure function with its own tests.
 - A second defect was found by a multi-agent audit of a two-day run: `_build_cell` connected
   a `map` handler to the terminal widget on every grid build and never disconnected it, so
   handlers accumulated per visit for the life of the tab (measured 0→5 over five visits). The

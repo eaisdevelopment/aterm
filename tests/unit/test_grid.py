@@ -245,3 +245,19 @@ def test_repeated_grid_visits_do_not_pile_up_signal_handlers():
         None,
     )
     assert handler == 0, "a map handler is still connected to the terminal widget"
+
+
+def test_a_short_last_row_spans_the_remaining_columns():
+    from aterm.grid import cell_widths
+
+    assert cell_widths(3, 2) == [1, 1, 2]      # 3 cells in 2x2: last one spans
+    assert cell_widths(6, 3) == [1, 1, 1, 1, 1, 1]
+    assert cell_widths(5, 3) == [1, 1, 1, 2, 1]
+    assert cell_widths(7, 3) == [1, 1, 1, 1, 1, 1, 3]
+    assert cell_widths(1, 1) == [1]
+    for count in range(1, 30):
+        from aterm.grid import grid_shape
+
+        columns, _rows = grid_shape(count, 1000, 700)
+        widths = cell_widths(count, columns)
+        assert sum(widths) == columns * (-(-count // columns))

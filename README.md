@@ -101,7 +101,7 @@ name that already exists overwrites that set after confirmation.
 python3 -m pytest -q
 ```
 
-Current result: **325 tests, all pass**. Earlier runs on this host lost two or three viewer-monitor
+Current result: **326 tests, all pass**. Earlier runs on this host lost two or three viewer-monitor
 tests to `inotify_add_watch` returning `ENOSPC`, because Nextcloud held 523,315 of the 524,288
 per-user watches; raising `fs.inotify.max_user_watches` to 2,097,152 cleared them. Headless:
 **149 passed, 114 skipped**.

@@ -46,6 +46,26 @@ def _redraw_on_map(_frame, target) -> None:
     target.queue_draw()
 
 
+def cell_widths(count: int, columns: int) -> list[int]:
+    """Column span for each cell, so a short last row fills the width.
+
+    Without this the last row leaves empty slots, which show as holes against
+    the theme background. Only the first cell of a part-filled last row
+    stretches; the rest of that row keeps one column each.
+    """
+    if count <= 0:
+        return []
+    if columns <= 0:
+        return [1] * count
+    rows = -(-count // columns)
+    last_row_start = (rows - 1) * columns
+    in_last_row = count - last_row_start
+    widths = [1] * count
+    if in_last_row < columns:
+        widths[last_row_start] = columns - (in_last_row - 1)
+    return widths
+
+
 class TerminalGrid(Gtk.Box):
     """A live, tiling view of a group's terminals.
 
@@ -153,10 +173,11 @@ class TerminalGrid(Gtk.Box):
         else:
             self.area.set_row_homogeneous(True)
             self.area.set_column_homogeneous(True)
+        widths = cell_widths(len(self.cells), columns)
         for index, (_title, _widget, frame) in enumerate(self.cells):
-            column = index % columns
-            row = index // columns
-            self.area.attach(frame, column, row, 1, 1)
+            self.area.attach(
+                frame, index % columns, index // columns, widths[index], 1
+            )
             frame.show_all()
         self._shape = (columns, rows)
 
