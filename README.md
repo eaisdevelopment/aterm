@@ -66,6 +66,15 @@ decode as UTF-8 stay read-only. **Ctrl+Shift+S** saves to another path and the t
 This capability is an owner-approved extension (`specs/003-file-editing/`) and amended
 constitution principle IV to v2.0.0.
 
+## Grid view of a group
+
+Each group row in the navigator carries a small grid icon. Clicking it tiles every terminal of
+that group's projects across the workspace — 4 terminals become 2×2, 6 become 3×2 — choosing the
+split that keeps cells largest for the current window, and reflowing on resize or when a terminal
+is opened or closed. The cells hold the live terminals, so processes, output and scrollback are
+untouched: nothing is created, reattached or killed. **Back to tabs**, or selecting any project,
+restores the normal tab view (`specs/005-terminal-grid/`).
+
 ## Groups
 
 Right-click a group for **Rename Group**, **Delete Group**, **Add Project Here** and reordering.
@@ -92,7 +101,7 @@ name that already exists overwrites that set after confirmation.
 python3 -m pytest -q
 ```
 
-Current result: **300 tests, all pass**. Earlier runs on this host lost two or three viewer-monitor
+Current result: **325 tests, all pass**. Earlier runs on this host lost two or three viewer-monitor
 tests to `inotify_add_watch` returning `ENOSPC`, because Nextcloud held 523,315 of the 524,288
 per-user watches; raising `fs.inotify.max_user_watches` to 2,097,152 cleared them. Headless:
 **149 passed, 114 skipped**.

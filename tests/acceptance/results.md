@@ -96,6 +96,7 @@ the Wayland path, remain outstanding.
 | E6 | PASS | Binary file opened an error viewer without affecting terminals |
 | E7 | PASS | Instrumented scan counted only the project root; no nested directory scan; no project-wide monitor |
 | E8 | PASS | Editing (`specs/003-file-editing/`): owner edited and saved a real project file in the running app on Wayland on 2026-11-27 ("file edit works"). Automated coverage: atomic save, permissions preserved, no write when unchanged, `●` dirty marker, Save/Discard/Cancel on close, Overwrite/Reload/Cancel on conflict — 24 tests |
+| E9 | PENDING | Group grid (`specs/005-terminal-grid/`): the grid icon on a group row tiles all of its terminals; 4 → 2×2, 6 → 3×2; resizing reflows; terminals keep running; **Back to tabs** restores each to its tab. Covered by 23 tests; **owner visual check outstanding** |
 
 ## F. Configuration and usability
 

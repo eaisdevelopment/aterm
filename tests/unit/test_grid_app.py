@@ -1,0 +1,76 @@
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Vte", "2.91")
+
+import pytest
+from gi.repository import Gtk
+
+from aterm.app import create_application
+from aterm.config import save_config
+from aterm.model import AppState, Group, Project, Terminal
+
+
+def _display_available() -> bool:
+    result = Gtk.init_check()
+    return isinstance(result, tuple) and bool(result[0]) or bool(result)
+
+
+pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
+
+
+class _Tab:
+    def __init__(self, name):
+        self.widget = Gtk.Label(label=name)
+
+    def grab_focus(self):
+        pass
+
+    def destroy(self):
+        self.widget.destroy()
+
+    def disconnect_handlers(self):
+        pass
+
+
+def _app(tmp_path):
+    app = create_application()
+    app.config_path = tmp_path / "aterm" / "config.json"
+    project = Project(id="p_1", name="One", path=str(tmp_path / "one"))
+    (tmp_path / "one").mkdir()
+    group = Group(id="g_1", name="PO", projects=[project])
+    app.state = AppState(groups=[group])
+    save_config(app.config_path, app.state)
+    app.navigator.load(app.state)
+    app.navigator.select_project(project.id)
+    app.workspace.add_terminal(
+        project, Terminal(id="t_1", name="one"), _Tab("one"), on_close=lambda *_: None
+    )
+    return app, group, project
+
+
+def test_the_group_action_tiles_that_groups_terminals(tmp_path):
+    app, group, project = _app(tmp_path)
+
+    app.show_group_grid(group.id)
+
+    assert app.workspace.grid_active() is True
+    assert app.workspace.visible_child_name() == "grid"
+
+
+def test_selecting_a_project_returns_to_the_normal_tabs(tmp_path):
+    app, group, project = _app(tmp_path)
+    app.show_group_grid(group.id)
+
+    app.on_project_selected(project.id)
+
+    assert app.workspace.grid_active() is False
+    assert app.workspace.visible_child_name() == project.id
+
+
+def test_an_unknown_group_does_not_enter_the_grid(tmp_path):
+    app, group, project = _app(tmp_path)
+
+    app.show_group_grid("g_missing")
+
+    assert app.workspace.grid_active() is False

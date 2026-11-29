@@ -1,0 +1,247 @@
+from aterm.grid import grid_shape
+
+
+WIDE = (1000, 700)   # the real workspace area
+TALL = (500, 1000)
+
+
+def test_four_cells_on_a_wide_area_are_two_by_two():
+    assert grid_shape(4, *WIDE) == (2, 2)
+
+
+def test_six_cells_on_a_wide_area_give_three_columns():
+    assert grid_shape(6, *WIDE) == (3, 2)
+
+
+def test_nine_cells_are_a_square():
+    assert grid_shape(9, *WIDE) == (3, 3)
+
+
+def test_three_cells_use_two_columns_with_one_spare():
+    assert grid_shape(3, *WIDE) == (2, 2)
+
+
+def test_a_single_terminal_fills_the_area():
+    assert grid_shape(1, *WIDE) == (1, 1)
+
+
+def test_two_terminals_split_side_by_side_on_a_wide_area():
+    assert grid_shape(2, *WIDE) == (2, 1)
+
+
+def test_a_tall_area_stacks_two_terminals_instead_of_splitting_them():
+    assert grid_shape(2, *TALL) == (1, 2)
+
+
+def test_an_empty_group_still_returns_a_valid_shape():
+    assert grid_shape(0, *WIDE) == (1, 1)
+
+
+def test_many_cells_never_leave_more_than_one_spare_slot():
+    for count in range(1, 40):
+        columns, rows = grid_shape(count, *WIDE)
+        assert columns * rows >= count
+        assert columns * rows - count < columns
+
+
+def test_no_degenerate_dimensions_are_returned():
+    for count in range(0, 20):
+        columns, rows = grid_shape(count, 0, 0)
+        assert columns >= 1 and rows >= 1
+
+
+# ---- widget and workspace integration -------------------------------------
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+
+import pytest
+from gi.repository import Gtk
+
+from aterm.grid import TerminalGrid
+from aterm.model import Group, Project, Terminal
+from aterm.workspace import Workspace
+
+
+def _display_available() -> bool:
+    result = Gtk.init_check()
+    return isinstance(result, tuple) and bool(result[0]) or bool(result)
+
+
+needs_display = pytest.mark.skipif(
+    not _display_available(), reason="no display available"
+)
+
+
+class _FakeTab:
+    def __init__(self, name):
+        self.name = name
+        self.widget = Gtk.Label(label=name)
+
+    def grab_focus(self):
+        pass
+
+    def destroy(self):
+        self.widget.destroy()
+
+    def disconnect_handlers(self):
+        pass
+
+
+@needs_display
+def test_the_grid_lays_cells_out_in_the_chosen_shape():
+    grid = TerminalGrid()
+    grid.set_cells([(f"t{i}", Gtk.Label(label=str(i))) for i in range(6)])
+
+    grid.reflow(1000, 700)
+
+    assert grid.area.get_child_at(2, 0) is not None   # third column exists
+    assert grid.area.get_child_at(0, 1) is not None   # second row exists
+    assert grid.area.get_child_at(3, 0) is None       # only three columns
+
+
+@needs_display
+def test_reflowing_to_a_tall_area_stacks_cells_instead():
+    grid = TerminalGrid()
+    grid.set_cells([(f"t{i}", Gtk.Label(label=str(i))) for i in range(2)])
+
+    grid.reflow(500, 1000)
+
+    assert grid.area.get_child_at(0, 1) is not None
+    assert grid.area.get_child_at(1, 0) is None
+
+
+@needs_display
+def test_entering_the_grid_moves_the_live_terminal_widgets_in():
+    workspace = Workspace()
+    group, project = _group_with_project()
+    first = _FakeTab("one")
+    second = _FakeTab("two")
+    workspace.add_terminal(
+        project, Terminal(id="t_1", name="one"), first, on_close=lambda *_: None
+    )
+    workspace.add_terminal(
+        project, Terminal(id="t_2", name="two"), second, on_close=lambda *_: None
+    )
+
+    workspace.enter_grid(group)
+
+    assert workspace.grid_active() is True
+    assert workspace.visible_child_name() == "grid"
+    assert first.widget.get_ancestor(Gtk.Grid) is not None
+    assert second.widget.get_ancestor(Gtk.Grid) is not None
+
+
+@needs_display
+def test_leaving_the_grid_puts_the_terminals_back_in_their_tabs():
+    workspace = Workspace()
+    group, project = _group_with_project()
+    tab = _FakeTab("one")
+    workspace.add_terminal(
+        project, Terminal(id="t_1", name="one"), tab, on_close=lambda *_: None
+    )
+
+    workspace.enter_grid(group)
+    workspace.exit_grid()
+
+    assert workspace.grid_active() is False
+    assert workspace.visible_child_name() == project.id
+    assert tab.widget.get_ancestor(Gtk.Grid) is None
+    assert tab.widget.get_parent() is not None
+
+
+@needs_display
+def test_the_grid_covers_every_project_in_the_group():
+    workspace = Workspace()
+    group = Group(
+        id="g_1",
+        name="G",
+        projects=[
+            Project(id="p_1", name="One", path="/tmp/p_1"),
+            Project(id="p_2", name="Two", path="/tmp/p_2"),
+        ],
+    )
+    first = _FakeTab("one")
+    second = _FakeTab("two")
+    workspace.add_terminal(
+        group.projects[0],
+        Terminal(id="t_1", name="one"),
+        first,
+        on_close=lambda *_: None,
+    )
+    workspace.add_terminal(
+        group.projects[1],
+        Terminal(id="t_2", name="two"),
+        second,
+        on_close=lambda *_: None,
+    )
+
+    workspace.enter_grid(group)
+
+    assert first.widget.get_ancestor(Gtk.Grid) is not None
+    assert second.widget.get_ancestor(Gtk.Grid) is not None
+
+
+@needs_display
+def test_an_empty_group_shows_a_placeholder_instead_of_a_blank_grid():
+    workspace = Workspace()
+    group, _project = _group_with_project()
+
+    workspace.enter_grid(group)
+
+    assert workspace.grid_active() is True
+    assert workspace.grid_has_placeholder() is True
+
+
+def _group_with_project():
+    project = Project(id="p_1", name="One", path="/tmp/p_1")
+    return Group(id="g_1", name="G", projects=[project]), project
+
+
+@needs_display
+def test_adding_a_terminal_while_the_grid_is_open_adds_a_cell():
+    workspace = Workspace()
+    group, project = _group_with_project()
+    first = _FakeTab("one")
+    workspace.add_terminal(
+        project, Terminal(id="t_1", name="one"), first, on_close=lambda *_: None
+    )
+    workspace.enter_grid(group)
+    second = _FakeTab("two")
+
+    workspace.add_terminal(
+        project, Terminal(id="t_2", name="two"), second, on_close=lambda *_: None
+    )
+
+    assert second.widget.get_ancestor(Gtk.Grid) is not None
+    assert first.widget.get_ancestor(Gtk.Grid) is not None
+
+
+@needs_display
+def test_repeated_grid_visits_do_not_pile_up_signal_handlers():
+    """Regression: a 'map' handler connected per build accumulated on terminals."""
+    from gi.repository import GObject
+
+    workspace = Workspace()
+    group, project = _group_with_project()
+    tab = _FakeTab("one")
+    workspace.add_terminal(
+        project, Terminal(id="t_1", name="one"), tab, on_close=lambda *_: None
+    )
+    map_id = GObject.signal_lookup("map", Gtk.Widget)
+
+    for _ in range(5):
+        workspace.enter_grid(group)
+        workspace.exit_grid()
+
+    handler = GObject.signal_handler_find(
+        tab.widget,
+        GObject.SignalMatchType.ID,
+        map_id,
+        0,
+        None,
+        None,
+        None,
+    )
+    assert handler == 0, "a map handler is still connected to the terminal widget"

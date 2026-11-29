@@ -11,7 +11,7 @@ available but not used. Wayland clipboard transfer and physical-keyboard input w
 
 ## Automated verification
 
-- `python3 -m pytest -q` — **300 passed, 0 failed** on 2026-11-27. Earlier runs in the same day
+- `python3 -m pytest -q` — **325 passed, 0 failed** on 2026-11-29. Earlier runs in the same day
   lost two or three viewer-monitor tests to `inotify_add_watch` returning `ENOSPC`, because
   Nextcloud held 523,315 of 524,288 per-user watches; `fs.inotify.max_user_watches` was raised
   to 2,097,152 (persisted in `/etc/sysctl.d/99-inotify.conf`) and the suite is now green.
@@ -160,6 +160,33 @@ group-deletion workflow is not *required*; the owner needed one for stray empty 
   removed or moved first, so there is no cascade and no silent reparenting.
 - The change is persisted through the normal atomic config write and reflected immediately.
   Four tests cover deletion, refusal, cancellation and an unknown id.
+
+## Post-MVP feature: group terminal grid
+
+Owner-approved 2026-11-27 (`specs/005-terminal-grid/`).
+
+- A group row in the navigator carries a clickable grid icon (projects do not). Activating it
+  tiles every terminal of that group's projects in the workspace.
+- Cells hold the **real VTE widgets**, moved out of their tab pages and back. Because a widget
+  move never touches the tmux session, processes, output and scrollback survive; no session is
+  created, reattached or killed. The visited pages are empty while the grid is shown, which is
+  the cost of not duplicating clients.
+- Layout maximises `min(width/cols, height/rows)` instead of using `ceil(sqrt(n))`, so a wide
+  window gets 3×2 for six terminals and a tall one stacks them. It reflows on resize and when a
+  terminal is added or closed; an empty group shows a placeholder.
+- Leaving via **Back to tabs** or by selecting a project restores every terminal to its tab.
+  The grid is transient state and is never persisted.
+- 24 tests cover the shape function, cell placement, the move-and-restore cycle, live updates,
+  the navigator action and the app wiring. The owner's visual check is outstanding.
+- A second defect was found by a multi-agent audit of a two-day run: `_build_cell` connected
+  a `map` handler to the terminal widget on every grid build and never disconnected it, so
+  handlers accumulated per visit for the life of the tab (measured 0→5 over five visits). The
+  handler is now connected to the cell frame, which is rebuilt each time, and a regression test
+  asserts no handler survives repeated visits.
+- One real defect was found and fixed while testing this in the running app: the new icon
+  column used FIXED sizing, which made GTK hand it the leftover width (216 px) and leave the
+  name column 44 px, so every project name rendered as "…". The name column now expands and the
+  icon column is capped at 28 px, with a regression test asserting both widths after layout.
 
 ## Constitution compliance summary
 

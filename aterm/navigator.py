@@ -18,29 +18,64 @@ from aterm.model import AppState  # noqa: E402
 COL_KIND = 0
 COL_ID = 1
 COL_NAME = 2
+COL_ICON = 3
+
+GRID_ICON = "view-grid-symbolic"
 
 KIND_GROUP = "group"
 KIND_PROJECT = "project"
 
 
+class _GridCellRenderer(Gtk.CellRendererPixbuf):
+    """A clickable icon cell; GTK renders the icon, we handle the click."""
+
+    __gtype_name__ = "AtermGridCellRenderer"
+
+    def __init__(self, on_activate) -> None:
+        super().__init__()
+        self._on_activate = on_activate
+        self.set_property("mode", Gtk.CellRendererMode.ACTIVATABLE)
+
+    def do_activate(self, event, widget, path, background_area, cell_area, flags):
+        if isinstance(path, str):
+            path = Gtk.TreePath.new_from_string(path)
+        self._on_activate(path)
+        return True
+
+
 class Navigator(Gtk.ScrolledWindow):
     def __init__(
-        self, on_project_selected: Callable[[str | None], object] | None = None
+        self,
+        on_project_selected: Callable[[str | None], object] | None = None,
+        on_show_grid: Callable[[str], object] | None = None,
     ) -> None:
         super().__init__()
         self._on_project_selected = on_project_selected or (lambda project_id: None)
+        self._on_show_grid = on_show_grid or (lambda group_id: None)
         self._selected_project_id: str | None = None
         self._suppress_selection = False
 
-        self.store = Gtk.TreeStore(str, str, str)
+        self.store = Gtk.TreeStore(str, str, str, str)
         self.view = Gtk.TreeView(model=self.store)
         self.view.set_headers_visible(False)
 
         renderer = Gtk.CellRendererText()
         renderer.set_property("ellipsize", Pango.EllipsizeMode.END)
-        self.view.append_column(
-            Gtk.TreeViewColumn("Projects", renderer, text=COL_NAME)
-        )
+        name_column = Gtk.TreeViewColumn("Projects", renderer, text=COL_NAME)
+        # The name column owns the leftover width; otherwise the fixed icon
+        # column below absorbs it and every name ellipsizes to "…".
+        name_column.set_expand(True)
+        self.view.append_column(name_column)
+
+        # A click target on the group row itself: "show this group's terminals
+        # tiled". Project rows leave the icon name empty, so nothing appears.
+        self.grid_renderer = _GridCellRenderer(self.activate_grid_at)
+        grid_column = Gtk.TreeViewColumn("Grid", self.grid_renderer, icon_name=COL_ICON)
+        grid_column.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
+        grid_column.set_fixed_width(28)
+        grid_column.set_min_width(28)
+        grid_column.set_max_width(28)
+        self.view.append_column(grid_column)
 
         selection = self.view.get_selection()
         selection.set_mode(Gtk.SelectionMode.SINGLE)
@@ -63,11 +98,11 @@ class Navigator(Gtk.ScrolledWindow):
             self.store.clear()
             for group in state.groups:
                 group_iter = self.store.append(
-                    None, [KIND_GROUP, group.id, group.name]
+                    None, [KIND_GROUP, group.id, group.name, GRID_ICON]
                 )
                 for project in group.projects:
                     self.store.append(
-                        group_iter, [KIND_PROJECT, project.id, project.name]
+                        group_iter, [KIND_PROJECT, project.id, project.name, ""]
                     )
         finally:
             self._suppress_selection = False
@@ -80,6 +115,19 @@ class Navigator(Gtk.ScrolledWindow):
             return
         if not self.select_project(target):
             self._selected_project_id = None
+
+    def grid_icon_at(self, path) -> str:
+        """The icon shown for the row at ``path`` (empty for projects)."""
+        model_iter = self.store.get_iter(path)
+        return self.store.get_value(model_iter, COL_ICON)
+
+    def activate_grid_at(self, path) -> bool:
+        """Run the grid action for a group row; False for any other row."""
+        model_iter = self.store.get_iter(path)
+        if self.store.get_value(model_iter, COL_KIND) != KIND_GROUP:
+            return False
+        self._on_show_grid(self.store.get_value(model_iter, COL_ID))
+        return True
 
     def node_at(self, x: float, y: float) -> tuple[str | None, str | None]:
         """Return ``(kind, id)`` for the row under the pointer."""

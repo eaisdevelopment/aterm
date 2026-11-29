@@ -1,0 +1,89 @@
+import gi
+
+gi.require_version("Gtk", "3.0")
+
+import pytest
+from gi.repository import Gtk
+
+from aterm.model import AppState, Group, Project
+from aterm.navigator import GRID_ICON, Navigator
+
+
+def _display_available() -> bool:
+    result = Gtk.init_check()
+    return isinstance(result, tuple) and bool(result[0]) or bool(result)
+
+
+pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
+
+
+def _state():
+    return AppState(
+        groups=[
+            Group(
+                id="g_1",
+                name="PO",
+                projects=[Project(id="p_1", name="One", path="/tmp/p_1")],
+            )
+        ]
+    )
+
+
+def test_group_rows_carry_the_grid_icon_and_projects_do_not():
+    navigator = Navigator()
+    navigator.load(_state())
+
+    group_path = Gtk.TreePath.new_first()
+    project_path = Gtk.TreePath.new_from_string("0:0")
+
+    assert navigator.grid_icon_at(group_path) == GRID_ICON
+    assert navigator.grid_icon_at(project_path) == ""
+
+
+def test_activating_the_group_icon_asks_for_that_groups_grid():
+    shown = []
+    navigator = Navigator(on_show_grid=shown.append)
+    navigator.load(_state())
+
+    assert navigator.activate_grid_at(Gtk.TreePath.new_first()) is True
+    assert shown == ["g_1"]
+
+
+def test_activating_the_icon_on_a_project_row_does_nothing():
+    shown = []
+    navigator = Navigator(on_show_grid=shown.append)
+    navigator.load(_state())
+
+    assert navigator.activate_grid_at(Gtk.TreePath.new_from_string("0:0")) is False
+    assert shown == []
+
+
+def _pump(window, milliseconds=300):
+    import time
+
+    from gi.repository import GLib
+
+    loop = GLib.MainLoop()
+    GLib.timeout_add(milliseconds, loop.quit)
+    loop.run()
+    while Gtk.events_pending():
+        Gtk.main_iteration_do(False)
+    time.sleep(0.01)
+
+
+def test_the_grid_icon_never_squeezes_the_project_names():
+    """Regression: a FIXED icon column swallowed the row and names became '…'."""
+    window = Gtk.Window()
+    window.set_default_size(260, 300)
+    navigator = Navigator()
+    navigator.load(_state())
+    window.add(navigator)
+    window.show_all()
+    _pump(window)
+
+    name_width = navigator.view.get_column(0).get_width()
+    icon_width = navigator.view.get_column(1).get_width()
+
+    assert name_width > 120, f"name column only {name_width}px"
+    assert icon_width == 28
+    window.destroy()

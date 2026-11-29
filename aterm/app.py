@@ -109,7 +109,9 @@ class AtermApplication(Gtk.Application):
         self.config_path = resolve_config_path()
         self.tmux_path = tmux_path
         self.runner = AsyncRunner(max_workers=2)
-        self.navigator = Navigator(self.on_project_selected)
+        self.navigator = Navigator(
+            self.on_project_selected, on_show_grid=self.show_group_grid
+        )
         self.workspace = Workspace()
         self.file_tree = FileTree(
             self.on_open_file, submit=self.runner.submit_callable
@@ -164,7 +166,16 @@ class AtermApplication(Gtk.Application):
 
     # ---- project selection --------------------------------------------
 
+    def show_group_grid(self, group_id: str) -> None:
+        """Show every terminal of a group tiled side by side."""
+        group = find_group(self.state, group_id)
+        if group is None:
+            return
+        self.workspace.enter_grid(group)
+
     def on_project_selected(self, project_id: str | None) -> None:
+        if self.workspace.grid_active():
+            self.workspace.exit_grid()
         self.state.selected_project_id = project_id
         if self.add_terminal_button is not None:
             self.add_terminal_button.set_sensitive(project_id is not None)
@@ -1091,6 +1102,10 @@ class AtermApplication(Gtk.Application):
 
     # ---- close terminal ----------------------------------------------
 
+    def refresh_grid(self) -> None:
+        """Keep a visible group grid in step with the open terminals."""
+        self.workspace.refresh_grid()
+
     def close_terminal(self, project: Project, terminal: Terminal) -> None:
         tab = self.workspace.tab_for(project.id, terminal.id)
         live = not (tab is not None and tab.state() == "ended")
@@ -1204,6 +1219,7 @@ class AtermApplication(Gtk.Application):
         self, project: Project, terminal: Terminal
     ) -> None:
         self.workspace.remove_terminal(project.id, terminal.id)
+        self.refresh_grid()
         if terminal in project.terminals:
             project.terminals.remove(terminal)
         try:

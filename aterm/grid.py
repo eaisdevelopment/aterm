@@ -1,0 +1,168 @@
+"""Grid layout for a group's terminals.
+
+The split is chosen to maximise the smaller side of a cell, which is what
+decides whether text stays readable. That depends on the window's aspect
+ratio, so a wide window gets more columns than a tall one for the same count.
+"""
+
+from __future__ import annotations
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk, Pango  # noqa: E402
+
+CELL_LABEL_MAX = 60
+
+
+def grid_shape(count: int, width: int, height: int) -> tuple[int, int]:
+    """Return (columns, rows) for ``count`` cells in a width x height area."""
+    if count <= 0:
+        return (1, 1)
+    if width <= 0 or height <= 0:
+        width, height = count, 1
+    best = (1, count)
+    best_score = -1.0
+    for columns in range(1, count + 1):
+        rows = -(-count // columns)  # ceil division
+        score = min(width / columns, height / rows)
+        # Prefer the split that wastes the fewest slots when equally readable.
+        if score > best_score + 1e-9 or (
+            abs(score - best_score) <= 1e-9
+            and columns * rows < best[0] * best[1]
+        ):
+            best_score = score
+            best = (columns, rows)
+    return best
+
+
+def _redraw_on_map(_frame, target) -> None:
+    """Repaint a terminal when its cell appears.
+
+    Connected to the cell frame, which is rebuilt for every grid visit, so the
+    handler dies with it; connecting it to the terminal instead would pile one
+    handler up per visit for the life of the tab.
+    """
+    target.queue_draw()
+
+
+class TerminalGrid(Gtk.Box):
+    """A live, tiling view of a group's terminals.
+
+    The cells hold the real terminal widgets, moved here from their tabs while
+    the grid is shown. Moving a widget never touches the tmux session behind
+    it, so processes, scrollback and input keep working.
+    """
+
+    def __init__(self, on_close=None) -> None:
+        super().__init__(orientation=Gtk.Orientation.VERTICAL)
+        self._on_close = on_close
+        self._shape: tuple[int, int] | None = None
+        self._size = (0, 0)
+        self.cells: list[tuple[str, Gtk.Widget, Gtk.Widget]] = []
+
+        self.title_label = Gtk.Label(label="")
+        self.title_label.set_xalign(0.0)
+        self.title_label.set_margin_start(10)
+        self.title_label.set_margin_top(6)
+        self.title_label.set_margin_bottom(6)
+        self.close_button = Gtk.Button(label="Back to tabs")
+        self.close_button.set_tooltip_text("Return to the normal tab view")
+        self.close_button.set_margin_end(10)
+        self.close_button.connect("clicked", self._on_close_clicked)
+
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        header.pack_start(self.title_label, True, True, 0)
+        header.pack_end(self.close_button, False, False, 0)
+
+        self.area = Gtk.Grid()
+        self.area.set_row_homogeneous(True)
+        self.area.set_column_homogeneous(True)
+        self.area.set_hexpand(True)
+        self.area.set_vexpand(True)
+
+        self.placeholder = Gtk.Label(
+            label="This group has no terminals yet.\n"
+            "Add a terminal to one of its projects."
+        )
+        self.placeholder.set_justify(Gtk.Justification.CENTER)
+
+        self.pack_start(header, False, False, 0)
+        self.pack_start(self.area, True, True, 0)
+        self.connect("size-allocate", self._on_size_allocate)
+        self.show_all()
+
+    # ---- content -------------------------------------------------------
+
+    def set_cells(self, cells: list[tuple[str, Gtk.Widget]]) -> None:
+        """Show ``cells`` as (title, widget) pairs, detaching them anywhere."""
+        for child in list(self.area.get_children()):
+            self.area.remove(child)
+        self.cells = []
+        self._shape = None
+        if cells:
+            for title, widget in cells:
+                parent = widget.get_parent()
+                if parent is not None:
+                    parent.remove(widget)
+                frame = self._build_cell(title, widget)
+                self.cells.append((title, widget, frame))
+        self.reflow(*self._size)
+
+    def _build_cell(self, title: str, widget: Gtk.Widget) -> Gtk.Widget:
+        cell = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        label = Gtk.Label(label=title)
+        label.set_xalign(0.0)
+        label.set_ellipsize(Pango.EllipsizeMode.END)
+        label.set_max_width_chars(CELL_LABEL_MAX)
+        label.set_margin_start(6)
+        label.set_margin_end(6)
+        label.set_margin_top(2)
+        label.set_margin_bottom(2)
+        cell.pack_start(label, False, False, 0)
+        cell.pack_start(widget, True, True, 0)
+        # A VTE that is unmapped and mapped again can come back without a draw
+        # scheduled, which shows as an empty terminal. Ask for one explicitly,
+        # from the frame's map so the handler does not outlive this cell.
+        cell.connect("map", _redraw_on_map, widget)
+        cell.show_all()
+        return cell
+
+    def has_placeholder(self) -> bool:
+        return not self.cells
+
+    # ---- layout --------------------------------------------------------
+
+    def _on_size_allocate(self, _widget, allocation) -> None:
+        self._size = (allocation.width, allocation.height)
+        self.reflow(*self._size)
+
+    def reflow(self, width: int, height: int) -> None:
+        """Lay the cells out again when the area changes shape."""
+        for child in list(self.area.get_children()):
+            self.area.remove(child)
+        if not self.cells:
+            self._shape = (1, 1)
+            self.area.attach(self.placeholder, 0, 0, 1, 1)
+            self.placeholder.show()
+            return
+        columns, rows = grid_shape(len(self.cells), width, height)
+        if columns == 1:
+            self.area.set_row_homogeneous(False)
+            self.area.set_column_homogeneous(False)
+        else:
+            self.area.set_row_homogeneous(True)
+            self.area.set_column_homogeneous(True)
+        for index, (_title, _widget, frame) in enumerate(self.cells):
+            column = index % columns
+            row = index // columns
+            self.area.attach(frame, column, row, 1, 1)
+            frame.show_all()
+        self._shape = (columns, rows)
+
+    def shape(self) -> tuple[int, int]:
+        return self._shape or (1, 1)
+
+    def _on_close_clicked(self, _button) -> None:
+        if self._on_close is not None:
+            self._on_close()

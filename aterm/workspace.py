@@ -16,6 +16,7 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, Gtk, Pango  # noqa: E402
 
+from aterm.grid import TerminalGrid  # noqa: E402
 from aterm.model import Project, Terminal  # noqa: E402
 from aterm.viewer import DIRTY_MARK  # noqa: E402
 
@@ -58,8 +59,64 @@ class Workspace(Gtk.Stack):
         )
         self._blank.set_line_wrap(True)
         self.add_named(self._blank, "none")
+        self._grid = TerminalGrid(on_close=self.exit_grid)
+        self._grid_group = None
+        self.add_named(self._grid, "grid")
         self.set_visible_child_name("none")
         self.show_all()
+
+    # ---- group grid ----------------------------------------------------
+
+    def enter_grid(self, group) -> None:
+        """Show every terminal of ``group`` tiled, moving the live widgets.
+
+        Moving a VTE widget between containers does not touch the tmux
+        session behind it, so processes and scrollback survive the visit.
+        """
+        self._grid_group = group
+        cells = []
+        for project in group.projects:
+            workspace = self._projects.get(project.id)
+            if workspace is None:
+                continue
+            for entry in workspace.tabs.values():
+                name = entry.base_label or entry.label.get_text()
+                cells.append((f"{project.name} · {name}", entry.tab.widget))
+        count = len(cells)
+        suffix = "terminal" if count == 1 else "terminals"
+        self._grid.title_label.set_text(f"{group.name} — {count} {suffix}")
+        self._grid.set_cells(cells)
+        self.set_visible_child_name("grid")
+
+    def refresh_grid(self) -> None:
+        """Re-read the group's terminals while the grid is on screen."""
+        if self._grid_group is not None:
+            self.enter_grid(self._grid_group)
+
+    def exit_grid(self) -> None:
+        """Put every terminal back into its own tab."""
+        for workspace in self._projects.values():
+            for entry in workspace.tabs.values():
+                widget = entry.tab.widget
+                parent = widget.get_parent()
+                if parent is not None and parent is not entry.page:
+                    parent.remove(widget)
+                if widget.get_parent() is None:
+                    entry.page.pack_start(widget, True, True, 0)
+                    entry.page.show_all()
+                    widget.queue_draw()
+        self._grid.set_cells([])
+        self._grid_group = None
+        self.show_project(self._visible_project_id)
+
+    def grid_active(self) -> bool:
+        return self._grid_group is not None
+
+    def grid_has_placeholder(self) -> bool:
+        return self._grid.has_placeholder()
+
+    def visible_child_name(self) -> str | None:
+        return self.get_visible_child_name()
 
     def ensure_project(self, project: Project) -> ProjectWorkspace:
         workspace = self._projects.get(project.id)
@@ -105,6 +162,8 @@ class Workspace(Gtk.Stack):
         workspace.tabs[terminal.id] = _TabEntry(page, tab, label_box, label)
         if reveal:
             self.show_project(project.id)
+        if self._grid_group is not None:
+            self.refresh_grid()
 
     def add_viewer(
         self,
