@@ -396,12 +396,12 @@ class AtermApplication(Gtk.Application):
             return
         self.save_current_set(name)
 
-    def _terminals_the_set_omits(self, set_id: str) -> list[Terminal]:
+    def _terminals_the_set_omits(self, set_id: str) -> list[tuple[str, str, Terminal]]:
         """Live terminals here that the target layout does not contain.
 
-        Loading replaces the project list, so an agent missing from the layout
-        keeps running with no tab and no way back from the UI. This reads the
-        tab states rather than tmux, because it runs on the GTK thread.
+        Returns (group name, project name, terminal) so the dialog can name a
+        row the operator recognises. Reads tab states rather than tmux, because
+        it runs on the GTK thread.
         """
         try:
             _saved, target = load_set(self.config_path, set_id)
@@ -413,14 +413,37 @@ class AtermApplication(Gtk.Application):
             for terminal in project.terminals
         }
         omitted = []
-        for project in iter_projects(self.state):
-            for terminal in project.terminals:
-                if terminal.id in kept:
-                    continue
-                tab = self.workspace.tab_for(project.id, terminal.id)
-                if tab is not None and tab.state() in ("terminal", "detached"):
-                    omitted.append(terminal)
+        for group in self.state.groups:
+            for project in group.projects:
+                for terminal in project.terminals:
+                    if terminal.id in kept:
+                        continue
+                    tab = self.workspace.tab_for(project.id, terminal.id)
+                    if tab is not None and tab.state() in ("terminal", "detached"):
+                        omitted.append((group.name, project.name, terminal))
         return omitted
+
+    def _hidden_terminal_is_in_no_layout(self, terminal: Terminal) -> bool:
+        """True when no saved layout would bring this terminal back."""
+        for saved in list_sets(self.config_path):
+            try:
+                _saved, state = load_set(self.config_path, saved.id)
+            except SetError:
+                continue
+            if any(
+                other.id == terminal.id
+                for project in iter_projects(state)
+                for other in project.terminals
+            ):
+                return False
+        return True
+
+    def _save_layout_before_load(self) -> bool:
+        """Save the current layout under a name, then let the load proceed."""
+        name = dialogs.ask_display_name(self.window, "Save Current Layout")
+        if name is None:
+            return False
+        return self.save_current_set(name)
 
     def on_load_set(self, set_id: str, name: str) -> None:
         detail = (
@@ -429,22 +452,37 @@ class AtermApplication(Gtk.Application):
             "whose session has ended are shown as ended, never recreated."
         )
         omitted = self._terminals_the_set_omits(set_id)
+        save_first = any(
+            self._hidden_terminal_is_in_no_layout(terminal)
+            for _group, _project, terminal in omitted
+        )
         if omitted:
+            rows = "\n".join(
+                f"  \u2022 {group} > {project} > {terminal.name}"
+                for group, project, terminal in omitted
+            )
             count = len(omitted)
             detail += (
                 f"\n\n{count} live terminal{'' if count == 1 else 's'} "
                 f"{'is' if count == 1 else 'are'} not in this layout and will "
-                "have no tab afterwards. They keep running, but ATerm will not "
-                "show them again until you add the terminal back."
+                "have no tab afterwards:\n"
+                f"{rows}\n\n"
+                "They keep running. Loading a layout that contains one shows it "
+                "again."
             )
-        if not dialogs.confirm(
-            self.window,
-            f'Load layout "{name}"?',
-            detail,
-            "Load Layout",
+            if save_first:
+                detail += (
+                    "\n\nAt least one of them is in no saved layout, so saving "
+                    "the current one first is offered."
+                )
+        if not dialogs.ask_load_layout(
+            self.window, f'Load layout "{name}"?', detail, save_first
         ):
             return
+        if save_first and not self._save_layout_before_load():
+            return
         self.load_named_set(set_id)
+
 
     def on_delete_set(self, set_id: str, name: str) -> None:
         if not dialogs.confirm(
