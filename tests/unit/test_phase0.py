@@ -96,3 +96,28 @@ def test_a_failed_discard_reload_does_not_arm_a_later_silent_discard(tmp_path):
     tab.apply_external_text("someone else\n")
     assert tab.text().endswith("edit\n"), "pending edits were discarded silently"
     assert tab.conflict_pending is True
+
+
+# ---- P2-1: disk content is only remembered when it was accepted -----------
+
+
+@needs_display
+def test_a_kept_buffer_does_not_record_disk_content_as_accepted(tmp_path):
+    """A kept buffer must not make the next disk event look like a no-op."""
+    import time
+
+    from gi.repository import GLib
+
+    tab, path = _dirty_tab(tmp_path)
+    path.write_text("changed on disk\n", encoding="utf-8")
+
+    tab.reload()
+    loop = GLib.MainLoop()
+    GLib.timeout_add(400, loop.quit)
+    loop.run()
+
+    assert tab.conflict_pending is True
+    assert tab.text().endswith("edit\n")
+    assert tab._content != b"changed on disk\n", (
+        "disk content was recorded as accepted although the edits were kept"
+    )

@@ -17,7 +17,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91 \
+            python3-gi python3-pytest gir1.2-gtk-3.0 gir1.2-vte-2.91 \
             tmux xvfb dbus-x11
 
       # The suite runs on the real display path; a display regression would
@@ -45,7 +45,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91 \
+            python3-gi python3-pytest gir1.2-gtk-3.0 gir1.2-vte-2.91 \
             tmux xvfb dbus-x11
 
       # An init-time crash once shipped because no test started the app
@@ -56,10 +56,12 @@ jobs:
           set -u
           config=$(mktemp -d)
           tmuxdir=$(mktemp -d)
+          # 124 is the expected outcome: the app ran until the timeout killed
+          # it. Capture it without letting bash -e abort the step.
+          code=0
           timeout 10 xvfb-run -a -s "-screen 0 1600x1000x24" \
             env XDG_CONFIG_HOME="$config" TMUX_TMPDIR="$tmuxdir" \
-            dbus-run-session -- python3 -m aterm > /tmp/aterm.log 2>&1
-          code=$?
+            dbus-run-session -- python3 -m aterm > /tmp/aterm.log 2>&1 || code=$?
           if [ "$code" -ne 124 ] && [ "$code" -ne 0 ]; then
             echo "the application exited with $code"; cat /tmp/aterm.log; exit 1
           fi

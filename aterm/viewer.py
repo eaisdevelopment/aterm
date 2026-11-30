@@ -489,22 +489,26 @@ class ViewerTab:
             self._set_status(str(exc))
             self._discard_pending = False
             return
-        self._content = raw
-        self.apply_external_text(text)
+        if self.apply_external_text(text):
+            # Only content the viewer actually accepted counts as the disk
+            # state; recording a kept buffer's disk copy would make the next
+            # identical event look like a no-op and hide the conflict.
+            self._content = raw
 
-    def apply_external_text(self, text: str) -> None:
-        """Apply content read from disk, unless the user has pending edits."""
+    def apply_external_text(self, text: str) -> bool:
+        """Apply content read from disk; False when pending edits were kept."""
         if self.is_dirty() and not self._discard_pending:
             self.conflict_pending = True
             self._set_status(
                 "File changed on disk. Your edits are unsaved — saving will ask."
             )
-            return
+            return False
         self._discard_pending = False
         self._saved_text = text
         self._disk = disk_signature(self.path)
         self.conflict_pending = False
         self._apply_text(text)
+        return True
 
     def reload(self, discard_edits: bool = False) -> None:
         """Re-read the file from disk.
