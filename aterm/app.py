@@ -38,6 +38,7 @@ from aterm.model import (  # noqa: E402
     add_group as add_group_metadata,
     find_group,
     find_project,
+    find_terminal,
     iter_projects,
     move_project as move_project_metadata,
     new_id,
@@ -669,9 +670,28 @@ class AtermApplication(Gtk.Application):
         self.workspace.remove_project(project_id)
         return True
 
+    def _live_terminal(
+        self, terminal: Terminal
+    ) -> tuple[Project, Terminal] | None:
+        """Resolve a terminal captured by a tab against the current state.
+
+        A tab captures the ``Project`` and ``Terminal`` objects that existed
+        when it was built. A failed configuration write replaces ``AppState``
+        with a deep copy, and those captured objects are then detached:
+        mutating them changes the tab's label while the configuration on disk
+        keeps the old value. Every lifecycle action therefore starts from the
+        stable IDs and looks the objects up again (ARCH-01).
+        """
+        return find_terminal(self.state, terminal.id)
+
     def rename_terminal(
         self, project: Project, terminal: Terminal, name: str
     ) -> bool:
+        live = self._live_terminal(terminal)
+        if live is None:
+            return False
+        project, terminal = live
+
         def mutate():
             terminal.rename(name)
 
@@ -683,8 +703,10 @@ class AtermApplication(Gtk.Application):
     def _prompt_rename_terminal(
         self, project: Project, terminal: Terminal
     ) -> None:
-        if self.window is None:
+        live = self._live_terminal(terminal)
+        if live is None or self.window is None:
             return
+        project, terminal = live
         name = dialogs.ask_display_name(
             self.window, "Rename Terminal", terminal.name
         )
@@ -1398,20 +1420,25 @@ class AtermApplication(Gtk.Application):
             outcome = exc
 
         if isinstance(outcome, Terminal):
-            self._attach_terminal(project, outcome)
+            live = self._live_terminal(outcome)
+            if live is not None:
+                self._attach_terminal(*live)
         else:
             # The identity was persisted before the session was attempted, so a
-            # failure must remove it here, on the GTK thread.
-            if terminal is not None and any(
-                existing is terminal for existing in project.terminals
-            ):
-                project.terminals.remove(terminal)
-                try:
-                    save_config(self.config_path, self.state)
-                except ConfigError as exc:
-                    dialogs.show_error(
-                        self.window, "Cannot save configuration", str(exc)
-                    )
+            # failure must remove it here, on the GTK thread. Resolve it by ID:
+            # a configuration write that failed in the meantime would have
+            # replaced the state with a copy this callback does not hold.
+            live = self._live_terminal(terminal) if terminal is not None else None
+            if live is not None:
+                project, terminal = live
+                if terminal in project.terminals:
+                    project.terminals.remove(terminal)
+                    try:
+                        save_config(self.config_path, self.state)
+                    except ConfigError as exc:
+                        dialogs.show_error(
+                            self.window, "Cannot save configuration", str(exc)
+                        )
             self.navigator.load(self.state)
             dialogs.show_error(
                 self.window, "Could not create terminal", str(outcome)
@@ -1447,6 +1474,10 @@ class AtermApplication(Gtk.Application):
     def _on_attach_failed(self, project, terminal, tab, error) -> None:
         if self._closing:
             return
+        live = self._live_terminal(terminal)
+        if live is None:
+            return
+        project, terminal = live
         if self.workspace.tab_for(project.id, terminal.id) is not tab:
             return
         # Query the real state before claiming anything about the process.
@@ -1545,6 +1576,10 @@ class AtermApplication(Gtk.Application):
         self.workspace.refresh_grid()
 
     def close_terminal(self, project: Project, terminal: Terminal) -> None:
+        live_terminal = self._live_terminal(terminal)
+        if live_terminal is None:
+            return
+        project, terminal = live_terminal
         tab = self.workspace.tab_for(project.id, terminal.id)
         live = not (tab is not None and tab.state() == "ended")
         if not live or not self.tmux_path:
@@ -1583,6 +1618,10 @@ class AtermApplication(Gtk.Application):
     ) -> bool:
         if self._closing:
             return False
+        live_terminal = self._live_terminal(terminal)
+        if live_terminal is None:
+            return False
+        project, terminal = live_terminal
         if tab is not None and self.workspace.tab_for(
             project.id, terminal.id
         ) is not tab:
@@ -1599,6 +1638,10 @@ class AtermApplication(Gtk.Application):
     ) -> None:
         if self._closing:
             return
+        live_terminal = self._live_terminal(terminal)
+        if live_terminal is None:
+            return
+        project, terminal = live_terminal
         if tab is not None and self.workspace.tab_for(
             project.id, terminal.id
         ) is not tab:
@@ -1633,6 +1676,10 @@ class AtermApplication(Gtk.Application):
     def _finish_close(self, future, project: Project, terminal: Terminal) -> bool:
         if self._closing:
             return False
+        live_terminal = self._live_terminal(terminal)
+        if live_terminal is None:
+            return False
+        project, terminal = live_terminal
         try:
             result = future.result()
         except Exception as exc:  # noqa: BLE001
@@ -1658,8 +1705,11 @@ class AtermApplication(Gtk.Application):
     ) -> None:
         self.workspace.remove_terminal(project.id, terminal.id)
         self.refresh_grid()
-        if terminal in project.terminals:
-            project.terminals.remove(terminal)
+        live_terminal = self._live_terminal(terminal)
+        if live_terminal is not None:
+            project, terminal = live_terminal
+            if terminal in project.terminals:
+                project.terminals.remove(terminal)
         try:
             save_config(self.config_path, self.state)
         except ConfigError as exc:

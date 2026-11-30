@@ -8,6 +8,12 @@ All notable changes to ATerm are recorded here. The format follows
 
 ### Fixed
 
+- **A lifecycle action after a failed configuration write now reaches disk.** When a write failed,
+  the state was replaced by a copy while the tabs kept the old project and terminal objects, so a
+  rename retried from the tab changed the label and reported success while the file on disk kept
+  the old name, and a close left the terminal in the configuration for the next start. Rename,
+  close, creation completion and attach failure now resolve the terminal by its stable ID against
+  the current state before acting.
 - **Non-regular files are refused before they are read.** Opening a FIFO blocked a read worker in
   `open()` for ever — and two of them starve every tmux command that shares the pool — while a
   symlink such as `x -> /dev/zero` could consume memory without end. The reader now opens with
