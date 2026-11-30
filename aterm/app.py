@@ -57,7 +57,12 @@ from aterm.sets import (  # noqa: E402
     load_set,
     save_set,
 )
-from aterm.terminal import TerminalTab, create_terminal  # noqa: E402
+from aterm.terminal import (  # noqa: E402
+    TerminalTab,
+    create_session_for,
+    create_terminal,
+    register_terminal,
+)
 from aterm.tmux import (  # noqa: E402
     AsyncRunner,
     create_session_argv,
@@ -1325,28 +1330,46 @@ class AtermApplication(Gtk.Application):
         if self.add_terminal_button is not None:
             self.add_terminal_button.set_sensitive(False)
 
-        def work():
-            return create_terminal(
+        # Persist the identity on this thread, before any worker exists.
+        try:
+            terminal = register_terminal(
                 project,
                 name,
                 save=lambda: save_config(self.config_path, self.state),
-                create_session=lambda session_name, directory: run_metadata(
-                    create_session_argv(self.tmux_path, session_name, directory)
+                still_valid=lambda: find_project(self.state, project.id)
+                is project,
+            )
+        except Exception as exc:  # noqa: BLE001
+            self._creating = False
+            if self.add_terminal_button is not None:
+                self.add_terminal_button.set_sensitive(
+                    self.state.selected_project_id is not None
+                )
+            dialogs.show_error(self.window, "Could not create terminal", str(exc))
+            return
+
+        def work():
+            create_session_for(
+                terminal,
+                project,
+                create_session=lambda session_name, target: run_metadata(
+                    create_session_argv(self.tmux_path, session_name, target)
                 ),
                 has_session=lambda session_name: run_metadata(
                     has_session_argv(self.tmux_path, session_name)
                 ).returncode
                 == 0,
-                still_valid=lambda: find_project(
-                    self.state, project.id
-                )
-                is project,
                 directory=directory,
             )
+            return terminal
 
-        self._run_background(work, self._finish_terminal_creation, project)
+        self._run_background(
+            work, self._finish_terminal_creation, project, terminal
+        )
 
-    def _finish_terminal_creation(self, future, project: Project) -> bool:
+    def _finish_terminal_creation(
+        self, future, project: Project, terminal=None
+    ) -> bool:
         self._creating = False
         if self._closing:
             return False
@@ -1362,6 +1385,18 @@ class AtermApplication(Gtk.Application):
         if isinstance(outcome, Terminal):
             self._attach_terminal(project, outcome)
         else:
+            # The identity was persisted before the session was attempted, so a
+            # failure must remove it here, on the GTK thread.
+            if terminal is not None and any(
+                existing is terminal for existing in project.terminals
+            ):
+                project.terminals.remove(terminal)
+                try:
+                    save_config(self.config_path, self.state)
+                except ConfigError as exc:
+                    dialogs.show_error(
+                        self.window, "Cannot save configuration", str(exc)
+                    )
             self.navigator.load(self.state)
             dialogs.show_error(
                 self.window, "Could not create terminal", str(outcome)

@@ -112,6 +112,54 @@ class TerminalClipboard:
         self.menu = None
 
 
+def register_terminal(
+    project: Project,
+    name: str,
+    *,
+    save: Callable[[], object],
+    still_valid: Callable[[], bool] | None = None,
+) -> Terminal:
+    """Add the terminal and persist it. MUST run on the GTK thread.
+
+    Persisting before the session exists is the invariant; keeping this on the
+    main thread means the worker never serialises live ``AppState``.
+    """
+    terminal = project.add_terminal(name)
+    try:
+        save()
+    except Exception:
+        project.terminals.remove(terminal)
+        raise
+    if still_valid is not None and not still_valid():
+        project.terminals.remove(terminal)
+        raise TerminalCreationError(
+            "project was removed before the session could be created"
+        )
+    return terminal
+
+
+def create_session_for(
+    terminal: Terminal,
+    project: Project,
+    *,
+    create_session: Callable[[str, str], CommandResult],
+    has_session: Callable[[str], bool],
+    directory: str | None = None,
+) -> None:
+    """Create and verify the session. Runs in a worker; writes no state."""
+    result = create_session(terminal.session_name, directory or project.path)
+    if result.returncode != 0:
+        detail = (result.stderr or "").strip() or "no error output"
+        raise TerminalCreationError(
+            f"could not create tmux session {terminal.session_name} "
+            f"({result.returncode}): {detail}"
+        )
+    if not has_session(terminal.session_name):
+        raise TerminalCreationError(
+            f"tmux session {terminal.session_name} was not created"
+        )
+
+
 def create_terminal(
     project: Project,
     name: str,
@@ -129,30 +177,16 @@ def create_terminal(
     creation or verification fails, the association is kept (so startup can
     reconcile truthfully) and :class:`TerminalCreationError` is raised.
     """
-    terminal = project.add_terminal(name)
-    try:
-        save()
-    except Exception:
-        project.terminals.remove(terminal)
-        raise
-
-    if still_valid is not None and not still_valid():
-        project.terminals.remove(terminal)
-        raise TerminalCreationError(
-            "project was removed before the session could be created"
-        )
-
-    result = create_session(terminal.session_name, directory or project.path)
-    if result.returncode != 0:
-        detail = (result.stderr or "").strip() or "no error output"
-        raise TerminalCreationError(
-            f"could not create tmux session {terminal.session_name} "
-            f"({result.returncode}): {detail}"
-        )
-    if not has_session(terminal.session_name):
-        raise TerminalCreationError(
-            f"tmux session {terminal.session_name} was not created"
-        )
+    terminal = register_terminal(
+        project, name, save=save, still_valid=still_valid
+    )
+    create_session_for(
+        terminal,
+        project,
+        create_session=create_session,
+        has_session=has_session,
+        directory=directory,
+    )
     return terminal
 
 

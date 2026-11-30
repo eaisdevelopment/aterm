@@ -38,6 +38,10 @@ All notable changes to ATerm are recorded here. The format follows
 
 ### Changed
 
+- **Terminal creation no longer writes state from a worker.** The identity and association are
+  persisted on the GTK thread before the session is attempted, keeping persist-before-create
+  intact while the worker is limited to tmux calls; a failed session removes the entry on the
+  GTK thread.
 - **Constitution V (v2.2.0)** now accepts synthetic input delivered on the display path the
   application actually runs on (XTEST on X11, uinput/ydotool on Wayland), provided the record
   names the mechanism, does not describe it as physical, and leaves unexercised rows open.
