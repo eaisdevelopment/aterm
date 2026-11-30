@@ -292,19 +292,31 @@ reaches the tree. The claim "an arrow key changes the selection" therefore rests
 documented behaviour, not on a captured key event; the claim "a selection change without a press
 does not focus the terminal" is directly tested.
 
-## Host limitation: file monitoring is inert in this container (2026-11-30)
+## Host limitation: the inotify watch quota is used up on this machine (2026-11-30)
 
 Three suite tests that assert the viewer reloads after an external change
 (`tests/unit/test_monitor.py` ×2, `tests/unit/test_file_actions.py` ×1) fail on this machine and
-pass in CI. The cause is the host, not the code: a five-line probe that attaches
-`Gio.File.monitor_file()` to a temp file and rewrites it collects **zero** events, so no GIO
-client here can observe file changes. `max_user_instances` is 1024 and `max_user_watches`
-2097152, so this is not the inotify-limit exhaustion met earlier; the events simply do not
-reach the process.
+pass in CI. The cause is a host state, not the code: the per-user inotify **watch** quota is
+exhausted, so `inotify_add_watch` fails with `ENOSPC` and GIO's monitor never attaches.
 
-Consequence: live reload cannot be verified on this host by any test, and a local red run of
-those three tests says nothing about the code. They are not to be "fixed" here; CI
-(`.github/workflows/tests.yml`, Ubuntu runner) exercises them on every push.
+Measured on 2026-11-30:
+
+| figure | value |
+|---|---|
+| `fs.inotify.max_user_watches` | 2,097,152 |
+| watches held by this user's processes | 2,096,763 |
+| of which PyCharm's `fsnotifier` | 2,078,589 |
+| inotify instances in use | 88 (limit `fs.inotify.max_user_instances` 1,024) |
+
+An earlier version of this note said "this is not the inotify-limit exhaustion met earlier,
+because `max_user_instances` is 1024 and `max_user_watches` is 2097152". That was wrong: it read
+the *configured limits* and the instance count, never the watch usage, which is the limit that
+is actually hit. Corrected here after the usage was counted in `/proc/<pid>/fdinfo`.
+
+Consequences: a local red run of those three tests says nothing about the code, and a five-line
+`Gio.File.monitor_file` probe on this host observes nothing for the same reason. Closing PyCharm
+or raising `fs.inotify.max_user_watches` restores them. They are not to be "fixed" here; CI
+(`.github/workflows/tests.yml`) exercises them on every push and fails on any skip.
 
 ## Constitution compliance summary
 
