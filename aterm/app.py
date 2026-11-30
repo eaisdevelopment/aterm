@@ -141,7 +141,6 @@ class AtermApplication(Gtk.Application):
         self._creating = False
         self._creating_terminals: set[str] = set()
         self._closing = False
-        self._bulk_pending = False
         self._lifecycle_generation = 0
         # One lifecycle operation at a time. _creating, _closing and
         # _bulk_pending each answer their own question; this answers "is
@@ -356,12 +355,14 @@ class AtermApplication(Gtk.Application):
 
     def load_named_set(self, set_id: str) -> bool:
         """Replace the hierarchy with a saved layout; never touch tmux."""
-        if self._creating or self._closing or self._bulk_pending:
+        if self._creating or self._closing:
             dialogs.show_error(
                 self.window,
                 "Cannot load layout",
                 "Wait for the current terminal operation to finish.",
             )
+            return False
+        if not self._begin_lifecycle("loading a layout"):
             return False
         try:
             _saved, state = load_set(self.config_path, set_id)
@@ -585,13 +586,13 @@ class AtermApplication(Gtk.Application):
         # their start, oldest first, so a result that outlived its layout can
         # be recognised even when several discoveries overlap (ARC-50).
         generation = self._lifecycle_generation
-        self._discovery_queue.append(generation)
         self._run_background(
             lambda: discover_sessions(self.tmux_path),
             self._finish_discovery,
             generation,
         )
 
+<<<<<<< HEAD
     def clear_info_bar(self) -> None:
         """Remove the degraded-state bar once the state is no longer degraded.
 
@@ -645,16 +646,11 @@ class AtermApplication(Gtk.Application):
         self.info_bar = bar
 
     def _finish_discovery(self, future, generation: int | None = None) -> bool:
+=======
+    def _finish_discovery(self, future, generation: int) -> bool:
+>>>>>>> 2447816 (Wire the lifecycle token into every mutating path (ARC-50 audit))
         if self._closing:
             return False
-        if generation is None:
-            generation = (
-                self._discovery_queue.pop(0)
-                if self._discovery_queue
-                else self._lifecycle_generation
-            )
-        elif self._discovery_queue:
-            self._discovery_queue.pop(0)
         if generation != self._lifecycle_generation:
             # The layout this discovery described has been replaced; acting on
             # it would attach or mark ended terminals of a world that is gone.
@@ -1304,7 +1300,7 @@ class AtermApplication(Gtk.Application):
 
     def on_quit_and_close_sessions(self) -> None:
         """End every ATerm session, then quit. Nothing else is touched."""
-        if self._creating or self._closing or self._bulk_pending:
+        if self._creating or self._closing:
             # A creation worker would otherwise create a session after the
             # entries were wiped, leaving an unrecorded session behind.
             dialogs.show_error(
@@ -1313,8 +1309,11 @@ class AtermApplication(Gtk.Application):
                 "Wait for the current terminal operation to finish.",
             )
             return
+        if not self._begin_lifecycle("closing every terminal session"):
+            return
         terminals = self._owned_terminals()
         if not terminals:
+            self._end_lifecycle()
             self.on_quit()
             return
         if not self.tmux_path:
@@ -1327,7 +1326,6 @@ class AtermApplication(Gtk.Application):
         # Hold admission from before the process query until the dialog has
         # closed: a load, a creation or a single close in that window would
         # change the very set being confirmed (STB-14).
-        self._bulk_pending = True
         self._run_background(
             lambda: self._collect_session_processes(terminals),
             self._finish_close_all_sessions,
@@ -1369,8 +1367,7 @@ class AtermApplication(Gtk.Application):
 
     def _finish_close_all_sessions(self, future, terminals) -> bool:
         if self._closing:
-            self._bulk_pending = False
-            return False
+                return False
         try:
             processes = future.result()
         except Exception:  # noqa: BLE001
@@ -1391,11 +1388,11 @@ class AtermApplication(Gtk.Application):
         if not dialogs.confirm(
             self.window, title, detail, "Close Sessions and Quit"
         ):
-            self._bulk_pending = False
+            self._end_lifecycle()
             return False
         # Unsaved edits must be answered for before anything is destroyed.
         if not self._confirm_dirty_viewers():
-            self._bulk_pending = False
+            self._end_lifecycle()
             return False
         # The set the user confirmed must still be the set that dies: a load, a
         # creation or a close during the dialog changes it, and killing the
@@ -1409,10 +1406,10 @@ class AtermApplication(Gtk.Application):
                 "The terminal list changed while the dialog was open, so ATerm "
                 "did not close anything. Try again.",
             )
-            self._bulk_pending = False
+            self._end_lifecycle()
             return False
         if not self.tmux_path:
-            self._bulk_pending = False
+            self._end_lifecycle()
             return False
         # The kills are subprocesses: run them off the GTK main thread.
         self._run_background(
@@ -1443,7 +1440,6 @@ class AtermApplication(Gtk.Application):
         return closed, failures
 
     def _after_kill_sessions(self, future, *_args) -> bool:
-        self._bulk_pending = False
         if self._closing:
             return False
         try:
@@ -1670,15 +1666,7 @@ class AtermApplication(Gtk.Application):
             # and this guards the keyboard and any programmatic caller (STB-05).
             self._sync_add_terminal_button()
             return
-        if self._bulk_pending:
-            # The bulk-close dialog is open; a new terminal would join a set
-            # the user has already been shown (STB-14).
-            dialogs.show_error(
-                self.window,
-                "Wait for the close dialog",
-                "ATerm is closing its sessions. Finish or cancel that dialog "
-                "first.",
-            )
+        if not self._begin_lifecycle("creating a terminal"):
             return
             return
         project_id = self.state.selected_project_id
@@ -1753,15 +1741,20 @@ class AtermApplication(Gtk.Application):
         self, future, project: Project, terminal=None, generation: int | None = None
     ) -> bool:
         self._creating = False
+<<<<<<< HEAD
         if terminal is not None:
             self._creating_terminals.discard(terminal.id)
+=======
+        # The control is re-synced first: any return below must not leave "+"
+        # disabled with the "Creating a terminal…" tooltip behind (ARC-50 audit).
+        self._sync_add_terminal_button()
+>>>>>>> 2447816 (Wire the lifecycle token into every mutating path (ARC-50 audit))
         if generation is not None and generation != self._lifecycle_generation:
             # The layout this creation belonged to has been replaced; attaching,
             # deleting or reporting on it would touch a world that is gone.
             return False
         if self._closing:
             return False
-        self._sync_add_terminal_button()
         try:
             outcome = future.result()
         except Exception as exc:  # noqa: BLE001 - report every creation failure
@@ -2018,13 +2011,7 @@ class AtermApplication(Gtk.Application):
         self.workspace.refresh_grid()
 
     def close_terminal(self, project: Project, terminal: Terminal) -> None:
-        if self._bulk_pending:
-            dialogs.show_error(
-                self.window,
-                "Wait for the close dialog",
-                "ATerm is closing its sessions. Finish or cancel that dialog "
-                "first.",
-            )
+        if not self._begin_lifecycle("closing a terminal"):
             return
         live_terminal = self._live_terminal(terminal)
         if live_terminal is None:

@@ -74,8 +74,10 @@ def test_a_discovery_from_a_replaced_layout_is_discarded(tmp_path, monkeypatch):
     )
     assert app.load_named_set(other.id) is True
 
-    # The old discovery now completes.
-    app._finish_discovery(_Future(value=Discovery(True, {"aterm_t_1": True})))
+    # The old discovery now completes, still carrying the layout it described.
+    app._finish_discovery(
+        _Future(value=Discovery(True, {"aterm_t_1": True})), stale
+    )
 
     assert shown == [], "a result from the old layout must be dropped"
     assert app._lifecycle_generation > stale
