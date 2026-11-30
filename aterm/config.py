@@ -12,7 +12,7 @@ import os
 import threading
 from pathlib import Path
 
-from aterm.atomicfile import fsync_directory, write_atomic  # noqa: E402
+from aterm.atomicfile import write_atomic  # noqa: E402
 from aterm.model import (
     AppState,
     Group,
