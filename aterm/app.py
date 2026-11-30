@@ -368,6 +368,7 @@ class AtermApplication(Gtk.Application):
             _saved, state = load_set(self.config_path, set_id)
         except SetError as exc:
             dialogs.show_error(self.window, "Cannot load layout", str(exc))
+            self._end_lifecycle("loading a layout")
             return False
 
         # Loading replaces the hierarchy and destroys every tab, so unsaved
@@ -375,6 +376,7 @@ class AtermApplication(Gtk.Application):
         # guard runs before the config write: cancelling or a failed save must
         # leave both the buffers and the persisted layout alone.
         if not self._confirm_dirty_viewers():
+            self._end_lifecycle("loading a layout")
             return False
 
         # Persist first: if this fails, the current layout remains untouched.
@@ -382,6 +384,7 @@ class AtermApplication(Gtk.Application):
             save_config(self.config_path, state)
         except ConfigError as exc:
             dialogs.show_error(self.window, "Cannot load layout", str(exc))
+            self._end_lifecycle("loading a layout")
             return False
 
         self._lifecycle_generation += 1
@@ -394,6 +397,7 @@ class AtermApplication(Gtk.Application):
         # Reconciliation attaches live sessions and marks missing ones ended.
         # It never creates a replacement session.
         self._start_reconciliation()
+        self._end_lifecycle("loading a layout")
         return True
 
     def delete_named_set(self, set_id: str) -> bool:
@@ -576,8 +580,15 @@ class AtermApplication(Gtk.Application):
         self._lifecycle_op = what
         return True
 
-    def _end_lifecycle(self) -> None:
-        self._lifecycle_op = None
+    def _end_lifecycle(self, what: str | None = None) -> None:
+        """Release the lifecycle slot.
+
+        With ``what``, release only if that operation still holds it: a
+        completion that runs after its world was replaced must not release a
+        slot another operation has since taken (ARC-50).
+        """
+        if what is None or self._lifecycle_op == what:
+            self._lifecycle_op = None
 
     def _start_reconciliation(self) -> None:
         if not self.tmux_path:
@@ -1367,7 +1378,8 @@ class AtermApplication(Gtk.Application):
 
     def _finish_close_all_sessions(self, future, terminals) -> bool:
         if self._closing:
-                return False
+            self._end_lifecycle()
+            return False
         try:
             processes = future.result()
         except Exception:  # noqa: BLE001
@@ -1440,6 +1452,7 @@ class AtermApplication(Gtk.Application):
         return closed, failures
 
     def _after_kill_sessions(self, future, *_args) -> bool:
+        self._end_lifecycle()
         if self._closing:
             return False
         try:
@@ -1668,10 +1681,10 @@ class AtermApplication(Gtk.Application):
             return
         if not self._begin_lifecycle("creating a terminal"):
             return
-            return
         project_id = self.state.selected_project_id
         project = find_project(self.state, project_id) if project_id else None
         if project is None:
+            self._end_lifecycle("creating a terminal")
             return
         if not os.path.isdir(project.path):
             dialogs.show_error(
@@ -1679,6 +1692,7 @@ class AtermApplication(Gtk.Application):
                 "Project directory unavailable",
                 f"{project.path} is not an accessible directory.",
             )
+            self._end_lifecycle("creating a terminal")
             return
         if not self.tmux_path:
             dialogs.show_error(
@@ -1686,6 +1700,7 @@ class AtermApplication(Gtk.Application):
                 "tmux unavailable",
                 "ATerm could not resolve a working tmux executable.",
             )
+            self._end_lifecycle("creating a terminal")
             return
 
         name = next_terminal_name(project)
@@ -1705,6 +1720,7 @@ class AtermApplication(Gtk.Application):
             self._creating = False
             self._sync_add_terminal_button()
             dialogs.show_error(self.window, "Could not create terminal", str(exc))
+            self._end_lifecycle("creating a terminal")
             return
 
         def work():
@@ -1740,6 +1756,7 @@ class AtermApplication(Gtk.Application):
     def _finish_terminal_creation(
         self, future, project: Project, terminal=None, generation: int | None = None
     ) -> bool:
+        self._end_lifecycle()
         self._creating = False
 <<<<<<< HEAD
         if terminal is not None:
@@ -2015,6 +2032,7 @@ class AtermApplication(Gtk.Application):
             return
         live_terminal = self._live_terminal(terminal)
         if live_terminal is None:
+            self._end_lifecycle("closing a terminal")
             return
         project, terminal = live_terminal
         tab = self.workspace.tab_for(project.id, terminal.id)
@@ -2120,6 +2138,7 @@ class AtermApplication(Gtk.Application):
     def _finish_process_query(
         self, future, project: Project, terminal: Terminal, live: bool, tab
     ) -> bool:
+        self._end_lifecycle()
         if self._closing:
             return False
         live_terminal = self._live_terminal(terminal)
@@ -2140,6 +2159,7 @@ class AtermApplication(Gtk.Application):
     def _confirm_and_close(
         self, project: Project, terminal: Terminal, live: bool, processes, tab
     ) -> None:
+        self._end_lifecycle()
         if self._closing:
             return
         live_terminal = self._live_terminal(terminal)
@@ -2178,6 +2198,7 @@ class AtermApplication(Gtk.Application):
         )
 
     def _finish_close(self, future, project: Project, terminal: Terminal) -> bool:
+        self._end_lifecycle()
         if self._closing:
             return False
         live_terminal = self._live_terminal(terminal)
