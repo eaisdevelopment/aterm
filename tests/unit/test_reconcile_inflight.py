@@ -79,19 +79,121 @@ def test_a_terminal_in_flight_is_shown_once_its_creation_finishes(tmp_path, monk
     assert shown == ["t_1"]
 
 
-def test_closing_an_ended_tab_checks_the_session_before_removing_it(tmp_path, monkeypatch):
+class _Future:
+    def __init__(self, value=None, error=None):
+        self._value, self._error = value, error
+
+    def result(self):
+        if self._error:
+            raise self._error
+        return self._value
+
+
+def _inline(app, monkeypatch):
+    """Run the scheduled work and its completion, as the real runner would."""
+
+    def runner(work, done, *args):
+        try:
+            value = work()
+        except Exception as exc:  # noqa: BLE001
+            done(_Future(error=exc), *args)
+            return
+        done(_Future(value=value), *args)
+
+    monkeypatch.setattr(app, "_run_background", runner)
+
+
+def test_closing_an_ended_tab_reattaches_when_the_session_is_alive(tmp_path, monkeypatch):
+    """The tab said End; the server says alive; the record stays and we attach."""
+    from aterm.config import load_config
+
     app, project, terminal = _app(tmp_path)
     tab = _Tab(state="ended")
     app.workspace.add_terminal(project, terminal, tab, on_close=lambda *_: None)
-    # The session is alive despite the tab showing End.
     monkeypatch.setattr(
         "aterm.app.run_metadata", lambda argv, timeout=5.0: CommandResult(0, "", "")
     )
     attached = []
     monkeypatch.setattr(app, "_attach_terminal", lambda p, t: attached.append(t.id))
-    scheduled = []
-    monkeypatch.setattr(app, "_run_background", lambda work, done, *a: scheduled.append(work))
+    dialogs_seen = []
+    monkeypatch.setattr(
+        dialogs, "confirm_close", lambda *a, **k: dialogs_seen.append(a) or True
+    )
+    _inline(app, monkeypatch)
 
     app.close_terminal(project, terminal)
 
-    assert scheduled, "the close must ask the server before deleting anything"
+    assert attached == ["t_1"]
+    assert dialogs_seen == [], "a live session must not reach the ended dialog"
+    assert terminal in project.terminals
+    stored = load_config(app.config_path)
+    assert [t.id for g in stored.groups for pr in g.projects for t in pr.terminals] == ["t_1"]
+
+
+def test_closing_an_ended_tab_asks_before_deleting_when_the_session_is_gone(tmp_path, monkeypatch):
+    app, project, terminal = _app(tmp_path)
+    tab = _Tab(state="ended")
+    app.workspace.add_terminal(project, terminal, tab, on_close=lambda *_: None)
+    monkeypatch.setattr(
+        "aterm.app.run_metadata",
+        lambda argv, timeout=5.0: CommandResult(1, "", "can't find session: aterm_t_1\n"),
+    )
+    seen = []
+    monkeypatch.setattr(
+        dialogs, "confirm_close", lambda *a, **k: seen.append(a) or True
+    )
+    _inline(app, monkeypatch)
+
+    app.close_terminal(project, terminal)
+
+    assert seen, "a gone session must be confirmed before the record is deleted"
+    assert terminal not in project.terminals
+
+
+def test_an_unresolved_check_keeps_the_record_and_shows_no_ended_dialog(tmp_path, monkeypatch):
+    """A timeout is not proof of End (STB-17)."""
+    from aterm.tmux import TmuxError
+
+    app, project, terminal = _app(tmp_path)
+    tab = _Tab(state="ended")
+    app.workspace.add_terminal(project, terminal, tab, on_close=lambda *_: None)
+
+    def timed_out(argv, timeout=5.0):
+        raise TmuxError("tmux command timed out after 5s")
+
+    monkeypatch.setattr("aterm.app.run_metadata", timed_out)
+    dialogs_seen = []
+    monkeypatch.setattr(
+        dialogs, "confirm_close", lambda *a, **k: dialogs_seen.append(a) or True
+    )
+    messages = []
+    monkeypatch.setattr(
+        dialogs, "show_error", lambda *a, **k: messages.append(a)
+    )
+    _inline(app, monkeypatch)
+
+    app.close_terminal(project, terminal)
+
+    assert dialogs_seen == [], "an unresolved check must not claim the session ended"
+    assert messages, "the operator is told why nothing happened"
+    assert terminal in project.terminals
+    assert app.workspace.tab_for("p_1", "t_1") is tab
+
+
+def test_a_creation_interleaved_with_reconciliation_ends_attached(tmp_path, monkeypatch):
+    """Acceptance 1: in flight during reconciliation, attached when it finishes."""
+    app, project, terminal = _app(tmp_path)
+    ended = []
+    monkeypatch.setattr(
+        app, "_show_ended_terminal", lambda p, t: ended.append(t.id)
+    )
+    attached = []
+    monkeypatch.setattr(app, "_attach_terminal", lambda p, t: attached.append(t.id))
+    app._creating_terminals = {terminal.id}
+
+    app._reconcile(Discovery(True, {}))
+    app._creating_terminals.discard(terminal.id)
+    app._finish_terminal_creation(_Future(value=terminal), project, terminal)
+
+    assert ended == []
+    assert attached == ["t_1"]

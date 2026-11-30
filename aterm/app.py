@@ -1685,9 +1685,19 @@ class AtermApplication(Gtk.Application):
         project, terminal = live_terminal
         try:
             result = future.result()
-        except Exception:  # noqa: BLE001 - unresolved means keep the record
-            result = None
-        if result is not None and result.returncode == 0:
+        except Exception:  # noqa: BLE001 - unresolved is not gone
+            # A timeout or an exec failure says nothing about whether the
+            # session exists. Deleting on that guess would claim an Ended
+            # session we never confirmed; keep the record and the tab and let
+            # the operator try again (STB-17).
+            dialogs.show_error(
+                self.window,
+                "Could not check the session",
+                "ATerm could not tell whether this session still exists, so the "
+                "terminal was kept. Try again.",
+            )
+            return False
+        if result.returncode == 0:
             self.workspace.remove_terminal(project.id, terminal.id)
             self._attach_terminal(project, terminal)
             return False
