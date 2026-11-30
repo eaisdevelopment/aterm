@@ -65,3 +65,25 @@ def test_conflict_prompt_explains_each_choice():
     assert "notes.txt" in title
     assert "changed" in detail.lower()
     assert "Overwrite" in detail and "Reload" in detail and "Cancel" in detail
+
+
+def test_save_changes_response_mapping_is_exercised():
+    from gi.repository import Gtk
+
+    from aterm.dialogs import save_changes_choice
+
+    assert save_changes_choice(Gtk.ResponseType.OK) == "save"
+    assert save_changes_choice(Gtk.ResponseType.REJECT) == "discard"
+    assert save_changes_choice(Gtk.ResponseType.CANCEL) == "cancel"
+    assert save_changes_choice(Gtk.ResponseType.DELETE_EVENT) == "cancel"
+
+
+def test_conflict_response_mapping_is_exercised():
+    from gi.repository import Gtk
+
+    from aterm.dialogs import conflict_choice
+
+    assert conflict_choice(Gtk.ResponseType.OK) == "overwrite"
+    assert conflict_choice(Gtk.ResponseType.REJECT) == "reload"
+    assert conflict_choice(Gtk.ResponseType.CANCEL) == "cancel"
+    assert conflict_choice(Gtk.ResponseType.NONE) == "cancel"

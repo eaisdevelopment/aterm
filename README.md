@@ -101,6 +101,14 @@ Right-click a group for **Rename Group**, **Delete Group**, **Add Project Here**
 **Delete Group** removes only an empty group: a group that still holds projects is refused, so
 the action can never take a project or a session with it (`specs/004-group-deletion/`).
 
+## Window geometry
+
+ATerm remembers the main window's size, position and maximized state in
+`$XDG_CONFIG_HOME/aterm/window.json`, written atomically a moment after you stop resizing or
+dragging. A restored geometry is clamped to the current screen so a window from a larger monitor
+cannot open off-screen. Wayland compositors place windows themselves, so there the position is
+remembered but only applied on X11; size and maximized state work everywhere.
+
 ## Menu bar
 
 **File** holds the session actions and the two ways out:

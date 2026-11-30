@@ -1,0 +1,121 @@
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Vte", "2.91")
+
+import pytest
+from gi.repository import Gtk
+
+from aterm import dialogs
+from aterm.app import create_application
+from aterm.config import save_config
+from aterm.model import AppState, Group, Project, Terminal
+from aterm.tmux import Discovery
+
+
+def _display_available() -> bool:
+    result = Gtk.init_check()
+    return isinstance(result, tuple) and bool(result[0]) or bool(result)
+
+
+pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
+
+
+class _Future:
+    def __init__(self, value):
+        self._value = value
+
+    def result(self):
+        return self._value
+
+
+class _Result:
+    def __init__(self, returncode=0, stderr=""):
+        self.returncode = returncode
+        self.stderr = stderr
+        self.stdout = ""
+
+
+def _app(tmp_path):
+    app = create_application("/usr/bin/true")
+    app.config_path = tmp_path / "aterm" / "config.json"
+    project = Project(id="p_1", name="One", path=str(tmp_path))
+    project.terminals = [Terminal(id="t_1", name="T1")]
+    app.state = AppState(groups=[Group(id="g_1", name="A", projects=[project])])
+    save_config(app.config_path, app.state)
+    return app
+
+
+def _inline(app, monkeypatch):
+    """Run each background job immediately, recording the work handed over."""
+    order = []
+
+    def runner(work, done, *args):
+        order.append(work)
+        done(_Future(work()), *args)
+
+    monkeypatch.setattr(app, "_run_background", runner)
+    return order
+
+
+def test_reconciliation_runs_safety_then_reconciles_when_the_server_exists(
+    tmp_path, monkeypatch
+):
+    app = _app(tmp_path)
+    order = _inline(app, monkeypatch)
+    reconciled = []
+    safety = []
+
+    monkeypatch.setattr(
+        "aterm.app.discover_sessions",
+        lambda path: Discovery(True, {"aterm_t_1": False}),
+    )
+    monkeypatch.setattr(
+        "aterm.app.ensure_safe_server", lambda path: safety.append(path) or _Result()
+    )
+    monkeypatch.setattr(app, "_reconcile", lambda discovery: reconciled.append(discovery))
+
+    app._start_reconciliation()
+
+    assert len(order) == 2, "discovery and safety both run in the worker"
+    assert safety == ["/usr/bin/true"]
+    assert reconciled and reconciled[0].is_live("aterm_t_1") is True
+
+
+def test_reconciliation_without_a_server_skips_the_safety_step(tmp_path, monkeypatch):
+    app = _app(tmp_path)
+    _inline(app, monkeypatch)
+    reconciled = []
+    safety = []
+    monkeypatch.setattr(
+        "aterm.app.discover_sessions", lambda path: Discovery(False, {})
+    )
+    monkeypatch.setattr(
+        "aterm.app.ensure_safe_server", lambda path: safety.append(path) or _Result()
+    )
+    monkeypatch.setattr(app, "_reconcile", lambda discovery: reconciled.append(discovery))
+
+    app._start_reconciliation()
+
+    assert safety == []
+    assert len(reconciled) == 1
+
+
+def test_a_discovery_error_is_reported_but_still_reconciles(tmp_path, monkeypatch):
+    app = _app(tmp_path)
+    _inline(app, monkeypatch)
+    errors = []
+    reconciled = []
+    monkeypatch.setattr(
+        "aterm.app.discover_sessions",
+        lambda path: Discovery(False, {}, error="tmux exploded"),
+    )
+    monkeypatch.setattr(
+        dialogs, "show_error", lambda parent, title, detail: errors.append((title, detail))
+    )
+    monkeypatch.setattr(app, "_reconcile", lambda discovery: reconciled.append(discovery))
+
+    app._start_reconciliation()
+
+    assert errors and "tmux exploded" in errors[0][1]
+    assert len(reconciled) == 1, "an inspection failure must not abandon reconciliation"

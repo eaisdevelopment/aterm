@@ -13,11 +13,13 @@ import sys
 
 import gi
 
+gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 gi.require_version("Vte", "2.91")
-from gi.repository import Gio, GLib, Gtk  # noqa: E402
+from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from aterm import clipboard, filepaths, tabmenu  # noqa: E402
+from aterm import windowstate  # noqa: E402
 from aterm import dialogs  # noqa: E402
 from aterm import icons  # noqa: E402
 from aterm.config import (  # noqa: E402
@@ -146,12 +148,85 @@ class AtermApplication(Gtk.Application):
             self.window = build_window(self)
             self.window.connect("destroy", self._on_window_destroyed)
             self.window.connect("delete-event", self._on_window_delete)
+            self.window.connect("configure-event", self._on_window_configure)
+            self._restore_window_geometry()
             self.navigator.load(self.state)
             self._start_reconciliation()
         self.window.show_all()
         self.window.present()
 
+    # ---- window geometry ----------------------------------------------
+
+    def _geometry_path(self):
+        return windowstate.geometry_path(self.config_path)
+
+    @staticmethod
+    def _display_can_position() -> bool:
+        """Wayland compositors place windows; X11 lets the client do it."""
+        display = Gdk.Display.get_default()
+        if display is None:
+            return False
+        return "X11" in display.get_class().get_type().name
+
+    def _current_geometry(self) -> windowstate.WindowGeometry:
+        width, height = self.window.get_size()
+        geometry = windowstate.WindowGeometry(width, height)
+        if self._display_can_position():
+            x, y = self.window.get_position()
+            geometry = windowstate.WindowGeometry(
+                width, height, x, y, self.window.is_maximized()
+            )
+        else:
+            geometry = windowstate.WindowGeometry(
+                width, height, None, None, self.window.is_maximized()
+            )
+        return geometry
+
+    def _restore_window_geometry(self) -> None:
+        saved = windowstate.load_geometry(self._geometry_path())
+        if saved is None or self.window is None:
+            return
+        display = Gdk.Display.get_default()
+        screen = display.get_default_screen() if display is not None else None
+        if screen is not None:
+            saved = windowstate.clamp_to_screen(
+                saved, screen.get_width(), screen.get_height()
+            )
+        self.window.resize(saved.width, saved.height)
+        if (
+            saved.x is not None
+            and saved.y is not None
+            and self._display_can_position()
+        ):
+            self.window.move(saved.x, saved.y)
+        if saved.maximized:
+            self.window.maximize()
+
+    def _on_window_configure(self, *_args) -> bool:
+        """Remember the geometry shortly after the user stops dragging."""
+        source = getattr(self, "_geometry_source", None)
+        if source is not None:
+            try:
+                GLib.source_remove(source)
+            except Exception:  # noqa: BLE001 - a stale source is harmless
+                pass
+        self._geometry_source = GLib.timeout_add(400, self._save_window_geometry)
+        return False
+
+    def _save_window_geometry(self) -> bool:
+        self._geometry_source = None
+        window = self.window
+        if window is None or not window.get_visible():
+            return False
+        try:
+            windowstate.save_geometry(self._geometry_path(), self._current_geometry())
+        except OSError:
+            pass
+        return False
+
     def _on_window_destroyed(self, *_args) -> None:
+        if self.window is not None:
+            self._save_window_geometry()
         self._closing = True
         # No tmux kill and no state persistence here: sessions belong to tmux.
         # GTK will destroy the VTE widgets and SIGKILL their attach clients;
@@ -775,6 +850,10 @@ class AtermApplication(Gtk.Application):
         project = find_project(self.state, project_id) if project_id else None
         if project is None:
             return
+        self._open_file_in(project, path)
+
+    def _open_file_in(self, project: Project, path: str) -> None:
+        """Open a file in a named project, regardless of the selection."""
         key = os.path.abspath(path)
         if self.workspace.tab_for_viewer(project.id, key) is not None:
             self.workspace.show_viewer(project.id, key)
@@ -877,9 +956,13 @@ class AtermApplication(Gtk.Application):
         except SaveError as exc:
             dialogs.show_error(self.window, "Could not save file", str(exc))
             return False
-        self.workspace.retitle_viewer(
-            project_id, key, os.path.basename(path) or path
-        )
+        # The tab is keyed by its path, so a tab saved elsewhere must be replaced
+        # by one registered under the new path; otherwise the old path keeps
+        # handing back a tab that now edits a different file.
+        project = find_project(self.state, project_id)
+        if project is not None:
+            self.workspace.remove_viewer(project_id, key)
+            self._open_file_in(project, path)
         return True
 
     # ---- file-tab context menu ---------------------------------------
@@ -913,6 +996,15 @@ class AtermApplication(Gtk.Application):
 
     def on_quit_and_close_sessions(self) -> None:
         """End every ATerm session, then quit. Nothing else is touched."""
+        if self._creating or self._closing:
+            # A creation worker would otherwise create a session after the
+            # entries were wiped, leaving an unrecorded session behind.
+            dialogs.show_error(
+                self.window,
+                "Cannot quit yet",
+                "Wait for the current terminal operation to finish.",
+            )
+            return
         terminals = self._owned_terminals()
         if not terminals:
             self.on_quit()

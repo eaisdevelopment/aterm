@@ -195,3 +195,17 @@ def test_saving_a_symlinked_file_writes_through_the_link(tmp_path):
 
     assert link.is_symlink(), "saving must not replace the symlink with a regular file"
     assert target.read_text(encoding="utf-8") == "one\nmore\n"
+
+
+def test_saving_a_file_deleted_on_disk_refuses_instead_of_recreating_it(tmp_path):
+    """Regression: a deleted file was silently recreated at its old path."""
+    tab = _viewer(tmp_path)
+    _type(tab)
+    target = tmp_path / "file.txt"
+    os.unlink(target)
+
+    with pytest.raises(SaveError):
+        tab.save()
+
+    assert not target.exists(), "saving must not resurrect a deleted file"
+    assert tab.is_dirty() is True

@@ -155,6 +155,24 @@ def conflict_text(path: str) -> tuple[str, str]:
     return title, detail
 
 
+def save_changes_choice(response) -> str:
+    """Map a dialog response to save / discard / cancel."""
+    if response == Gtk.ResponseType.OK:
+        return "save"
+    if response == Gtk.ResponseType.REJECT:
+        return "discard"
+    return "cancel"
+
+
+def conflict_choice(response) -> str:
+    """Map a dialog response to overwrite / reload / cancel."""
+    if response == Gtk.ResponseType.OK:
+        return "overwrite"
+    if response == Gtk.ResponseType.REJECT:
+        return "reload"
+    return "cancel"
+
+
 def ask_save_changes(parent, file_name: str) -> str:
     """Ask what to do about unsaved edits: save, discard, or cancel."""
     title, detail = save_changes_text(file_name)
@@ -173,11 +191,7 @@ def ask_save_changes(parent, file_name: str) -> str:
     dialog.set_default_response(Gtk.ResponseType.OK)
     response = dialog.run()
     dialog.destroy()
-    if response == Gtk.ResponseType.OK:
-        return "save"
-    if response == Gtk.ResponseType.REJECT:
-        return "discard"
-    return "cancel"
+    return save_changes_choice(response)
 
 
 def ask_conflict(parent, path: str) -> str:
@@ -198,11 +212,7 @@ def ask_conflict(parent, path: str) -> str:
     dialog.set_default_response(Gtk.ResponseType.CANCEL)
     response = dialog.run()
     dialog.destroy()
-    if response == Gtk.ResponseType.OK:
-        return "overwrite"
-    if response == Gtk.ResponseType.REJECT:
-        return "reload"
-    return "cancel"
+    return conflict_choice(response)
 
 
 def about_details() -> dict:

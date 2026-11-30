@@ -8,6 +8,14 @@ All notable changes to ATerm are recorded here. The format follows
 
 ### Fixed
 
+- **Save As moves the tab to its new file.** The tab was still keyed by its old path, so clicking
+  the original file returned a tab that now edited the new one; the tab is replaced under its new
+  path instead.
+- **Saving a deleted file refuses instead of recreating it.** Ctrl+S on a file removed from under
+  the viewer used to resurrect it silently; it now reports that the file is gone and points at
+  Save As.
+- **Bulk quit refuses while a terminal is being created**, so an in-flight `new-session` can no
+  longer outlive the cleared metadata and leave an unrecorded session.
 - **Line numbers no longer stretch the window to the file's height.** Enabling them on a
   2000-line file grew a 900×600 window to 32767 px, because the gutter's natural height was the
   whole buffer; it now lives in a scroller that clips it to the space the layout allows.
@@ -24,6 +32,10 @@ All notable changes to ATerm are recorded here. The format follows
 
 ### Added
 
+- **Window geometry is remembered.** Size, position and maximized state are stored in
+  `window.json` beside the configuration and restored on the next launch, clamped to the current
+  screen. The position is applied only where the display allows it (X11); size works on Wayland
+  too.
 - **File-tab context menu** (`specs/006-tab-menu/`). Right-clicking a file tab offers copy actions
   for the name, project-relative, absolute and directory paths and a `file://` URI, plus copy-all
   text, save, save as, reload, discard-and-reload, reveal in the file manager, open in an external

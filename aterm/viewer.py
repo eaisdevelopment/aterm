@@ -351,6 +351,12 @@ class ViewerTab:
         text = self.text()
         if text == self._saved_text and not force:
             return
+        if not os.path.exists(self.path):
+            # Recreating it would silently undo the deletion; Save As is the
+            # explicit way to write the buffer somewhere again.
+            raise SaveError(
+                f"{self.path}: the file was deleted; use Save As to write it again"
+            )
         if not force and self.conflict_pending:
             raise SaveConflictError(
                 "The file changed on disk while you were editing it."

@@ -214,3 +214,18 @@ def test_the_kill_loop_is_scheduled_off_the_main_thread(tmp_path, monkeypatch):
 
     assert scheduled, "the kill loop must be handed to the worker"
     assert killed == [], "no tmux subprocess may run on the main thread"
+
+
+def test_bulk_quit_is_refused_while_a_terminal_is_being_created(tmp_path, monkeypatch):
+    """Regression: an in-flight new-session could outlive the wiped metadata."""
+    app, _project = _app(tmp_path)
+    errors = []
+    scheduled = []
+    monkeypatch.setattr(dialogs, "show_error", lambda parent, title, detail: errors.append(title))
+    monkeypatch.setattr(app, "_run_background", lambda *a, **k: scheduled.append(a))
+    app._creating = True
+
+    app.on_quit_and_close_sessions()
+
+    assert scheduled == [], "no work may be scheduled while a terminal is being created"
+    assert errors, "the user must be told to wait"

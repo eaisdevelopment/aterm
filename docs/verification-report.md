@@ -237,6 +237,19 @@ Owner-approved 2026-11-30 (`specs/006-tab-menu/`).
   the bulk kill running on the GTK thread, and the principle II conflict — were fixed or settled
   on 2026-11-30 (constitution v2.1.0).
 
+## Window geometry and audit follow-ups
+
+- The main window's size, position and maximized state are stored in
+  `$XDG_CONFIG_HOME/aterm/window.json` (atomic write, mode 0600), saved 400 ms after a configure
+  event and on teardown, and restored at activation. A restored geometry is clamped to the
+  current screen; the position is applied only when the display supports client placement (X11),
+  while size and maximized state apply on Wayland too. Seven unit tests cover the store and
+  clamping, one covers the application of a saved size.
+- The four remaining audit leads were closed: Save As now replaces the tab under its new path;
+  saving a deleted file refuses instead of recreating it; bulk quit refuses while a terminal is
+  being created; and the startup reconciliation orchestration and the Save/Discard and
+  Overwrite/Reload mappings gained tests instead of being stubbed.
+
 ## Constitution compliance summary
 
 - **I. Scope:** editing and saving were added by owner approval and supersede §1.2's "code

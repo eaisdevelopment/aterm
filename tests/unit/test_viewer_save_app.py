@@ -130,3 +130,38 @@ def test_quitting_with_unsaved_edits_is_blocked_on_cancel(tmp_path, monkeypatch)
     blocked = app._on_window_delete()
 
     assert blocked is True
+
+
+def test_save_as_moves_the_tab_to_the_new_path(tmp_path, monkeypatch):
+    """Regression: the tab stayed keyed by the old path after Save As."""
+    app, project, key, tab = _open_app(tmp_path)
+    destination = tmp_path / "project" / "copy.txt"
+    monkeypatch.setattr(dialogs, "ask_save_path", lambda *a, **k: str(destination))
+    _type(tab)
+
+    assert app.save_viewer_as(project.id, key) is True
+    _pump()
+
+    new_key = os.path.abspath(str(destination))
+    assert app.workspace.tab_for_viewer(project.id, key) is None, (
+        "the old path must no longer be registered to the tab"
+    )
+    assert app.workspace.tab_for_viewer(project.id, new_key) is not None
+    assert destination.read_text(encoding="utf-8") == "hello\nmore\n"
+
+
+def test_reopening_the_original_file_after_save_as_opens_a_new_tab(tmp_path, monkeypatch):
+    app, project, key, tab = _open_app(tmp_path)
+    destination = tmp_path / "project" / "copy.txt"
+    monkeypatch.setattr(dialogs, "ask_save_path", lambda *a, **k: str(destination))
+    _type(tab)
+    app.save_viewer_as(project.id, key)
+    _pump()
+
+    app.on_open_file(key)
+    _pump()
+
+    fresh = app.workspace.tab_for_viewer(project.id, key)
+    assert fresh is not None
+    assert fresh is not tab
+    assert fresh.text() == "hello\n"
