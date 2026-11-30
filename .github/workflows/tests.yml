@@ -69,6 +69,7 @@ jobs:
           code=0
           timeout 10 xvfb-run -a -s "-screen 0 1600x1000x24" \
             env XDG_CONFIG_HOME="$config" TMUX_TMPDIR="$tmuxdir" \
+            NO_AT_BRIDGE=1 GTK_A11Y=none GSETTINGS_BACKEND=memory \
             dbus-run-session -- python3 -m aterm > /tmp/aterm.log 2>&1 || code=$?
           if [ "$code" -ne 124 ] && [ "$code" -ne 0 ]; then
             echo "the application exited with $code"; cat /tmp/aterm.log; exit 1
