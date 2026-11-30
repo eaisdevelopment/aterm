@@ -446,29 +446,61 @@ class AtermApplication(Gtk.Application):
         return self.save_current_set(name)
 
     def on_load_set(self, set_id: str, name: str) -> None:
-        detail = (
-            "This replaces the current project list with the saved layout. "
-            "Live tmux sessions and project files are not touched. Terminals "
-            "whose session has ended are shown as ended, never recreated."
-        )
         omitted = self._terminals_the_set_omits(set_id)
         save_first = any(
             self._hidden_terminal_is_in_no_layout(terminal)
             for _group, _project, terminal in omitted
         )
+        if not omitted:
+            self._prompt_load(set_id, name, omitted, save_first, {})
+            return
+        names = [terminal.session_name for _g, _p, terminal in omitted]
+        # One off-thread query for every hidden terminal; the dialog waits for
+        # its own data rather than blocking the GTK thread (STB-10).
+        self._run_background(
+            lambda: self._query_many_processes(names),
+            self._finish_load_prompt,
+            set_id,
+            name,
+            omitted,
+            save_first,
+        )
+
+    def _finish_load_prompt(self, future, set_id, name, omitted, save_first) -> bool:
+        if self._closing:
+            return False
+        try:
+            processes = future.result()
+        except Exception:  # noqa: BLE001 - a failed lookup is shown as such
+            processes = {}
+        self._prompt_load(set_id, name, omitted, save_first, processes)
+        return False
+
+    def _prompt_load(self, set_id, name, omitted, save_first, processes) -> None:
+        detail = (
+            "This replaces the current project list with the saved layout. "
+            "Live tmux sessions and project files are not touched. Terminals "
+            "whose session has ended are shown as ended, never recreated."
+        )
         if omitted:
-            rows = "\n".join(
-                f"  \u2022 {group} > {project} > {terminal.name}"
-                for group, project, terminal in omitted
-            )
             count = len(omitted)
+            rows = []
+            for group, project, terminal in omitted:
+                commands = processes.get(terminal.session_name)
+                if commands is None:
+                    what = "process list unavailable"
+                elif commands:
+                    what = ", ".join(commands)
+                else:
+                    what = "no running processes"
+                rows.append(f"  \u2022 {group} > {project} > {terminal.name}: {what}")
             detail += (
                 f"\n\n{count} live terminal{'' if count == 1 else 's'} "
                 f"{'is' if count == 1 else 'are'} not in this layout and will "
                 "have no tab afterwards:\n"
-                f"{rows}\n\n"
-                "They keep running. Loading a layout that contains one shows it "
-                "again."
+                + "\n".join(rows)
+                + "\n\nThey keep running. Loading a layout that contains one "
+                "shows it again."
             )
             if save_first:
                 detail += (
@@ -482,7 +514,6 @@ class AtermApplication(Gtk.Application):
         if save_first and not self._save_layout_before_load():
             return
         self.load_named_set(set_id)
-
 
     def on_delete_set(self, set_id: str, name: str) -> None:
         if not dialogs.confirm(
@@ -1715,6 +1746,31 @@ class AtermApplication(Gtk.Application):
             live,
             tab,
         )
+
+    def _query_many_processes(self, session_names) -> dict[str, list[str]]:
+        """Processes per session, from one ps snapshot. Runs in a worker.
+
+        The load dialog needs a line per hidden terminal; asking the process
+        table once and the pane list per session keeps that to one snapshot
+        however many terminals are hidden.
+        """
+        if not self.tmux_path or not session_names:
+            return {}
+        table_result = run_metadata(process_table_argv())
+        if table_result.returncode != 0:
+            return {name: [] for name in session_names}
+        table = parse_process_table(table_result.stdout)
+        found: dict[str, list[str]] = {}
+        for name in session_names:
+            panes = run_metadata(list_panes_argv(self.tmux_path, name))
+            if panes.returncode != 0:
+                found[name] = []
+                continue
+            commands: list[str] = []
+            for pid in parse_pane_pids(panes.stdout):
+                commands.extend(descendant_commands(pid, table))
+            found[name] = sorted(set(commands))
+        return found
 
     def _query_processes(self, session_name: str) -> list[str]:
         """Return the pane shell and descendant process commands."""
