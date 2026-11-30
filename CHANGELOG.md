@@ -10,7 +10,8 @@ All notable changes to ATerm are recorded here. The format follows
 
 - **`config.json.pre-v2`**: the first rewrite of a version-less configuration keeps one copy of the
   file, so a rollback to v0.1.0 has something to restore. Written once, never rotated by later
-  saves or by `config.json.bak`. Documented in the README under "Recovering your configuration".
+  saves or by `config.json.bak`. Documented in the README under "Recovering your configuration"
+  (ARC-51).
 
 ### Fixed
 
@@ -32,8 +33,6 @@ All notable changes to ATerm are recorded here. The format follows
 - **Bulk close lists real targets**, refuses a set that changed while the dialog was open, keeps
   killing the rest when one session times out, and holds admission while its dialog is open
   (STB-14).
-- **A rollback to v0.1.0 has something to restore**: `config.json.pre-v2`, written once before the
-  first versioned write (ARC-51).
 
 ## [0.2.0] — 2026-11-30
 
