@@ -101,6 +101,7 @@ class Navigator(Gtk.ScrolledWindow):
         ``state.selected_project_id`` wins. When it is absent, the current
         selection is preserved only if ``preserve_selection`` is true.
         """
+        expanded = self._expanded_group_ids()
         self._suppress_selection = True
         try:
             self.store.clear()
@@ -114,6 +115,10 @@ class Navigator(Gtk.ScrolledWindow):
                     )
         finally:
             self._suppress_selection = False
+        for group_id in expanded:
+            model_iter = self._find_group_iter(group_id)
+            if model_iter is not None:
+                self.view.expand_row(self.store.get_path(model_iter), False)
 
         target = state.selected_project_id
         if target is None and preserve_selection:
@@ -152,9 +157,16 @@ class Navigator(Gtk.ScrolledWindow):
         return self._selected_project_id
 
     def select_project(self, project_id: str) -> bool:
+        """Select a project row, notifying only when the selection changes.
+
+        A rebuild after a rename re-sends the same project. Notifying then
+        would re-root the file tree and leave the grid, so the user's place
+        would be lost by an edit that did not move anything (ARCH-02).
+        """
         project_iter = self._find_project_iter(project_id)
         if project_iter is None:
             return False
+        changed = project_id != self._selected_project_id
         path = self.store.get_path(project_iter)
         self.view.expand_to_path(path)
 
@@ -165,7 +177,8 @@ class Navigator(Gtk.ScrolledWindow):
             self._suppress_selection = False
 
         self._selected_project_id = project_id
-        self._on_project_selected(project_id, True)
+        if changed:
+            self._on_project_selected(project_id, True)
         return True
 
     def _select_allowed(self, selection, model, path, current) -> bool:
@@ -214,6 +227,29 @@ class Navigator(Gtk.ScrolledWindow):
         # agent are discoverable without restarting ATerm.
         if project_id == self._selected_project_id:
             self._on_project_selected(project_id, True)
+
+    def _expanded_group_ids(self) -> list[str]:
+        """Group IDs whose rows are open, so a rebuild can restore them."""
+        expanded = []
+        model_iter = self.store.iter_children(None)
+        while model_iter is not None:
+            if self.store.get_value(model_iter, COL_KIND) == KIND_GROUP:
+                path = self.store.get_path(model_iter)
+                if self.view.row_expanded(path):
+                    expanded.append(self.store.get_value(model_iter, COL_ID))
+            model_iter = self.store.iter_next(model_iter)
+        return expanded
+
+    def _find_group_iter(self, group_id: str):
+        model_iter = self.store.iter_children(None)
+        while model_iter is not None:
+            if (
+                self.store.get_value(model_iter, COL_KIND) == KIND_GROUP
+                and self.store.get_value(model_iter, COL_ID) == group_id
+            ):
+                return model_iter
+            model_iter = self.store.iter_next(model_iter)
+        return None
 
     def _find_project_iter(self, project_id: str):
         def walk(parent):

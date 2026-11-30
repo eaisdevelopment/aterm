@@ -103,7 +103,9 @@ def test_selected_project_survives_reload():
 
     nav.load(_state())
     assert nav.selected_project_id() == "p_2"
-    assert seen == [("p_2", True)]
+    # The row is reselected, but the selection did not change, so the app is
+    # not asked to switch again (ARCH-02).
+    assert seen == []
 
 
 def test_reactivating_the_selected_project_refreshes_it():
@@ -120,3 +122,34 @@ def test_reactivating_the_selected_project_refreshes_it():
     nav.view.emit("row-activated", nav.store.get_path(project), None)
 
     assert seen == [("p_1", True)]
+
+
+def test_reloading_with_the_same_selection_does_not_notify_again():
+    """A metadata commit must not re-send a selection that did not change.
+
+    The notification re-roots the file tree and leaves the grid, so every
+    rename would otherwise move the user's place (ARCH-02).
+    """
+    seen = []
+    nav = Navigator(on_project_selected=lambda project_id, focus: seen.append(project_id))
+    nav.load(_state())
+    nav.select_project("p_2")
+    seen.clear()
+
+    nav.load(_state())
+
+    assert nav.selected_project_id() == "p_2"
+    assert seen == []
+
+
+def test_reloading_keeps_expanded_groups_open():
+    nav = Navigator(on_project_selected=lambda project_id, focus: None)
+    nav.load(_state())
+    second = _group_iter(nav, 1)
+    path = nav.store.get_path(second)
+    nav.view.expand_row(path, False)
+
+    nav.load(_state())
+
+    restored = _group_iter(nav, 1)
+    assert nav.view.row_expanded(nav.store.get_path(restored))

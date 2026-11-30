@@ -8,6 +8,11 @@ All notable changes to ATerm are recorded here. The format follows
 
 ### Fixed
 
+- **Renaming a terminal no longer moves the user's place.** Every metadata save rebuilt the
+  navigator, collapsed groups other than the selected one's, re-sent the selection — which re-rooted
+  the file tree and left a group grid — so the most common naming action reset the layout around
+  it. Expanded groups are now restored after a rebuild, and a rebuild re-sends the selection only
+  when it actually changed.
 - **A lifecycle action after a failed configuration write now reaches disk.** When a write failed,
   the state was replaced by a copy while the tabs kept the old project and terminal objects, so a
   rename retried from the tab changed the label and reported success while the file on disk kept

@@ -188,3 +188,33 @@ def test_clicking_a_project_hands_its_terminal_the_keyboard(tmp_path):
 
     assert app.state.selected_project_id == "p_2"
     assert tab2.focus_count == 1
+
+
+def test_renaming_a_terminal_does_not_move_the_file_tree_or_the_grid(
+    tmp_path, monkeypatch
+):
+    """A metadata edit must not re-send the selection the user already has."""
+    app, project1, _project2 = _app(tmp_path)
+    terminal = Terminal(id="t_1", name="Terminal 1")
+    project1.terminals.append(terminal)
+    save_config(app.config_path, app.state)
+    app.workspace.add_terminal(
+        project1,
+        terminal,
+        FakeTab(),
+        on_close=lambda *_: None,
+    )
+    app.navigator.select_project("p_1")
+    roots = []
+    exited = []
+    monkeypatch.setattr(
+        app.file_tree, "set_root", lambda path: roots.append(path)
+    )
+    monkeypatch.setattr(
+        app.workspace, "exit_grid", lambda: exited.append(True)
+    )
+
+    assert app.rename_terminal(project1, terminal, "Planner") is True
+
+    assert roots == []
+    assert exited == []
