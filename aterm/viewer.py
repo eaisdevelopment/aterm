@@ -16,6 +16,8 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
+from aterm.gutter import LineNumberGutter  # noqa: E402
+
 DEBOUNCE_MS = 120
 DIRTY_MARK = "●"
 
@@ -231,10 +233,14 @@ class ViewerTab:
         )
         self.scrolled.add(self.text_view)
 
+        self.gutter: LineNumberGutter | None = None
+        self.view_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        self.view_box.pack_start(self.scrolled, True, True, 0)
+
         if self._editable:
             self.widget.pack_start(self.toolbar, False, False, 0)
         self.widget.pack_start(self.status_label, False, False, 0)
-        self.widget.pack_start(self.scrolled, True, True, 0)
+        self.widget.pack_start(self.view_box, True, True, 0)
         self.widget.show_all()
         if not self._editable:
             self.toolbar.hide()
@@ -256,6 +262,20 @@ class ViewerTab:
 
     def is_editable(self) -> bool:
         return self._editable
+
+    def show_line_numbers(self) -> bool:
+        return self.gutter is not None and self.gutter.get_visible()
+
+    def set_show_line_numbers(self, show: bool) -> None:
+        """Show or hide the number gutter, creating it on first use."""
+        if show and self.gutter is None:
+            self.gutter = LineNumberGutter(self.text_view)
+            self.view_box.pack_start(self.gutter, False, False, 0)
+            self.view_box.reorder_child(self.gutter, 0)
+            self.gutter.show()
+            return
+        if self.gutter is not None:
+            self.gutter.set_visible(bool(show))
 
     def is_dirty(self) -> bool:
         return self._dirty

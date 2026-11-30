@@ -4,6 +4,20 @@ All notable changes to ATerm are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **File-tab context menu** (`specs/006-tab-menu/`). Right-clicking a file tab offers copy actions
+  for the name, project-relative, absolute and directory paths and a `file://` URI, plus copy-all
+  text, save, save as, reload, discard-and-reload, reveal in the file manager, open in an external
+  editor, open a terminal in the file's directory, file information, close, and close-others.
+  Save, reload and close reuse the existing code paths, including the unsaved-changes and
+  conflict dialogs.
+- **Line numbers** in the viewer, toggled from the same menu. GtkSourceView is not available on
+  this system, so the gutter is a synchronised second text view that shares the font and the
+  vertical scroll offset.
+
 ## [0.1.0] — 2026-11-30
 
 First public release. Everything below was verified on Ubuntu 24.04 with GTK 3.24, VTE 0.76 and

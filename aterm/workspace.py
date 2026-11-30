@@ -174,6 +174,7 @@ class Workspace(Gtk.Stack):
         *,
         on_close: Callable[[Project, str], object],
         reveal: bool = True,
+        on_context_menu: Callable[[object], object] | None = None,
     ) -> None:
         workspace = self.ensure_project(project)
         if key in workspace.viewers:
@@ -185,6 +186,7 @@ class Workspace(Gtk.Stack):
             label,
             lambda: on_close(project, key),
             close_tooltip="Close file",
+            on_context_menu=on_context_menu,
         )
         index = workspace.notebook.append_page(page, label_box)
         page.show_all()
@@ -384,6 +386,7 @@ class Workspace(Gtk.Stack):
         on_close: Callable[[], object],
         on_rename: Callable[[], object] | None = None,
         close_tooltip: str = "Close",
+        on_context_menu: Callable[[object], object] | None = None,
     ) -> tuple[Gtk.Box, Gtk.Label]:
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         label = Gtk.Label(label=name)
@@ -393,7 +396,19 @@ class Workspace(Gtk.Stack):
         # can collapse to "...". Pin the requested width to the name instead.
         label.set_width_chars(max(1, min(len(name), 24)))
 
-        if on_rename is None:
+        if on_rename is None and on_context_menu is not None:
+            event_box = Gtk.EventBox()
+            event_box.add(label)
+
+            def on_press(widget, event):
+                if event.button == 3:
+                    on_context_menu(event)
+                    return True
+                return False
+
+            event_box.connect("button-press-event", on_press)
+            box.pack_start(event_box, True, True, 0)
+        elif on_rename is None:
             box.pack_start(label, True, True, 0)
         else:
             event_box = Gtk.EventBox()

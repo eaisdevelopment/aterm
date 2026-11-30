@@ -120,6 +120,7 @@ def create_terminal(
     create_session: Callable[[str, str], CommandResult],
     has_session: Callable[[str], bool],
     still_valid: Callable[[], bool] | None = None,
+    directory: str | None = None,
 ) -> Terminal:
     """Create a terminal in the required order and return it.
 
@@ -141,7 +142,7 @@ def create_terminal(
             "project was removed before the session could be created"
         )
 
-    result = create_session(terminal.session_name, project.path)
+    result = create_session(terminal.session_name, directory or project.path)
     if result.returncode != 0:
         detail = (result.stderr or "").strip() or "no error output"
         raise TerminalCreationError(

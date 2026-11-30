@@ -68,6 +68,24 @@ decode as UTF-8 stay read-only. **Ctrl+Shift+S** saves to another path and the t
 This capability is an owner-approved extension (`specs/003-file-editing/`) and amended
 constitution principle IV to v2.0.0.
 
+## File tab menu
+
+Right-click a file tab's name for actions on that file:
+
+- **Copy** — file name, project-relative path, absolute path, directory path, or a `file://`
+  URI; plus **Copy All Text** for the whole buffer including unsaved edits.
+- **Save**, **Save As…**, **Reload from Disk**, and **Discard Changes and Reload** (confirmed
+  first) — the same code paths as Ctrl+S and the conflict dialog.
+- **Reveal in File Manager**, **Open in External Editor** (disabled while the tab has unsaved
+  edits, so the two copies cannot race), **Open Terminal Here** (a new terminal whose shell
+  starts in the file's directory).
+- **File Info…** — both paths, size, modification time, permissions, whether the tab is
+  editable and whether the path is a symlink.
+- **Show Line Numbers** — a gutter that follows the buffer and the scroll offset.
+- **Close Tab**, **Close Other File Tabs** (never touches terminals; stops on Cancel).
+
+Paths are always taken from the tab's live path, so they stay correct after Save As.
+
 ## Grid view of a group
 
 Each group row in the navigator carries a small grid icon. Clicking it tiles every terminal of

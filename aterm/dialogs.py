@@ -205,6 +205,21 @@ def ask_conflict(parent, path: str) -> str:
     return "cancel"
 
 
+def show_info(parent, title: str, detail: str) -> None:
+    """A read-only information dialog."""
+    dialog = Gtk.MessageDialog(
+        transient_for=parent,
+        modal=True,
+        destroy_with_parent=True,
+        message_type=Gtk.MessageType.INFO,
+        buttons=Gtk.ButtonsType.CLOSE,
+        text=title,
+        secondary_text=detail,
+    )
+    dialog.run()
+    dialog.destroy()
+
+
 def ask_save_path(parent, current_path: str) -> str | None:
     """Choose a path for Save As; ``None`` when the user cancels."""
     dialog = Gtk.FileChooserDialog(

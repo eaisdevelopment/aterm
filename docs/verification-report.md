@@ -192,6 +192,28 @@ Owner-approved 2026-11-27 (`specs/005-terminal-grid/`).
   name column 44 px, so every project name rendered as "…". The name column now expands and the
   icon column is capped at 28 px, with a regression test asserting both widths after layout.
 
+## Post-MVP feature: file-tab menu and line numbers
+
+Owner-approved 2026-11-30 (`specs/006-tab-menu/`).
+
+- Right-clicking a viewer tab's label opens a menu built from a data description
+  (`aterm/tabmenu.py`), so ordering and sensitivity are unit-tested without a display. The
+  handler hangs on a `Gtk.EventBox` around the label only; the tab box structure the workspace
+  tests pin is unchanged, and left-click selection plus the close button still behave.
+- Copy actions read the live `tab.path`, never the label (which carries the `● ` dirty prefix),
+  so Save As keeps them correct. A shared clipboard helper is created lazily after GTK init and
+  only ever writes.
+- Save, save as, reload, discard-and-reload, close and close-others call the existing application
+  methods, so the unsaved-changes and conflict dialogs apply unchanged. Close-others materialises
+  the viewer list first, skips the current tab, never touches terminals and stops on Cancel.
+- Reveal, open-in-editor and open-terminal-here are explicit menu items. The editor item is
+  disabled while the tab is dirty so an external save cannot race the buffer; open-terminal-here
+  validates the directory and threads it through `create_terminal` to the session's `-c`.
+- Line numbers are a synchronised `Gtk.TextView` gutter (GtkSourceView's typelib is not installed
+  here), following buffer changes and the vertical scroll offset.
+- 23 tests cover path helpers, menu ordering and sensitivity, each copy target, close-others,
+  the line-number toggle, discard-and-reload, the missing-directory guard, and the gutter.
+
 ## Constitution compliance summary
 
 - **I. Scope:** no §1.2 feature is implemented; the desktop installer is packaging, not product

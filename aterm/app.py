@@ -17,6 +17,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Vte", "2.91")
 from gi.repository import Gio, GLib, Gtk  # noqa: E402
 
+from aterm import clipboard, filepaths, tabmenu  # noqa: E402
 from aterm import dialogs  # noqa: E402
 from aterm import icons  # noqa: E402
 from aterm.config import (  # noqa: E402
@@ -818,6 +819,9 @@ class AtermApplication(Gtk.Application):
             label,
             on_close=self.close_viewer,
             reveal=project.id == self.state.selected_project_id,
+            on_context_menu=lambda event: self.show_viewer_menu(
+                project.id, key, event
+            ),
         )
         return False
 
@@ -878,6 +882,145 @@ class AtermApplication(Gtk.Application):
         )
         return True
 
+    # ---- file-tab context menu ---------------------------------------
+
+    def show_viewer_menu(self, project_id: str, key: str, event) -> None:
+        """Right-click menu for one file tab."""
+        tab = self._tab_of(project_id, key)
+        project = find_project(self.state, project_id)
+        if tab is None or project is None:
+            return
+        others = any(
+            other_project == project_id and other_key != key
+            for other_project, other_key, _tab in self.workspace.viewer_entries()
+        )
+        actions = tabmenu.actions_for(
+            editable=tab.is_editable(),
+            dirty=tab.is_dirty(),
+            exists=os.path.exists(tab.path),
+            line_numbers=tab.show_line_numbers(),
+            has_other_tabs=others,
+        )
+        menu = Gtk.Menu()
+        menu.attach_to_widget(self.window, None)
+        for action in actions:
+            if action.separator_before:
+                menu.append(Gtk.SeparatorMenuItem())
+            if action.checkable:
+                item = Gtk.CheckMenuItem(label=action.label)
+                item.set_active(action.checked)
+            else:
+                item = Gtk.MenuItem(label=action.label)
+            item.set_sensitive(action.enabled)
+            item.connect(
+                "activate",
+                lambda _item, action_id=action.id: self.run_viewer_action(
+                    project_id, key, action_id
+                ),
+            )
+            menu.append(item)
+        menu.show_all()
+        menu.popup_at_pointer(event)
+
+    def run_viewer_action(
+        self, project_id: str, key: str, action_id: str
+    ) -> bool:
+        """Run one file-tab menu action. False when it was refused or failed."""
+        tab = self._tab_of(project_id, key)
+        project = find_project(self.state, project_id)
+        if tab is None or project is None:
+            return False
+        path = tab.path
+        if action_id == tabmenu.COPY_FILE_NAME:
+            clipboard.copy_text(filepaths.file_name(path))
+        elif action_id == tabmenu.COPY_RELATIVE:
+            clipboard.copy_text(filepaths.relative_path(path, project.path))
+        elif action_id == tabmenu.COPY_ABSOLUTE:
+            clipboard.copy_text(path)
+        elif action_id == tabmenu.COPY_DIRECTORY:
+            clipboard.copy_text(filepaths.directory(path))
+        elif action_id == tabmenu.COPY_URI:
+            clipboard.copy_text(filepaths.file_uri(path))
+        elif action_id == tabmenu.COPY_TEXT:
+            clipboard.copy_text(tab.text())
+        elif action_id == tabmenu.SAVE:
+            return self.save_viewer(project_id, key)
+        elif action_id == tabmenu.SAVE_AS:
+            return self.save_viewer_as(project_id, key)
+        elif action_id == tabmenu.RELOAD:
+            tab.reload()
+        elif action_id == tabmenu.DISCARD_RELOAD:
+            if dialogs.confirm(
+                self.window,
+                "Discard changes?",
+                f"Your edits to {filepaths.file_name(path)} will be replaced by "
+                "the copy on disk.",
+                "Discard and Reload",
+            ):
+                tab.reload(discard_edits=True)
+        elif action_id == tabmenu.REVEAL:
+            self._launch_uri(filepaths.file_uri(filepaths.directory(path)), "the file manager")
+        elif action_id == tabmenu.OPEN_EXTERNAL:
+            self._launch_uri(filepaths.file_uri(path), "an external editor")
+        elif action_id == tabmenu.OPEN_TERMINAL:
+            self.open_terminal_at(filepaths.directory(path))
+        elif action_id == tabmenu.FILE_INFO:
+            self._show_file_info(project, tab)
+        elif action_id == tabmenu.LINE_NUMBERS:
+            tab.set_show_line_numbers(not tab.show_line_numbers())
+        elif action_id == tabmenu.CLOSE_TAB:
+            return self.close_viewer(project, key)
+        elif action_id == tabmenu.CLOSE_OTHERS:
+            self.close_other_viewers(project_id, key)
+        return True
+
+    def _launch_uri(self, uri: str, what: str) -> None:
+        try:
+            Gio.AppInfo.launch_default_for_uri(uri, None)
+        except GLib.Error as exc:
+            dialogs.show_error(self.window, f"Could not open {what}", exc.message)
+
+    def _show_file_info(self, project: Project, tab) -> None:
+        path = tab.path
+        try:
+            info = os.stat(path)
+        except OSError as exc:
+            dialogs.show_error(
+                self.window,
+                "File unavailable",
+                f"{path}: {exc.strerror or exc}",
+            )
+            return
+        is_link = os.path.islink(path)
+        dialogs.show_info(
+            self.window,
+            filepaths.file_name(path),
+            filepaths.format_info(
+                absolute=path,
+                relative=filepaths.relative_path(path, project.path),
+                size=info.st_size,
+                modified=info.st_mtime,
+                mode=info.st_mode,
+                editable=tab.is_editable(),
+                is_link=is_link,
+                link_target=os.readlink(path) if is_link else None,
+            ),
+        )
+
+    def close_other_viewers(self, project_id: str, key: str) -> None:
+        """Close the project's other file tabs, keeping this one."""
+        others = [
+            (other_project, other_key)
+            for other_project, other_key, _tab in list(self.workspace.viewer_entries())
+            if other_project == project_id and other_key != key
+        ]
+        for other_project, other_key in others:
+            project = find_project(self.state, other_project)
+            if project is None:
+                continue
+            if not self.close_viewer(project, other_key):
+                break
+
     def _confirm_dirty_viewers(self, project_id: str | None = None) -> bool:
         """Ask about every unsaved viewer. True means it is fine to proceed."""
         for viewer_project, key, tab in list(self.workspace.viewer_entries()):
@@ -897,21 +1040,37 @@ class AtermApplication(Gtk.Application):
     def _on_window_delete(self, *_args) -> bool:
         return not self._confirm_dirty_viewers()
 
-    def close_viewer(self, project: Project, key: str) -> None:
+    def close_viewer(self, project: Project, key: str) -> bool:
+        """Close a viewer tab. False means the user cancelled or a save failed."""
         tab = self._tab_of(project.id, key)
         if tab is not None and tab.is_dirty():
             choice = dialogs.ask_save_changes(
                 self.window, os.path.basename(tab.path) or tab.path
             )
             if choice == "cancel":
-                return
+                return False
             if choice == "save" and not self.save_viewer(project.id, key):
-                return
+                return False
         self.workspace.remove_viewer(project.id, key)
+        return True
 
     # ---- add terminal -------------------------------------------------
 
     def on_add_terminal(self) -> None:
+        self._create_terminal_tab(None)
+
+    def open_terminal_at(self, directory: str) -> None:
+        """Create a terminal whose shell starts in ``directory``."""
+        if not os.path.isdir(directory):
+            dialogs.show_error(
+                self.window,
+                "Directory unavailable",
+                f"{directory} is not an accessible directory.",
+            )
+            return
+        self._create_terminal_tab(directory)
+
+    def _create_terminal_tab(self, directory: str | None) -> None:
         if self._creating or self.window is None:
             return
         project_id = self.state.selected_project_id
@@ -954,6 +1113,7 @@ class AtermApplication(Gtk.Application):
                     self.state, project.id
                 )
                 is project,
+                directory=directory,
             )
 
         self._run_background(work, self._finish_terminal_creation, project)
