@@ -257,6 +257,34 @@ def safety_options_argv(tmux_path: str) -> list[str]:
     ]
 
 
+# Decision D1 (2026-11-30): ATerm draws its own tab bar and names, so tmux's
+# chrome is redundant, and an agent should get Escape as soon as it is pressed.
+# `mouse` is deliberately absent: with mouse mode on tmux takes the drag, VTE
+# never forms a selection, and ATerm's Ctrl+C-copies-a-selection contract would
+# then interrupt the agent instead; this VTE build does not honour OSC 52, so
+# tmux's own selection could not reach the clipboard to compensate.
+ERGONOMIC_OPTIONS = (
+    ("escape-time", "10"),
+    ("status", "off"),
+    ("history-limit", "10000"),
+)
+
+
+def ergonomics_options_argv(tmux_path: str) -> list[str]:
+    """Set the options ATerm relies on, on its own dedicated server.
+
+    Like the survival options these are ``set-option`` calls, so an absent
+    server simply returns non-zero. They apply globally, which means sessions
+    that already exist pick them up too (``status`` repaints immediately).
+    """
+    argv = [tmux_path, "-L", TMUX_SERVER]
+    for index, (option, value) in enumerate(ERGONOMIC_OPTIONS):
+        if index:
+            argv.append(";")
+        argv.extend(["set-option", "-g", option, value])
+    return argv
+
+
 def parse_session_list(stdout: str) -> list[str]:
     """Return session names from ``list-sessions -F '#{session_name}'``."""
     if not stdout:
@@ -320,10 +348,10 @@ def resolve_tmux_path(
     return None
 
 
-def ensure_safe_server(
+def ensure_server_options(
     tmux_path: str, run: Callable[..., CommandResult] | None = None
 ) -> CommandResult:
-    """Force the survival options on an existing dedicated server.
+    """Force the survival and ergonomics options on an existing server.
 
     ``set-option`` does not start a server, so an absent server simply returns
     non-zero and there is nothing to enforce. Callers should run this after a
@@ -331,7 +359,9 @@ def ensure_safe_server(
     absent-server case.
     """
     runner = run_metadata if run is None else run
-    return runner(safety_options_argv(tmux_path), timeout=5.0)
+    safety = runner(safety_options_argv(tmux_path), timeout=5.0)
+    ergonomics = runner(ergonomics_options_argv(tmux_path), timeout=5.0)
+    return safety if safety.returncode != 0 else ergonomics
 
 
 def probe_tmux_version(

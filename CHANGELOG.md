@@ -6,6 +6,16 @@ All notable changes to ATerm are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **The dedicated tmux server now carries ATerm's own options** (decision D1): `escape-time 10`
+  so an agent receives Escape when it is pressed instead of 500 ms later, `status off` because the
+  app draws its own tabs, and `history-limit 10000`. Applied globally at startup, so sessions that
+  already exist pick them up on the next launch. `mouse` stays off on purpose: with mouse mode on
+  tmux takes the drag, VTE never forms a selection, and Ctrl+C would interrupt the agent instead of
+  copying; tmux's `set-clipboard external` cannot cover for that because this VTE build does not
+  honour OSC 52. A tmux-buffer-to-clipboard bridge is the prerequisite and is recorded as such.
+
 ### Fixed
 
 - **Renaming a terminal no longer moves the user's place.** Every metadata save rebuilt the

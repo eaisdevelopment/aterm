@@ -71,7 +71,7 @@ def test_reconciliation_runs_safety_then_reconciles_when_the_server_exists(
         lambda path: Discovery(True, {"aterm_t_1": False}),
     )
     monkeypatch.setattr(
-        "aterm.app.ensure_safe_server", lambda path: safety.append(path) or _Result()
+        "aterm.app.ensure_server_options", lambda path: safety.append(path) or _Result()
     )
     monkeypatch.setattr(app, "_reconcile", lambda discovery: reconciled.append(discovery))
 
@@ -91,7 +91,7 @@ def test_reconciliation_without_a_server_skips_the_safety_step(tmp_path, monkeyp
         "aterm.app.discover_sessions", lambda path: Discovery(False, {})
     )
     monkeypatch.setattr(
-        "aterm.app.ensure_safe_server", lambda path: safety.append(path) or _Result()
+        "aterm.app.ensure_server_options", lambda path: safety.append(path) or _Result()
     )
     monkeypatch.setattr(app, "_reconcile", lambda discovery: reconciled.append(discovery))
 

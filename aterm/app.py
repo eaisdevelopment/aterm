@@ -69,7 +69,7 @@ from aterm.tmux import (  # noqa: E402
     create_session_argv,
     descendant_commands,
     discover_sessions,
-    ensure_safe_server,
+    ensure_server_options,
     has_session_argv,
     is_no_server,
     kill_session_argv,
@@ -461,7 +461,7 @@ class AtermApplication(Gtk.Application):
             return False
         if discovery.server_present:
             self._run_background(
-                lambda: ensure_safe_server(self.tmux_path),
+                lambda: ensure_server_options(self.tmux_path),
                 self._finish_safety,
                 discovery,
             )

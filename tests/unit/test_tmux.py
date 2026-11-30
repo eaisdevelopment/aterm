@@ -11,7 +11,8 @@ from aterm.tmux import (
     create_session_argv,
     descendant_commands,
     discover_sessions,
-    ensure_safe_server,
+    ensure_server_options,
+    ergonomics_options_argv,
     has_session_argv,
     is_no_server,
     kill_session_argv,
@@ -157,16 +158,26 @@ def test_safety_options_are_forced_on_the_dedicated_server():
     ]
 
 
-def test_ensure_safe_server_runs_the_safety_options():
-    seen = {}
+def test_server_options_apply_survival_then_ergonomics():
+    seen = []
 
     def fake_run(argv, timeout=5.0):
-        seen["argv"] = argv
+        seen.append(argv)
         return CommandResult(0, "", "")
 
-    result = ensure_safe_server(TMUX, run=fake_run)
+    result = ensure_server_options(TMUX, run=fake_run)
     assert result.returncode == 0
-    assert seen["argv"] == safety_options_argv(TMUX)
+    assert seen == [safety_options_argv(TMUX), ergonomics_options_argv(TMUX)]
+
+
+def test_a_failed_survival_option_is_the_reported_failure():
+    def fake_run(argv, timeout=5.0):
+        if argv == safety_options_argv(TMUX):
+            return CommandResult(1, "", "no server running on /tmp/aterm")
+        return CommandResult(0, "", "")
+
+    result = ensure_server_options(TMUX, run=fake_run)
+    assert result.returncode == 1
 
 
 def test_session_state_listing_includes_pane_dead():
@@ -406,3 +417,77 @@ def test_a_real_hash_name_still_reaches_tmux_as_the_same_directory(tmp_path):
         assert shown.stdout.strip() == str(directory)
     finally:
         subprocess.run([tmux, "-L", "aterm", "kill-server"], capture_output=True, env=env, timeout=10)
+
+
+def test_ergonomics_options_are_applied_to_the_dedicated_server():
+    """Decision D1: the app draws its own chrome, so tmux's must go."""
+    assert ergonomics_options_argv(TMUX) == [
+        TMUX,
+        "-L",
+        "aterm",
+        "set-option",
+        "-g",
+        "escape-time",
+        "10",
+        ";",
+        "set-option",
+        "-g",
+        "status",
+        "off",
+        ";",
+        "set-option",
+        "-g",
+        "history-limit",
+        "10000",
+    ]
+
+
+def test_the_ergonomics_options_reach_a_real_server(tmp_path):
+    import shutil
+    import subprocess
+
+    from aterm.tmux import create_session_argv, resolve_tmux_path
+
+    tmux = shutil.which("tmux") or resolve_tmux_path()
+    if not tmux:
+        return
+    socket_dir = tmp_path / "sock"
+    socket_dir.mkdir()
+    env = {"TMUX_TMPDIR": str(socket_dir), "PATH": "/usr/bin:/bin"}
+    created = subprocess.run(
+        create_session_argv(tmux, "aterm_t_opt", str(tmp_path)),
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=10,
+    )
+    try:
+        assert created.returncode == 0, created.stderr
+        applied = subprocess.run(
+            ergonomics_options_argv(tmux),
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=10,
+        )
+        assert applied.returncode == 0, applied.stderr
+        for option, expected in (
+            ("escape-time", "10"),
+            ("status", "off"),
+            ("history-limit", "10000"),
+        ):
+            shown = subprocess.run(
+                [tmux, "-L", "aterm", "show-options", "-gv", option],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=10,
+            )
+            assert shown.stdout.strip() == expected
+    finally:
+        subprocess.run(
+            [tmux, "-L", "aterm", "kill-server"],
+            capture_output=True,
+            env=env,
+            timeout=10,
+        )
