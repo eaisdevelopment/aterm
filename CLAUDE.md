@@ -15,7 +15,7 @@ ATerm has a ratified specification and an in-progress implementation. The reposi
 - `AGENTS.md` — contributor expectations (layout, commands, commits); update it as the codebase takes shape.
 - `.specify/` — SpecKit tooling: templates, bash scripts, integration state, constitution.
 - `.claude/skills/speckit-*/SKILL.md` — the SpecKit commands as Claude Code project skills.
-- `.specify/memory/constitution.md` — ratified v1.0.0 with five principles; the plan Constitution Check gates on it.
+- `.specify/memory/constitution.md` — ratified v2.0.0 with five principles; the plan Constitution Check gates on it.
 - `QWEN.md` — empty placeholder; nothing to follow there.
 
 ## Product shape
@@ -72,6 +72,9 @@ Testing is acceptance-driven: spec §10 defines tables A–F, run against the re
 ## Scope and conventions
 
 - Do not add features beyond the §1.1 required capabilities. §1.2 lists what is explicitly out of scope; a new product decision needs approval before implementation.
-- `specs/002-saved-sets/` is an owner-approved post-MVP extension: multiple named metadata layouts, explicit save/load/delete, metadata-only restore, missing sessions shown ended and never recreated, no stored commands or processes.
+- Owner-approved post-MVP extensions, each with its own spec: `specs/002-saved-sets/` (named
+  metadata layouts), `specs/003-file-editing/` (editing with atomic saves; amended principle IV),
+  `specs/004-group-deletion/` (delete an empty group), `specs/005-terminal-grid/` (tile a group's
+  terminals), `specs/006-tab-menu/` (file-tab context menu and line numbers).
 - All project documentation and specifications are written in English (spec §11), and the verification report must separate verified behaviour from assumptions.
 - Commit subjects are short and imperative (e.g. `Document local setup`); pull requests state the checks actually run. Work on a branch rather than committing to `main` directly.

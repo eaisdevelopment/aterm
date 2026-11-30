@@ -48,6 +48,13 @@ def _app(tmp_path, terminals=2):
     return app, project
 
 
+def _run_inline(app, monkeypatch):
+    def runner(work, on_done, *args):
+        on_done(_Future(work()), *args)
+
+    monkeypatch.setattr(app, "_run_background", runner)
+
+
 def _labels(menu):
     out = []
     for child in menu.get_children():
@@ -102,6 +109,7 @@ def test_quitting_without_touching_sessions_only_closes_the_window(monkeypatch):
 
 def test_close_all_sessions_refused_kills_nothing(tmp_path, monkeypatch):
     app, _project = _app(tmp_path)
+    _run_inline(app, monkeypatch)
     killed = []
     monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: False)
     monkeypatch.setattr("aterm.app.run_metadata", lambda argv: killed.append(argv) or _Result())
@@ -113,6 +121,7 @@ def test_close_all_sessions_refused_kills_nothing(tmp_path, monkeypatch):
 
 def test_close_all_sessions_kills_each_session_and_clears_the_entries(tmp_path, monkeypatch):
     app, project = _app(tmp_path)
+    _run_inline(app, monkeypatch)
     killed = []
     monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: True)
     monkeypatch.setattr("aterm.app.run_metadata", lambda argv: killed.append(argv) or _Result())
@@ -131,6 +140,7 @@ def test_close_all_sessions_kills_each_session_and_clears_the_entries(tmp_path, 
 
 def test_bulk_quit_stops_when_unsaved_edits_are_kept(tmp_path, monkeypatch):
     app, _project = _app(tmp_path)
+    _run_inline(app, monkeypatch)
     killed = []
     monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: True)
     monkeypatch.setattr(app, "_confirm_dirty_viewers", lambda *a, **k: False)
@@ -149,6 +159,7 @@ def test_bulk_quit_stops_when_unsaved_edits_are_kept(tmp_path, monkeypatch):
 
 def test_a_session_that_will_not_die_keeps_its_entry(tmp_path, monkeypatch):
     app, project = _app(tmp_path)
+    _run_inline(app, monkeypatch)
     terminals = app._owned_terminals()
     doomed, stubborn = terminals[0].session_name, terminals[1].session_name
     errors = []
@@ -171,6 +182,7 @@ def test_a_session_that_will_not_die_keeps_its_entry(tmp_path, monkeypatch):
 
 def test_an_already_ended_session_is_not_reported_as_a_failure(tmp_path, monkeypatch):
     app, _project = _app(tmp_path, terminals=1)
+    _run_inline(app, monkeypatch)
     errors = []
     monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: True)
     monkeypatch.setattr(app, "_confirm_dirty_viewers", lambda *a, **k: True)
@@ -185,3 +197,20 @@ def test_an_already_ended_session_is_not_reported_as_a_failure(tmp_path, monkeyp
 
     assert app.state.groups[0].projects[0].terminals == []
     assert errors == [], "an already-ended session is a success, not a failure"
+
+
+def test_the_kill_loop_is_scheduled_off_the_main_thread(tmp_path, monkeypatch):
+    app, _project = _app(tmp_path)
+    scheduled = []
+    monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: True)
+    monkeypatch.setattr(app, "_confirm_dirty_viewers", lambda *a, **k: True)
+    monkeypatch.setattr(
+        app, "_run_background", lambda work, done, *args: scheduled.append(work)
+    )
+    killed = []
+    monkeypatch.setattr("aterm.app.run_metadata", lambda argv: killed.append(argv))
+
+    app._finish_close_all_sessions(_Future({}), app._owned_terminals())
+
+    assert scheduled, "the kill loop must be handed to the worker"
+    assert killed == [], "no tmux subprocess may run on the main thread"

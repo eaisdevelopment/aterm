@@ -237,7 +237,9 @@ Owner-approved 2026-11-30 (`specs/006-tab-menu/`).
 
 ## Constitution compliance summary
 
-- **I. Scope:** no §1.2 feature is implemented; the desktop installer is packaging, not product
+- **I. Scope:** editing and saving were added by owner approval and supersede §1.2's "code
+  editing" clause (`specs/003-file-editing/`); every other extension has its own spec (002, 004,
+  005, 006). The desktop installer is packaging, not product
   behaviour.
 - **II. tmux lifetime:** only `tmux -L aterm` is addressed, with `-f /dev/null` and exact `-t =`
   targets; no `kill-server` in application code; real PTY through VTE; B5 confirms resize reaches

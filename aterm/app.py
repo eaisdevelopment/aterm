@@ -961,6 +961,14 @@ class AtermApplication(Gtk.Application):
             return False
         if not self.tmux_path:
             return False
+        # The kills are subprocesses: run them off the GTK main thread.
+        self._run_background(
+            lambda: self._kill_sessions(terminals), self._after_kill_sessions
+        )
+        return False
+
+    def _kill_sessions(self, terminals) -> tuple[set, list]:
+        """Kill each session in a worker. Returns (closed, failures)."""
         closed: set[str] = set()
         failures: list[str] = []
         for terminal in terminals:
@@ -973,6 +981,18 @@ class AtermApplication(Gtk.Application):
                 closed.add(terminal.session_name)
             else:
                 failures.append(terminal.session_name)
+        return closed, failures
+
+    def _after_kill_sessions(self, future, *_args) -> bool:
+        if self._closing:
+            return False
+        try:
+            closed, failures = future.result()
+        except Exception as exc:  # noqa: BLE001 - report, then leave the app up
+            dialogs.show_error(
+                self.window, "Could not close the sessions", str(exc)
+            )
+            return False
         # Only sessions that actually ended lose their entry; a session that
         # refused to die keeps one, so it is still reachable next launch.
         for group in self.state.groups:

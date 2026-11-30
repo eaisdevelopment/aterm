@@ -8,6 +8,11 @@ All notable changes to ATerm are recorded here. The format follows
 
 ### Fixed
 
+- **Line numbers no longer stretch the window to the file's height.** Enabling them on a
+  2000-line file grew a 900×600 window to 32767 px, because the gutter's natural height was the
+  whole buffer; it now lives in a scroller that clips it to the space the layout allows.
+- **Bulk quit no longer blocks the GTK main thread.** The tmux kills run on the worker, like
+  every other subprocess in the app.
 - **Bulk quit no longer discards unsaved edits.** The exit path now runs the same
   Save / Discard / Cancel prompt as the ordinary quit before it destroys anything; cancelling
   kills no session and keeps every entry.
