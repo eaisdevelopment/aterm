@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import os
 import stat as stat_module
-import tempfile
 import time
 
 import gi

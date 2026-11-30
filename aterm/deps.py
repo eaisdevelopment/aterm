@@ -84,7 +84,10 @@ def _version_failure(exc: Exception) -> DependencyFailure:
 
 
 def _import_gi() -> None:
-    import gi  # noqa: F401
+    import gi
+
+    # Touching the module proves it imported; the name is otherwise unused.
+    assert gi is not None
 
 
 def _require_versions() -> None:
@@ -92,7 +95,10 @@ def _require_versions() -> None:
 
     gi.require_version("Gtk", "3.0")
     gi.require_version("Vte", "2.91")
-    from gi.repository import Gtk, Vte  # noqa: F401
+    from gi.repository import Gtk, Vte
+
+    # The import itself is the check; these references keep it in use.
+    assert Gtk is not None and Vte is not None
 
 
 def _init_display() -> bool:

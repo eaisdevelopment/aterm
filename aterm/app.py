@@ -32,7 +32,6 @@ from aterm.deps import report_failures, run_checks  # noqa: E402
 from aterm.files import FileTree  # noqa: E402
 from aterm.model import (  # noqa: E402
     AppState,
-    Group,
     Project,
     Terminal,
     add_group as add_group_metadata,
@@ -61,7 +60,6 @@ from aterm.sets import (  # noqa: E402
 from aterm.terminal import (  # noqa: E402
     TerminalTab,
     create_session_for,
-    create_terminal,
     register_terminal,
 )
 from aterm.tmux import (  # noqa: E402
