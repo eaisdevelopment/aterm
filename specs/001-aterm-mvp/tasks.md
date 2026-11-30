@@ -105,7 +105,7 @@ ordinary GTK fields; report the display server tested.
 
 - [x] T027 [US5] Implement `key-press-event` on each `Vte.Terminal` in `aterm/terminal.py`: Ctrl+C with `get_has_selection()` → `copy_clipboard_format(Vte.Format.TEXT)` and consume; without selection → return `False` to forward `0x03`; Ctrl+V → `paste_clipboard()` and consume. Use `Gdk.keyval_to_lower`, skip Ctrl+Shift and Alt/Meta. Per `contracts/terminal-interaction.md`.
 - [x] T028 [US5] Build the per-terminal `Gtk.Menu` in `aterm/terminal.py` with Copy/Paste calling the same handlers, install it with `set_context_menu(menu)`, and update Copy sensitivity from `selection-changed`; never copy without a selection. Depends on T027.
-- [x] T029 [US5] Audit shortcut scoping in `aterm/app.py`/`aterm/terminal.py`: no window/application accelerators for Ctrl+C/V; `Gtk.Entry` and the read-only viewer keep normal behaviour; the active terminal receives focus after every switch.
+- [x] T029 [US5] Audit shortcut scoping in `aterm/app.py`/`aterm/terminal.py`: no window/application accelerators for Ctrl+C/V; `Gtk.Entry` and the read-only viewer keep normal behaviour; the active terminal receives focus after every switch. Amended by UI-01: "every switch" means a switch the user made — a click, Enter, an opened file or a new terminal; browsing the tree with the arrow keys leaves focus in the tree.
 - [ ] T030 [US5] Run acceptance D1–D7 from `quickstart.md` on the real Wayland desktop; record the display server and that X11/XWayland was not used, or run and report it separately, in `tests/acceptance/results.md`. — D1–D7 PASS on X11/Xvfb with XTEST-injected input and a separate `xclip` client; the Constitution V physical keyboard/mouse requirement and Wayland path remain outstanding
 
 **Checkpoint**: All three P1 stories are complete and independently verified.
@@ -156,7 +156,7 @@ always refer to the same project.
 retention and tree/workspace alignment.
 
 - [x] T040 [US6] Complete selection coupling in `aterm/app.py`/`aterm/workspace.py`: one `current_project_id`, stack pages keyed by `data-model.md` → `Project.id`, blank placeholder when nothing is selected, and no page removal on switch. Depends on T013, T035.
-- [x] T041 [US6] Implement switch behaviour in `aterm/app.py`/`aterm/navigator.py`: re-root the file tree for the selected `Project.id`, restore the project's current tab, focus the active terminal or viewer, and never touch sessions. Depends on T040.
+- [x] T041 [US6] Implement switch behaviour in `aterm/app.py`/`aterm/navigator.py`: re-root the file tree for the selected `Project.id`, restore the project's current tab, focus the active terminal or viewer, and never touch sessions. Depends on T040. Amended by UI-01: focus moves only for a user-initiated switch, not for keyboard cursor movement in the tree.
 - [x] T042 [US6] Run the US6 scenarios from `spec.md` plus the A2/B6 interplay from `quickstart.md`; record results in `tests/acceptance/results.md`.
 
 **Checkpoint**: All user stories are functional and independently testable.

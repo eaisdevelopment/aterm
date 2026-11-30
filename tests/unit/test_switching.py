@@ -7,7 +7,7 @@ import pytest
 from gi.repository import Gtk
 
 import aterm.app as app_module
-from aterm.app import create_application
+from aterm.app import build_window, create_application
 from aterm.config import save_config
 from aterm.model import AppState, Group, Project, Terminal
 
@@ -124,3 +124,67 @@ def test_switching_away_and_back_keeps_viewer_tabs(tmp_path):
     assert app.workspace.tab_for_viewer("p_1", key) is not None
     app.on_project_selected("p_1")
     assert app.workspace.tab_for_viewer("p_1", key) is not None
+
+
+def _focus_counts(app, project1, project2):
+    tab1 = FakeTab()
+    tab2 = FakeTab()
+    app.workspace.add_terminal(
+        project1,
+        Terminal(id="t_1", name="Terminal 1"),
+        tab1,
+        on_close=lambda *_: None,
+    )
+    app.workspace.add_terminal(
+        project2,
+        Terminal(id="t_2", name="Terminal 2"),
+        tab2,
+        on_close=lambda *_: None,
+    )
+    build_window(app).show_all()
+    app.navigator.select_project("p_1")
+    tab1.focus_count = 0
+    tab2.focus_count = 0
+    return app.navigator.view, tab1, tab2
+
+
+def _move_cursor_to(app, project_id):
+    """Change the selection the way an Up/Down cursor move does.
+
+    A raw key event needs window-manager focus, which neither Xvfb nor this
+    desktop gives a test window, so the selection change itself is driven;
+    GTK moves the cursor by selecting the next row, and a pointer press takes
+    the same path. What differs — and what the app decides — is whether a
+    press came first.
+    """
+    navigator = app.navigator
+    model_iter = navigator._find_project_iter(project_id)
+    navigator.view.get_selection().select_iter(model_iter)
+
+
+def test_browsing_the_tree_with_arrow_keys_keeps_focus_out_of_the_terminal(
+    tmp_path,
+):
+    app, project1, project2 = _app(tmp_path)
+    _view, _tab1, tab2 = _focus_counts(app, project1, project2)
+
+    # Down moves the cursor to the next project; with an agent waiting at a
+    # permission prompt, the following Enter would answer it (UI-01).
+    _move_cursor_to(app, "p_2")
+
+    assert app.state.selected_project_id == "p_2"
+    assert tab2.focus_count == 0
+
+
+def test_clicking_a_project_hands_its_terminal_the_keyboard(tmp_path):
+    app, project1, project2 = _app(tmp_path)
+    view, _tab1, tab2 = _focus_counts(app, project1, project2)
+
+    class Click:
+        button = 1
+
+    app._on_navigator_button(view, Click())
+    _move_cursor_to(app, "p_2")
+
+    assert app.state.selected_project_id == "p_2"
+    assert tab2.focus_count == 1

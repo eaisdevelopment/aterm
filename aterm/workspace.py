@@ -199,7 +199,15 @@ class Workspace(Gtk.Stack):
         if reveal:
             self.show_project(project.id)
 
-    def show_project(self, project_id: str | None) -> None:
+    def show_project(
+        self, project_id: str | None, focus: bool = True
+    ) -> None:
+        """Show a project's tabs, optionally handing it the keyboard.
+
+        ``focus=False`` is for keyboard browsing of the navigator: the
+        cursor moved, but the user has not chosen a terminal, so keystrokes
+        must stay in the tree (UI-01).
+        """
         workspace = self._projects.get(project_id) if project_id else None
         if workspace is None:
             self._visible_project_id = None
@@ -208,6 +216,9 @@ class Workspace(Gtk.Stack):
 
         self._visible_project_id = project_id
         self.set_visible_child_name(project_id)
+
+        if not focus:
+            return
 
         current_index = workspace.notebook.get_current_page()
         if current_index >= 0:

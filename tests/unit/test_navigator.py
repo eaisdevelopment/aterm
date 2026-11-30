@@ -42,7 +42,7 @@ def _group_iter(nav: Navigator, index: int):
 
 
 def test_load_builds_groups_then_projects_in_order():
-    nav = Navigator(on_project_selected=lambda project_id: None)
+    nav = Navigator(on_project_selected=lambda project_id, focus: None)
     nav.load(_state())
 
     assert nav.store.iter_n_children(None) == 2
@@ -66,7 +66,7 @@ def test_load_builds_groups_then_projects_in_order():
 
 def test_group_rows_cannot_be_selected_and_project_selection_notifies():
     seen = []
-    nav = Navigator(on_project_selected=seen.append)
+    nav = Navigator(on_project_selected=lambda project_id, focus: seen.append((project_id, focus)))
     nav.load(_state())
 
     selection = nav.view.get_selection()
@@ -78,45 +78,45 @@ def test_group_rows_cannot_be_selected_and_project_selection_notifies():
     nav.view.expand_row(nav.store.get_path(group_iter), False)
     project_iter = nav.store.iter_nth_child(group_iter, 0)
     selection.select_iter(project_iter)
-    assert seen == ["p_1"]
+    assert seen == [("p_1", False)]
     assert nav.selected_project_id() == "p_1"
 
 
 def test_select_project_expands_its_group_and_notifies():
     seen = []
-    nav = Navigator(on_project_selected=seen.append)
+    nav = Navigator(on_project_selected=lambda project_id, focus: seen.append((project_id, focus)))
     nav.load(_state())
     seen.clear()
 
     assert nav.select_project("p_3") is True
-    assert seen == ["p_3"]
+    assert seen == [("p_3", True)]
     assert nav.selected_project_id() == "p_3"
     assert nav.view.row_expanded(nav.store.get_path(_group_iter(nav, 1)))
 
 
 def test_selected_project_survives_reload():
     seen = []
-    nav = Navigator(on_project_selected=seen.append)
+    nav = Navigator(on_project_selected=lambda project_id, focus: seen.append((project_id, focus)))
     nav.load(_state())
     nav.select_project("p_2")
     seen.clear()
 
     nav.load(_state())
     assert nav.selected_project_id() == "p_2"
-    assert seen == ["p_2"]
+    assert seen == [("p_2", True)]
 
 
 def test_reactivating_the_selected_project_refreshes_it():
     seen = []
-    nav = Navigator(on_project_selected=seen.append)
+    nav = Navigator(on_project_selected=lambda project_id, focus: seen.append((project_id, focus)))
     nav.load(_state())
     group = _group_iter(nav, 0)
     nav.view.expand_row(nav.store.get_path(group), False)
     project = nav.store.iter_nth_child(group, 0)
     nav.view.get_selection().select_iter(project)
-    assert seen == ["p_1"]
+    assert seen == [("p_1", False)]
 
     seen.clear()
     nav.view.emit("row-activated", nav.store.get_path(project), None)
 
-    assert seen == ["p_1"]
+    assert seen == [("p_1", True)]

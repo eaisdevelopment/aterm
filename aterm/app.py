@@ -258,7 +258,10 @@ class AtermApplication(Gtk.Application):
             return
         self.workspace.enter_grid(group)
 
-    def on_project_selected(self, project_id: str | None) -> None:
+    def on_project_selected(
+        self, project_id: str | None, focus_terminal: bool = True
+    ) -> None:
+        """Show a project. ``focus_terminal`` is false for keyboard browsing."""
         if self.workspace.grid_active():
             self.workspace.exit_grid()
         self.state.selected_project_id = project_id
@@ -276,7 +279,7 @@ class AtermApplication(Gtk.Application):
             self.workspace.ensure_project(project)
         else:
             self.file_tree.set_root(None)
-        self.workspace.show_project(project_id)
+        self.workspace.show_project(project_id, focus=focus_terminal)
 
     def refresh_file_tree(self) -> None:
         """Re-read the selected project's root without switching projects."""
@@ -740,6 +743,11 @@ class AtermApplication(Gtk.Application):
             self.rename_project(project_id, name)
 
     def _on_navigator_button(self, view, event) -> bool:
+        if event.button == 1:
+            # A click chooses a project, so its terminal may take focus; the
+            # navigator clears this on any key press (UI-01).
+            self.navigator.note_pointer_selection()
+            return False
         if event.button != 3:
             return False
         kind, node_id = self.navigator.node_at(event.x, event.y)

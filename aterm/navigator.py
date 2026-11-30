@@ -46,11 +46,13 @@ class _GridCellRenderer(Gtk.CellRendererPixbuf):
 class Navigator(Gtk.ScrolledWindow):
     def __init__(
         self,
-        on_project_selected: Callable[[str | None], object] | None = None,
+        on_project_selected: Callable[[str | None, bool], object] | None = None,
         on_show_grid: Callable[[str], object] | None = None,
     ) -> None:
         super().__init__()
-        self._on_project_selected = on_project_selected or (lambda project_id: None)
+        self._on_project_selected = on_project_selected or (
+            lambda project_id, focus_terminal: None
+        )
         self._on_show_grid = on_show_grid or (lambda group_id: None)
         self._selected_project_id: str | None = None
         self._suppress_selection = False
@@ -77,11 +79,17 @@ class Navigator(Gtk.ScrolledWindow):
         grid_column.set_max_width(28)
         self.view.append_column(grid_column)
 
+        # A pointer click moves the selection, so the chosen terminal may take
+        # focus; an arrow key only moves the cursor. `_pointer_selecting` is
+        # set by the click handler and cleared by any key press, so a stale
+        # flag can never make keyboard browsing focus the terminal (UI-01).
+        self._pointer_selecting = False
         selection = self.view.get_selection()
         selection.set_mode(Gtk.SelectionMode.SINGLE)
         selection.set_select_function(self._select_allowed)
         selection.connect("changed", self._on_selection_changed)
         self.view.connect("row-activated", self._on_row_activated)
+        self.view.connect("key-press-event", self._on_key_press)
 
         self.add(self.view)
         self.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
@@ -157,16 +165,26 @@ class Navigator(Gtk.ScrolledWindow):
             self._suppress_selection = False
 
         self._selected_project_id = project_id
-        self._on_project_selected(project_id)
+        self._on_project_selected(project_id, True)
         return True
 
     def _select_allowed(self, selection, model, path, current) -> bool:
         model_iter = model.get_iter(path)
         return model.get_value(model_iter, COL_KIND) == KIND_PROJECT
 
+    def note_pointer_selection(self) -> None:
+        """Mark the next selection change as coming from a pointer click."""
+        self._pointer_selecting = True
+
+    def _on_key_press(self, _view, _event) -> bool:
+        self._pointer_selecting = False
+        return False
+
     def _on_selection_changed(self, selection) -> None:
         if self._suppress_selection:
             return
+        focus_terminal = self._pointer_selecting
+        self._pointer_selecting = False
         model, model_iter = selection.get_selected()
         if model_iter is None:
             self._selected_project_id = None
@@ -177,7 +195,7 @@ class Navigator(Gtk.ScrolledWindow):
         if project_id == self._selected_project_id:
             return
         self._selected_project_id = project_id
-        self._on_project_selected(project_id)
+        self._on_project_selected(project_id, focus_terminal)
 
     def _on_row_activated(self, view, path, column) -> None:
         model_iter = self.store.get_iter(path)
@@ -195,7 +213,7 @@ class Navigator(Gtk.ScrolledWindow):
         # the file tree re-reads the project directory, so files created by an
         # agent are discoverable without restarting ATerm.
         if project_id == self._selected_project_id:
-            self._on_project_selected(project_id)
+            self._on_project_selected(project_id, True)
 
     def _find_project_iter(self, project_id: str):
         def walk(parent):

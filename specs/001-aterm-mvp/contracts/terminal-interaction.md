@@ -18,8 +18,11 @@ FR-016.
   VTE scrollback are lost.
 - Terminal output uses VTE's bounded scrollback (default 512 lines). No unbounded output copy is
   kept.
-- On tab/project switch, explicitly focus the active terminal (`GLib.idle_add(term.grab_focus)`);
-  GTK does not move focus into the newly shown page.
+- On a user-initiated tab/project switch — a click in the navigator, Enter on a row, an opened
+  file, a new terminal — explicitly focus the active terminal (`GLib.idle_add(term.grab_focus)`);
+  GTK does not move focus into the newly shown page. Browsing the project tree with the arrow
+  keys is **not** a switch: the selection changes and the project is shown, but focus stays in
+  the tree, so the next key cannot reach a terminal that is waiting at a prompt (UI-01).
 
 ### Spawn call (verified PyGObject 3.48 / VTE 0.76)
 
@@ -104,7 +107,9 @@ default handler: return `True` to consume, `False` to forward.
 6. Handle only plain Ctrl+C/Ctrl+V; skip Ctrl+Shift+C/V (VTE's own bindings) and Alt/Meta. Use
    `Gdk.keyval_to_lower()` so Caps Lock/Shift do not defeat the comparison. Query
    `get_has_selection()` at key time; do not cache it.
-7. On tab/project switch, focus the visible terminal so input goes to it, not a hidden one.
+7. On a user-initiated tab/project switch, focus the visible terminal so input goes to it, not a
+   hidden one. Keyboard cursor movement in the project tree must not move focus out of the tree
+   (UI-01).
 8. Clipboard text must support Unicode and multiline content (D5, D6).
 
 ### Verification boundary

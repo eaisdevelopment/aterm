@@ -271,6 +271,27 @@ saved and restored only on X11: a Wayland client cannot place its own window, th
 does, so `x`/`y` are stored as null there. Switching ATerm to XWayland to gain placement was
 rejected because it would make native Wayland the untested path for the terminal and clipboard.
 
+## Focus on a keyboard cursor move (UI-01, 2026-11-30)
+
+The defect is real in the code: `Navigator._on_selection_changed` ran for every selection change
+and `Workspace.show_project` focused the current tab unconditionally, so an arrow key in the tree
+also moved the keyboard into that project's terminal. The fix keeps the two cases apart — a
+pointer press marks the next selection change as a choice, a key press clears that mark, and
+`on_project_selected`/`show_project` gained a `focus` flag.
+
+Evidence: `tests/unit/test_switching.py` drives a selection change without a pointer press and
+asserts the terminal keeps focus, then drives one after a pointer press and asserts it gains
+focus; `tests/unit/test_navigator.py` pins the same flag at the navigator level (cursor change
+`False`, `select_project`/row activation `True`).
+
+Boundary of what was exercised: the tests drive the selection change, which is what GTK does for
+a cursor move and for a press alike. The raw key path was attempted with
+`Gtk.test_widget_send_key` and could not be used — a test window gets no keyboard focus without a
+window manager (`has_focus()` stays false under this desktop and under Xvfb), so no key event
+reaches the tree. The claim "an arrow key changes the selection" therefore rests on GTK's
+documented behaviour, not on a captured key event; the claim "a selection change without a press
+does not focus the terminal" is directly tested.
+
 ## Host limitation: file monitoring is inert in this container (2026-11-30)
 
 Three suite tests that assert the viewer reloads after an external change

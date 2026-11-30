@@ -8,6 +8,10 @@ All notable changes to ATerm are recorded here. The format follows
 
 ### Fixed
 
+- **Browsing the project tree no longer hands the keyboard to an agent.** Every selection change
+  used to focus the project's terminal, so one arrow key in the navigator put the following keys
+  into the shell — and `Down, Enter` at a permission prompt picks an answer. Focus now moves only
+  for a switch the user made: a click, Enter on a row, an opened file or a new terminal.
 - **Loading a saved set asks about unsaved edits.** Replacing the hierarchy used to destroy every
   tab without a prompt, so an open file with unsaved changes vanished and the edit was lost; the
   load path now runs the same Save / Discard / Cancel guard as quit and close, covering viewers in
