@@ -150,3 +150,50 @@ def test_a_timeout_on_one_kill_still_kills_the_others(tmp_path, monkeypatch):
 
     assert sorted(closed) == ["aterm_t_1", "aterm_t_3"]
     assert failures == ["aterm_t_2"]
+
+
+class _Done:
+    def __init__(self, value=None, error=None):
+        self._value, self._error = value, error
+
+    def result(self):
+        if self._error:
+            raise self._error
+        return self._value
+
+
+def test_the_dialog_holds_admission_and_every_exit_releases_it(tmp_path, monkeypatch):
+    """A load, a creation or a close during the dialog would change the set."""
+    app = _app(tmp_path)
+    pending = []
+    monkeypatch.setattr(app, "_run_background", lambda work, done, *a: pending.append(done))
+    monkeypatch.setattr(app, "_collect_session_processes", lambda terminals: {})
+    monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: False)
+    monkeypatch.setattr(dialogs, "show_error", lambda *a, **k: None)
+    created = []
+    monkeypatch.setattr(
+        "aterm.app.register_terminal", lambda *a, **k: created.append(True)
+    )
+
+    app.on_quit_and_close_sessions()
+
+    # The query has not returned: the guard is held and creation is refused.
+    assert app._bulk_pending is True
+    app._create_terminal_tab(None)
+    assert created == []
+
+    # Cancelling the dialog releases it.
+    pending[0](_Done({}), app._owned_terminals())
+    assert app._bulk_pending is False
+
+
+def test_a_dirty_viewer_cancel_also_releases_the_guard(tmp_path, monkeypatch):
+    app = _app(tmp_path)
+    _inline(app, monkeypatch)
+    monkeypatch.setattr(app, "_collect_session_processes", lambda terminals: {})
+    monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: True)
+    monkeypatch.setattr(app, "_confirm_dirty_viewers", lambda *a, **k: False)
+
+    app.on_quit_and_close_sessions()
+
+    assert app._bulk_pending is False

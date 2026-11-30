@@ -132,6 +132,7 @@ class AtermApplication(Gtk.Application):
         self.refresh_files_button: Gtk.Button | None = None
         self._creating = False
         self._closing = False
+        self._bulk_pending = False
 
     # ---- lifecycle -----------------------------------------------------
 
@@ -1070,7 +1071,7 @@ class AtermApplication(Gtk.Application):
 
     def on_quit_and_close_sessions(self) -> None:
         """End every ATerm session, then quit. Nothing else is touched."""
-        if self._creating or self._closing:
+        if self._creating or self._closing or self._bulk_pending:
             # A creation worker would otherwise create a session after the
             # entries were wiped, leaving an unrecorded session behind.
             dialogs.show_error(
@@ -1090,6 +1091,10 @@ class AtermApplication(Gtk.Application):
                 "ATerm cannot end its sessions without a working tmux.",
             )
             return
+        # Hold admission from before the process query until the dialog has
+        # closed: a load, a creation or a single close in that window would
+        # change the very set being confirmed (STB-14).
+        self._bulk_pending = True
         self._run_background(
             lambda: self._collect_session_processes(terminals),
             self._finish_close_all_sessions,
@@ -1131,6 +1136,7 @@ class AtermApplication(Gtk.Application):
 
     def _finish_close_all_sessions(self, future, terminals) -> bool:
         if self._closing:
+            self._bulk_pending = False
             return False
         try:
             processes = future.result()
@@ -1152,9 +1158,11 @@ class AtermApplication(Gtk.Application):
         if not dialogs.confirm(
             self.window, title, detail, "Close Sessions and Quit"
         ):
+            self._bulk_pending = False
             return False
         # Unsaved edits must be answered for before anything is destroyed.
         if not self._confirm_dirty_viewers():
+            self._bulk_pending = False
             return False
         # The set the user confirmed must still be the set that dies: a load, a
         # creation or a close during the dialog changes it, and killing the
@@ -1168,8 +1176,10 @@ class AtermApplication(Gtk.Application):
                 "The terminal list changed while the dialog was open, so ATerm "
                 "did not close anything. Try again.",
             )
+            self._bulk_pending = False
             return False
         if not self.tmux_path:
+            self._bulk_pending = False
             return False
         # The kills are subprocesses: run them off the GTK main thread.
         self._run_background(
@@ -1200,6 +1210,7 @@ class AtermApplication(Gtk.Application):
         return closed, failures
 
     def _after_kill_sessions(self, future, *_args) -> bool:
+        self._bulk_pending = False
         if self._closing:
             return False
         try:
@@ -1425,6 +1436,17 @@ class AtermApplication(Gtk.Application):
             # No project is the target of a grid view; the button is disabled,
             # and this guards the keyboard and any programmatic caller (STB-05).
             self._sync_add_terminal_button()
+            return
+        if self._bulk_pending:
+            # The bulk-close dialog is open; a new terminal would join a set
+            # the user has already been shown (STB-14).
+            dialogs.show_error(
+                self.window,
+                "Wait for the close dialog",
+                "ATerm is closing its sessions. Finish or cancel that dialog "
+                "first.",
+            )
+            return
             return
         project_id = self.state.selected_project_id
         project = find_project(self.state, project_id) if project_id else None
@@ -1710,6 +1732,14 @@ class AtermApplication(Gtk.Application):
         self.workspace.refresh_grid()
 
     def close_terminal(self, project: Project, terminal: Terminal) -> None:
+        if self._bulk_pending:
+            dialogs.show_error(
+                self.window,
+                "Wait for the close dialog",
+                "ATerm is closing its sessions. Finish or cancel that dialog "
+                "first.",
+            )
+            return
         live_terminal = self._live_terminal(terminal)
         if live_terminal is None:
             return
