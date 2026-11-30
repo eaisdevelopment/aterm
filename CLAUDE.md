@@ -8,21 +8,28 @@ ATerm has a ratified specification and a shipped 0.1.0 release. The repository i
 
 - `docs/specification/ATerm_MVP_Specification.md` — the MVP specification and the source of truth for scope, architecture, and acceptance tests. Read it before implementing anything.
 - `specs/001-aterm-mvp/` — `spec.md`, `plan.md`, `research.md`, `data-model.md`, `contracts/`, `quickstart.md`, `tasks.md`.
-- `aterm/` — flat Python package: model, config, tmux, terminal, navigator, workspace, deps, dialogs, icons, app.
-- `bin/aterm` — launcher; `packaging/aterm.desktop.in` — desktop entry template; `packaging/icons/` —
-  the app mark at 16–512 px (small sizes are the A alone, the wordmark needs ≥128 px).
-- `tests/unit/` — pytest suite; `tests/acceptance/` — manual A–F checklists and results.
+- `aterm/` — flat Python package; `AGENTS.md` maps each module to its responsibility (keep that map current when adding a module).
+- `bin/aterm` — launcher; `bin/setup [--dev] [--acceptance] [--list]` — installs the apt packages (runtime, test, acceptance tooling);
+  `bin/install-desktop` — renders `packaging/aterm.desktop.in` and installs it as `io.github.aterm.Aterm.desktop`
+  (the filename must equal the app id for Wayland to match the window) plus the `packaging/icons/` mark at 16–512 px
+  (small sizes are the A alone, the wordmark needs ≥128 px).
+- `tests/unit/` — pytest suite; `tests/acceptance/` — manual A–F checklists, `results.md`, evidence, and `gui_launcher.py`
+  (headless Xvfb launcher that calls `do_activate()` directly, because `GApplication.run()` stalls on Xvfb);
+  `tests/projects/` — sample project directories for acceptance runs.
 - `AGENTS.md` — contributor expectations (layout, commands, commits); update it as the codebase takes shape.
+- `CHANGELOG.md`, `docs/verification-report.md` — record each change and what was actually verified.
 - `.specify/` — SpecKit tooling: templates, bash scripts, integration state, constitution.
 - `.claude/skills/speckit-*/SKILL.md` — the SpecKit commands as Claude Code project skills.
-- `.specify/memory/constitution.md` — ratified v2.1.0 with five principles; the plan Constitution Check gates on it.
+- `.specify/memory/constitution.md` — ratified v2.2.0 with five principles; the plan Constitution Check gates on it.
 - `QWEN.md` — empty placeholder; nothing to follow there.
 
 ## Product shape
 
 A single-window Ubuntu desktop app for organising terminal work across projects: groups → projects (existing local directories) → independent terminal tabs plus monitored text viewers that can be edited and saved in place. It is explicitly not an IDE, agent orchestrator, or task manager; Claude Code, Codex, and similar tools are ordinary interactive programs running inside the terminals.
 
-Stack (spec §2): Python 3 + PyGObject/GTK 3 for the UI, VTE for GTK 3 (`Vte` 2.91) for real PTYs, a dedicated tmux server for persistent sessions, a JSON config at `~/.config/aterm/config.json`, and GIO `GFileMonitor` for open files. No database, daemon, network service, or browser runtime.
+Stack (spec §2): Python 3 + PyGObject/GTK 3 for the UI, VTE for GTK 3 (`Vte` 2.91) for real PTYs, a dedicated tmux server for persistent sessions, a JSON config at `$XDG_CONFIG_HOME/aterm/config.json` (window geometry separately in `window.json`), and GIO `GFileMonitor` for open files. No database, daemon, network service, or browser runtime.
+
+`aterm/__main__.py` runs `deps.bootstrap_environment()` before importing any GUI module, so a missing typelib yields a message instead of a traceback; keep `gi`/GTK imports out of modules that load before that check.
 
 ## Architecture invariants
 
@@ -32,6 +39,7 @@ Two lifetimes are deliberately separated: the GUI process owns presentation and 
 - Session names derive from stable internal terminal IDs, not project names or paths. Address sessions exactly (`-t =<name>`) for destructive operations to defeat tmux prefix matching.
 - Session lifetime must not depend on the VTE widget or GUI: never enable destroy-on-last-client-detach, never `kill-server`, never kill sessions on GUI shutdown, crash, or SIGKILL.
 - Creation order is fixed: verify directory → persist terminal identity and project association → create the tmux session → attach the VTE client. Persisting first prevents an abrupt GUI death from orphaning a live session.
+- Threading: blocking tmux work runs on `tmux.AsyncRunner` (a small thread pool); `AtermApplication._run_background` marshals results back with `GLib.idle_add`. Workers only call tmux — they never touch widgets, mutate `AppState`, or call `save_config`. Terminal creation is split accordingly: `register_terminal` persists on the GTK thread, then `create_session_for` runs in the worker, and a failure removes the persisted entry back on the GTK thread (`tests/unit/test_creation_thread.py` pins this).
 - Reconnection attaches to existing sessions and never launches a replacement shell or agent. A dead session is shown as ended, never as "recovered".
 - Config is written on change via atomic file replacement, not on exit. An unreadable or invalid config is reported and preserved; never overwrite it with an empty one.
 - Project files are written only by an explicit save from an open viewer (`specs/003-file-editing/`, constitution v2.0.0): atomic temp-file replace, permission bits preserved, no write when nothing changed, saves refused for content that did not decode as UTF-8, and unsaved edits are never discarded by an external change. Nothing else may write to a project.
@@ -62,8 +70,13 @@ No build or install step: ATerm is a flat `aterm/` package run with the system `
 
 - Run from the repository root: `python3 -m aterm`
 - Run from any directory: `bin/aterm`
-- Unit tests: `python3 -m pytest -q` (display-free; GTK layout tests skip when no display is available)
+- Install dependencies: `bin/setup --dev` (add `--acceptance` for xdotool/ydotool/clipboard/Xvfb tooling)
+- Unit tests: `python3 -m pytest -q`; one file or test: `python3 -m pytest -q tests/unit/test_tmux.py` / `... -k <name>`
+- No pytest config, conftest, linter or formatter is configured; each GTK test module gates itself with `pytestmark = pytest.mark.skipif(not _display_available(), ...)` via `Gtk.init_check()`.
+- Reproduce CI locally: `xvfb-run -a -s "-screen 0 1600x1000x24" dbus-run-session -- python3 -m pytest -q`
 - Isolated destructive testing: set `XDG_CONFIG_HOME` and `TMUX_TMPDIR` before launch, then clean up with `tmux -L aterm kill-server` **with the same `TMUX_TMPDIR`**.
+
+CI (`.github/workflows/tests.yml`) is stricter than a local run in two ways: the suite runs under Xvfb and **fails if the summary line reports any skipped test** (a skip means the display path broke), and the `launch` job runs `python3 -m aterm` for ten seconds and **fails if the app writes anything to stdout/stderr**. New GTK tests must therefore pass under Xvfb rather than skip, and runtime code must not print, log to the console, or emit GTK/GLib warnings.
 
 Verified on this machine: Python 3.12.3, PyGObject 3.48.2, GTK 3.24.41, VTE 0.76.0 (namespace 2.91), GLib 2.80.0, tmux 3.4 (a user-local wrapper at `~/.local/bin/tmux`; `/usr/bin/tmux` is absent). Ubuntu packages: `python3-gi`, `gir1.2-gtk-3.0`, `gir1.2-vte-2.91`.
 

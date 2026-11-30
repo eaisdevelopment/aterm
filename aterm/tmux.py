@@ -63,6 +63,16 @@ def _validate_directory(directory: str) -> None:
         raise ValueError(f"working directory must be absolute: {directory!r}")
 
 
+def escape_format(value: str) -> str:
+    """Neutralise tmux format expansion in a value tmux would expand.
+
+    tmux expands ``#`` formats in ``-c``, so a directory named ``#(cmd)`` runs
+    ``cmd`` and a plain ``C#Sharp`` resolves somewhere else. ``##`` is a literal
+    ``#``. Security item SEC-01.
+    """
+    return value.replace("#", "##")
+
+
 def create_session_argv(tmux_path: str, session_name: str, directory: str) -> list[str]:
     _validate_session_name(session_name)
     _validate_directory(directory)
@@ -77,7 +87,7 @@ def create_session_argv(tmux_path: str, session_name: str, directory: str) -> li
         "-s",
         session_name,
         "-c",
-        directory,
+        escape_format(directory),
     ]
 
 

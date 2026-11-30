@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="ATerm stabilization, interface and product evolution roadmap for team discussion.">
+  <title>ATerm product roadmap</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #181d24;
+      --muted: #4d5866;
+      --paper: #f6f4ee;
+      --surface: #fffdfa;
+      --line: #d9d7ce;
+      --accent: #8c3b22;
+      --green: #1f604c;
+      --night: #17222a;
+      --terminal: #101a21;
+      --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+      --mono: ui-monospace, "DejaVu Sans Mono", monospace;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-padding-top: 1.4rem; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.6 var(--sans); }
+    a { color: var(--accent); text-underline-offset: .2em; }
+    a:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; border-radius: 2px; }
+    h1, h2, h3, p, ul, ol, figure { margin: 0; }
+    h1, h2, h3 { line-height: 1.14; text-wrap: balance; }
+    p + p, ul + p, p + ul { margin-top: .8rem; }
+    li + li { margin-top: .45rem; }
+    ul, ol { padding-inline-start: 1.3rem; }
+    code { font: .92em var(--mono); overflow-wrap: anywhere; }
+    .wrap { width: min(72rem, calc(100% - 3rem)); margin-inline: auto; }
+    .skip { position: absolute; z-index: 2; top: .5rem; left: .5rem; padding: .5rem 1rem; background: var(--surface); transform: translateY(-200%); }
+    .skip:focus { transform: none; }
+    .top { border-bottom: 1px solid var(--line); background: var(--surface); }
+    .top .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .7rem 2rem; padding-block: .9rem; }
+    .wordmark { font: 700 1.2rem/1 var(--mono); letter-spacing: -.06em; }
+    .wordmark span { color: var(--accent); }
+    nav { display: flex; flex-wrap: wrap; gap: .3rem 1.25rem; font-size: .875rem; font-weight: 650; }
+    nav a { color: var(--muted); padding-block: .22rem; }
+    nav a:hover { color: var(--accent); }
+    .hero { border-bottom: 1px solid var(--line); padding-block: clamp(2.5rem, 7vw, 5.4rem) clamp(2.3rem, 5vw, 3.75rem); }
+    .hero-grid { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(15rem, 1fr); gap: clamp(1.8rem, 5vw, 4.5rem); align-items: end; }
+    .kicker { color: var(--accent); font: 700 .76rem/1.4 var(--mono); letter-spacing: .075em; text-transform: uppercase; }
+    h1 { margin-top: .65rem; font-size: clamp(2.55rem, 6.5vw, 5.45rem); letter-spacing: -.065em; }
+    .lead { max-width: 60ch; margin-top: 1.05rem; color: var(--muted); font-size: clamp(1rem, 2vw, 1.24rem); }
+    .decision { padding: 1.25rem 1.35rem; background: var(--night); color: #f7f6ef; border-radius: .65rem; }
+    .decision h2 { font-size: 1.25rem; margin-bottom: .65rem; }
+    .decision p { color: #d9e4e7; font-size: .94rem; }
+    .meta { color: var(--muted); font-size: .85rem; margin-top: 1.1rem; }
+    main { padding-bottom: 2rem; }
+    .section { padding-block: 2.45rem; border-bottom: 1px solid var(--line); }
+    .section h2 { margin: 0 0 .85rem; font-size: clamp(1.65rem, 3.4vw, 2.35rem); letter-spacing: -.042em; }
+    .intro { max-width: 78ch; color: var(--muted); margin-bottom: 1.25rem; }
+    .phase-list { display: grid; gap: .95rem; }
+    .phase { display: grid; grid-template-columns: minmax(11.25rem, .86fr) minmax(0, 2.8fr); gap: 1.35rem; background: var(--surface); border: 1px solid var(--line); border-radius: .65rem; padding: clamp(1.05rem, 3vw, 1.55rem); }
+    .phase + .phase { margin-top: 0; }
+    .phase h3 { font-size: 1.4rem; letter-spacing: -.028em; margin-top: .38rem; }
+    .phase-side p:last-child { margin-top: .45rem; color: var(--muted); font-size: .9rem; }
+    .phase-content { min-width: 0; }
+    .phase-content ul { margin-top: 0; }
+    .gate { margin-top: .9rem; padding: .7rem .9rem; border-left: .2rem solid var(--green); background: #edf4ec; }
+    .gate strong { color: var(--green); }
+    .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin-top: 1rem; }
+    .note { border: 1px solid var(--line); border-radius: .65rem; padding: 1rem 1.1rem; background: var(--surface); }
+    .note h3 { font-size: 1.12rem; letter-spacing: -.014em; margin-bottom: .55rem; }
+    .note p + p { margin-top: .6rem; }
+    .mock { margin-bottom: 1.2rem; }
+    .mockup { background: var(--night); color: #f0f2ee; border-radius: .7rem; overflow: hidden; font-size: .89rem; }
+    .mock-top { padding: .65rem .9rem; border-bottom: 1px solid #43535e; display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; }
+    .mock-body { display: grid; grid-template-columns: minmax(13.5rem, 1fr) minmax(0, 2.25fr); }
+    .mock-side { padding: .8rem .9rem; border-right: 1px solid #43535e; }
+    .mock-side strong { display: block; margin-bottom: .4rem; }
+    .mock-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .05rem .45rem; padding: .42rem .55rem; border: 1px solid transparent; border-radius: .35rem; }
+    .mock-row span:first-child { overflow-wrap: anywhere; }
+    .mock-active { background: #293942; border-color: #91cbb5; }
+    .mock-state { color: #bbdece; font-size: .8rem; }
+    .mock-state-muted { color: #c5cdd2; }
+    .mock-main { min-width: 0; padding: .8rem .9rem; background: var(--terminal); }
+    .mock-main strong { display: block; }
+    .path { color: #c5cdd2; overflow-wrap: anywhere; }
+    pre { margin: .8rem 0 .3rem; color: #d3e3de; font: .88rem/1.58 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+    figcaption { margin-top: .48rem; color: var(--muted); font-size: .85rem; }
+    .table-shell { border: 1px solid var(--line); border-radius: .65rem; background: var(--surface); }
+    .two + .table-shell { margin-top: 1rem; }
+    table { border-collapse: collapse; width: 100%; font-size: .94rem; }
+    caption { text-align: start; padding: .75rem .9rem 0; font-weight: 700; }
+    th, td { padding: .72rem .9rem; vertical-align: top; text-align: start; overflow-wrap: anywhere; }
+    thead th { color: var(--muted); font-weight: 650; }
+    tbody th, tbody td { border-top: 1px solid var(--line); }
+    tbody th { width: 24%; }
+    .sources { margin-top: .9rem; color: var(--muted); font-size: .9rem; }
+    .end .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .35rem 1rem; padding-block: 0 1.8rem; color: var(--muted); font-size: .85rem; }
+    @media (max-width: 47rem) {
+      .wrap { width: calc(100% - 2rem); }
+      .hero-grid, .two { grid-template-columns: 1fr; }
+      .phase { grid-template-columns: 1fr; gap: .9rem; }
+      .section { padding-block: 1.9rem; }
+    }
+    @media (max-width: 34rem) {
+      .mock-body { grid-template-columns: 1fr; }
+      .mock-side { border-right: 0; border-bottom: 1px solid #43535e; }
+      table { font-size: .85rem; }
+      th, td { padding: .58rem .55rem; }
+    }
+    @media print {
+      @page { size: A4; margin: 13mm; }
+      body { background: white; color: black; font-size: 10pt; line-height: 1.35; }
+      .wrap { width: 100%; }
+      nav, .skip, .end a { display: none; }
+      main { padding-bottom: .6rem; }
+      .hero, .section { padding-block: .6rem; }
+      h1 { font-size: 33pt; }
+      .section h2 { font-size: 19pt; }
+      .hero-grid, .phase { grid-template-columns: 1fr; gap: .5rem; }
+      .phase, .note { padding: .75rem; }
+      .lead { font-size: 11pt; }
+      li + li, p + p, ul + p, p + ul { margin-top: .3rem; }
+      .gate, th, td { padding: .45rem .65rem; }
+      .decision, .mockup, .mock-main, .mock-active, .gate { background: white; color: black; border: 1px solid #aaa; }
+      .decision p, .path, pre, .mock-state { color: #333; }
+      h2, h3, .phase-side { break-after: avoid; }
+      .mock, .note, .gate, li, tr { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to roadmap</a>
+  <header class="top" id="top">
+    <div class="wrap">
+      <span class="wordmark">ATerm<span>.</span></span>
+      <nav aria-label="Roadmap">
+        <a href="#roadmap">Roadmap</a>
+        <a href="#experience">Interface</a>
+        <a href="#features">Feature proposals</a>
+        <a href="#release">Release gates</a>
+        <a href="#decisions">Decisions</a>
+      </nav>
+    </div>
+  </header>
+
+  <section class="hero" aria-labelledby="title">
+    <div class="wrap hero-grid">
+      <div>
+        <p class="kicker">Product plan · 30 November 2026</p>
+        <h1 id="title">ATerm product roadmap</h1>
+        <p class="lead">Make ATerm the Ubuntu workspace for finding, watching and resuming the agent terminals you already run across local projects.</p>
+        <p class="meta">Discussion draft · ATerm 0.1.0 baseline at <code>d9636ca52ca5</code></p>
+      </div>
+      <aside class="decision" aria-labelledby="recommendation">
+        <h2 id="recommendation">Recommended release order</h2>
+        <p>Ship a focused stability patch. Follow it with a cross-project terminal switcher and recovery view. Advance monitoring and agent features when operator trials show where they save time.</p>
+      </aside>
+    </div>
+  </section>
+
+  <main class="wrap" id="main" tabindex="-1">
+    <section class="section" id="roadmap" aria-labelledby="roadmap-title">
+      <h2 id="roadmap-title">Delivery roadmap</h2>
+      <p class="intro">The existing tmux and VTE design keeps shells independent of the window. The audit reproduced four failures in workflows that combine layouts, project selection, or persistence. Each phase below has an exit gate. Sizes are relative effort estimates for discussion.</p>
+      <div class="phase-list">
+        <article class="phase">
+          <header class="phase-side">
+            <p class="kicker">First release</p>
+            <h3>Stabilize daily use</h3>
+            <p>Engineering and QA · Medium</p>
+          </header>
+          <div class="phase-content">
+            <ul>
+              <li><strong>Protect edits on layout load.</strong> Validate the target layout, then use the existing Save / Discard / Cancel flow across all open viewers before committing the replacement. Cancel or a failed save keeps the current layout and remaining edits available.</li>
+              <li><strong>Preserve a way back to live terminals.</strong> Preview which configured terminals would disappear from the new layout. Until there is a durable terminal catalog, require a recoverable snapshot before hiding a live or unverified terminal. If writing the snapshot fails, keep the active layout. Label bulk close with its actual scope and group confirmed targets by project, terminal and process. Show an explicit lookup failure when process details are unavailable.</li>
+              <li><strong>Make the launch target explicit.</strong> Disable the shared new-terminal control in group grid mode until a project is chosen. In project view, show the project in the control or adjacent header.</li>
+              <li><strong>Fix state after a failed write.</strong> Resolve project and terminal IDs against current state on rename, close and async completion. Exercise failed-write retry, stale callbacks, and create/close work in flight while changing layouts.</li>
+              <li><strong>Align release evidence.</strong> Use “Layout” for a named snapshot and “Terminal session” for a live or ended tmux session. Refresh stale README and acceptance summaries. Update the recovery instructions and capture the tested release revision.</li>
+            </ul>
+            <p class="gate"><strong>Release when</strong> the four audit reproductions pass through the normal app paths and each confirmed termination matches the displayed target. Verify that ordinary quit and a forced GUI exit leave the original live pane running.</p>
+          </div>
+        </article>
+        <article class="phase">
+          <header class="phase-side">
+            <p class="kicker">Next release</p>
+            <h3>Find and resume any managed terminal</h3>
+            <p>Product, engineering and QA · Large</p>
+          </header>
+          <div class="phase-content">
+            <ul>
+              <li><strong>Record ownership independently of layout visibility.</strong> Keep known project and terminal identities and their exact tmux associations in local durable metadata. Make the active layout a view over those records. Keep confirmed live terminals reachable from a recovery section even after loading an older layout or restarting.</li>
+              <li><strong>Build the terminal switcher and navigator together.</strong> Search across project and terminal names, disambiguate duplicate names by project path, and keep keyboard focus predictable. Use a shared view of session state so the list, grid and tabs agree.</li>
+              <li><strong>Offer explicit recovery.</strong> Show “Outside this layout” for known terminals. Enter jumps to or reattaches the same terminal. Expose a retry when discovery is unavailable, and offer “New terminal” as a separate action for ended work. Keep unmatched tmux sessions out of managed bulk close.</li>
+              <li><strong>Make migration reversible.</strong> Run against copies of existing configs and layouts. Back up metadata before migration, preserve stable IDs, and test restoring the previous version from that backup. Preserve running tmux panes when the GUI restarts during upgrade or rollback.</li>
+            </ul>
+            <p class="gate"><strong>Release when</strong> a terminal created after a saved layout stays discoverable across layout change and app restart. Its session identity and pane PID must match. Confirm that a tmux session with no verified ATerm association stays untouched.</p>
+          </div>
+        </article>
+        <article class="phase">
+          <header class="phase-side">
+            <p class="kicker">Follow-up release</p>
+            <h3>Improve the monitoring workspace</h3>
+            <p>Design, engineering and QA · Medium</p>
+          </header>
+          <div class="phase-content">
+            <ul>
+              <li><strong>Restore where the operator left off.</strong> Remember the last selected project and terminal as UI state. Open the switcher or project view if the previous terminal is missing, and show its ended state if still recorded.</li>
+              <li><strong>Focus and return in the grid.</strong> Let the operator maximize a tile and restore the same arrangement. Make Files collapsible, show the focused project and terminal, and let the operator pin a small viewing set if the grid trial supports it.</li>
+              <li><strong>Improve onboarding and recovery guidance.</strong> Put “Add Project” in the empty state. Offer validated last-good config recovery with explicit confirmation, retain the original file for diagnosis, and explain what remains possible after tmux server loss.</li>
+            </ul>
+            <p class="gate"><strong>Release when</strong> keyboard-only operators can switch, maximize, restore and return to input with the same streaming pane. Spot-check narrow windows, long and duplicate names, 200% scaling, and accessibility labels.</p>
+          </div>
+        </article>
+        <article class="phase">
+          <header class="phase-side">
+            <p class="kicker">Discovery</p>
+            <h3>Test attention and review flows</h3>
+            <p>Product research and design · Small prototypes</p>
+          </header>
+          <div class="phase-content">
+            <ul>
+              <li>Trial a manual <strong>Needs attention</strong> marker and “Jump to next marked terminal” before exploring any event integration. Observe if operators actually return through the marked list during a mixed-agent work session.</li>
+              <li>Interview operators about handoff to their existing editor, task launch repetition, and project or worktree setup. Pick the most common problem with an observable baseline and prototype one flow.</li>
+            </ul>
+            <p class="gate"><strong>Advance when</strong> a pilot demonstrates a repeatable reduction in missed or delayed follow-ups and the owner approves the proposed product behavior.</p>
+          </div>
+        </article>
+      </div>
+      <p class="sources"><a href="../tests/audit/code_audit_codex.md">Codex audit and reproductions</a> · <a href="../docs/backlog-plan.md#status">Previously completed stabilization</a> · <a href="../specs/002-saved-sets/spec.md">Current saved-set contract</a></p>
+    </section>
+
+    <section class="section" id="experience" aria-labelledby="experience-title">
+      <h2 id="experience-title">Proposed interface</h2>
+      <p class="intro">Keep the project tree as the home for organizing work. A global switcher provides a faster route to a named terminal, and the workspace header gives the current input destination a consistent place in both tabs and grid.</p>
+      <figure class="mock">
+        <div class="mockup">
+          <div class="mock-top"><strong>Layout · Daily work</strong><span>Find Terminal · New Terminal in Billing API</span></div>
+          <div class="mock-body">
+            <div class="mock-side">
+              <strong>Terminals by project</strong>
+              <div class="mock-row mock-active"><span>Billing API / Migration</span><span class="mock-state">Attached</span></div>
+              <div class="mock-row"><span>Billing API / Logs</span><span class="mock-state mock-state-muted">Detached</span></div>
+              <div class="mock-row"><span>Worker / Queue tests</span><span class="mock-state mock-state-muted">Ended</span></div>
+              <div class="mock-row"><span>CLI / Packaging</span><span class="mock-state mock-state-muted">Outside layout</span></div>
+            </div>
+            <div class="mock-main">
+              <strong>Billing API / Migration · Input focused</strong>
+              <span class="path"><code>~/projects/billing-api</code> · Project directory</span>
+              <pre>✓ Migration checks passed
+✓ Database tests passed
+$ ▍</pre>
+            </div>
+          </div>
+        </div>
+        <figcaption>Illustrative project view. Example terminal output and labels are static. “Outside layout” describes visibility and can accompany an attachment state.</figcaption>
+      </figure>
+      <div class="two">
+        <article class="note">
+          <h3>Navigation and focus</h3>
+          <p>Open Find Terminal with a menu command and a shortcut tested with real shell and TUI input. Type a project or terminal name, use the arrow keys, and press Enter to focus that terminal. Escape returns to the prior focus. Reattaching or opening a file in the background preserves the active input target.</p>
+          <p>Expose detach or hide separately from ending a session. Confirm destructive actions with the project, terminal and available process details. Put a visible focus ring and text label on the active grid tile.</p>
+        </article>
+        <article class="note">
+          <h3>Session status and attention</h3>
+          <p><strong>Connecting</strong> means an attach is in progress. <strong>Attached</strong> means the VTE client is attached. <strong>Detached</strong> means a live session is confirmed and the local client is absent. <strong>Ended</strong> means successful discovery found no live pane for that identity. <strong>Unknown</strong> means discovery was inconclusive.</p>
+          <p>Show layout visibility and manual attention as separate labels. Use text and accessible names with color, and never infer agent progress from a quiet pane or a running shell.</p>
+        </article>
+      </div>
+      <p class="sources">Interaction references for cross-project navigation and jumping to attention. <a href="https://code.visualstudio.com/docs/agents/run/agents-window">VS Code Agents window</a> · <a href="https://cmux.com/docs/notifications">cmux notifications</a></p>
+    </section>
+
+    <section class="section" id="features" aria-labelledby="features-title">
+      <h2 id="features-title">Feature proposals</h2>
+      <p class="intro">Each proposal has an operator problem and a condition for investment. The constitution requires owner approval for new behavior. Excluded categories need a scope decision and any applicable amendment before implementation.</p>
+      <div class="table-shell">
+        <table>
+          <caption>Proposed feature backlog</caption>
+          <thead><tr><th scope="col">Feature</th><th scope="col">First useful version</th><th scope="col">When to proceed</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Recent and pinned terminals</th><td>Switch to the last used terminal or pin a few project-critical terminals in the switcher.</td><td>After the switcher trial, if operators repeatedly return to the same small set.</td></tr>
+            <tr><th scope="row">Manual attention list</th><td>Mark, clear and jump to a live terminal. A manual mark has no execution side effect.</td><td>Prototype after navigation works. Measure follow-up time and stale marks during a real work session.</td></tr>
+            <tr><th scope="row">Editor handoff</th><td>Open the selected project in an existing editor and copy the path of a relevant file. Keep the current lightweight viewer for inspection and small edits.</td><td>Test with recurring review handoffs before considering any built-in diff or Git feature.</td></tr>
+            <tr><th scope="row">Local diagnostics</th><td>Show config health, tmux reachability and managed terminal counts. Let the operator explicitly copy a diagnostic summary with private paths and process arguments omitted.</td><td>Prioritize if recovery reports are hard to diagnose without shell commands. Keep diagnostics local by default.</td></tr>
+            <tr><th scope="row">Explicit desktop alerts</th><td>Explore a local, opt-in notification from an explicitly configured event. A notification jumps to the originating terminal and never sends input.</td><td>Separate scope decision after the attention pilot. Test provenance, deduplication and quiet behavior before shipping.</td></tr>
+            <tr><th scope="row">Launch presets and worktrees</th><td>Research whether repeated setup or managing separate working directories is a frequent enough problem to justify guided setup. Existing directories can already be added as projects.</td><td>Separate scope decisions. Require operator evidence and an approved spec for command execution or Git operations.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="sources">Provider accounts, autonomous prompt dispatch, remote execution, project indexing and a full editor remain outside this roadmap. <a href="../.specify/memory/constitution.md#L56">Current scope and change process</a></p>
+    </section>
+
+    <section class="section" id="release" aria-labelledby="release-title">
+      <h2 id="release-title">Engineering and release gates</h2>
+      <div class="two">
+        <article class="note">
+          <h3>Keep session truth close to the model</h3>
+          <p>Keep GTK coordinating presentation and make session ownership, identity resolution and status projection testable outside widgets. Serialize lifecycle mutations on the GTK thread and run bounded tmux discovery and process queries off that thread. Use generation or identity checks to reject stale completions. Reconcile the observed result after partial failure and retain records for surviving sessions.</p>
+          <p>Keep the dedicated tmux server, exact per-session termination, real PTYs and bounded output. Assemble the visible confirmation from the same target set consumed by the close action. Revalidate ownership when applying it. <a href="../.specify/memory/constitution.md#L98">Terminal lifetime contract</a></p>
+        </article>
+        <article class="note">
+          <h3>Release from a repeatable checklist</h3>
+          <p>Run display-free tests and the X11 CI suite with its launch smoke, then exercise the critical flows on native Wayland. Cover real PTY resize, clipboard, ordinary quit, GUI kill, server loss and recovery. Record commit, application version, display server and input method alongside the evidence.</p>
+          <p>Test upgrade and rollback with an isolated config and tmux socket. Verify the <code>stable</code> checkpoint and configuration restore procedure before promoting a release. Keep the release notes clear about layout behavior and the limits of recovery. <a href="../.github/workflows/tests.yml">CI workflow</a> · <a href="../tests/acceptance/results.md">Acceptance evidence</a></p>
+        </article>
+      </div>
+      <div class="table-shell">
+        <table>
+          <caption>Proposed measurements</caption>
+          <thead><tr><th scope="col">Measure</th><th scope="col">Method</th><th scope="col">Gate</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Safety and recovery</th><td>A dirty file, two layouts, one new hidden terminal and a forced write or kill failure. Capture pane identity, stored state and the confirmed target set.</td><td>Zero lost edits without consent, silent ownership loss, or wrong-target actions in the release scenarios.</td></tr>
+            <tr><th scope="row">Find and resume</th><td>Start with 3–5 operators, 6 projects and 24 terminals. Use the same named-terminal task on the baseline and candidate release. Include similar names and keyboard-only navigation.</td><td>Proposed target of a median of 3 seconds to resume a named visible terminal and zero wrong-target actions in the trial. Adjust the time target after measuring the baseline.</td></tr>
+            <tr><th scope="row">Scale and responsiveness</th><td>Record launch to first usable terminal, switch latency, GUI and tmux memory, attachment count and idle CPU at 12, 24 and 48 sessions on the same host. Record idle and steady terminal output workloads separately.</td><td>Agree on budgets from the baseline. Try selective attachment only if measurements show a material cost and a same-pane resume stays fast.</td></tr>
+            <tr><th scope="row">Operator comprehension</th><td>Ask operators to identify where a keypress will go, what “Detached” means and which sessions bulk close would end before confirming it.</td><td>Every trial participant correctly names the input and close targets. Revise wording or focus treatment where they hesitate or misidentify a target.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="sources">Baseline evidence from the audit was 397 passing tests on both native Wayland and X11/Xvfb. The recorded 12-terminal resource observation describes an earlier build and serves as context for the new baseline. <a href="../tests/audit/code_audit_codex.md#evidence-and-limits">Audit verification</a> · <a href="../docs/verification-report.md#resource-use-measured-2026-11-30">Existing resource observation</a></p>
+    </section>
+
+    <section class="section" id="decisions" aria-labelledby="decisions-title">
+      <h2 id="decisions-title">Decisions for the team</h2>
+      <ol>
+        <li><strong>Approve the stability patch scope.</strong> Confirm the four audit fixes and reproducible release evidence as the first merge sequence. Begin with the dirty-layout regression and then the wrong-project launch regression while the layout recovery approach is reviewed.</li>
+        <li><strong>Decide which sessions layouts own.</strong> Recommend a single catalog of verified ATerm-managed terminals, with layouts controlling visibility. Keep the bulk quit action scoped to the listed terminals. Decide explicitly whether it should include terminals outside the active layout once recovery ships.</li>
+        <li><strong>Choose a pilot workflow and reviewers.</strong> Ask a regular operator to supply a representative multi-project setup and an existing launch, switch and review routine. Assign a product reviewer for interaction decisions and a QA owner for native-display evidence.</li>
+        <li><strong>Agree on the feature boundary.</strong> Approve the switcher, last active context and grid controls as separate scope decisions. Revisit integrations only after observing where existing terminal workflows still require manual supervision.</li>
+      </ol>
+    </section>
+  </main>
+
+  <footer class="end">
+    <div class="wrap"><span>ATerm product roadmap · Discussion draft</span><a href="#top">Back to top</a></div>
+  </footer>
+</body>
+</html>

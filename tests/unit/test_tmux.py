@@ -368,3 +368,41 @@ def test_session_gone_does_not_mask_permission_errors():
         is False
     )
     assert session_gone(0, "can't find session: x\n") is False
+
+
+def test_a_directory_name_cannot_inject_a_tmux_format_command(tmp_path):
+    """Regression (SEC-01): tmux expands formats in -c, so '#' must be escaped."""
+    from aterm.tmux import create_session_argv
+
+    hostile = str(tmp_path / "#(touch /tmp/aterm-sec-test)")
+    argv = create_session_argv("/usr/bin/tmux", "aterm_t_sec", hostile)
+
+    assert argv[-1] == hostile.replace("#", "##"), argv[-1]
+
+
+def test_a_real_hash_name_still_reaches_tmux_as_the_same_directory(tmp_path):
+    """Escaping must not stop ordinary '#' names from opening in the right place."""
+    import shutil
+    import subprocess
+
+    from aterm.tmux import create_session_argv, resolve_tmux_path
+
+    tmux = shutil.which("tmux") or resolve_tmux_path()
+    if not tmux:
+        return
+    directory = tmp_path / "C#Sharp"
+    directory.mkdir()
+    socket_dir = tmp_path / "sock"
+    socket_dir.mkdir()
+    argv = create_session_argv(tmux, "aterm_t_sec2", str(directory))
+    env = {"TMUX_TMPDIR": str(socket_dir), "PATH": "/usr/bin:/bin"}
+    created = subprocess.run(argv, capture_output=True, text=True, env=env, timeout=10)
+    try:
+        assert created.returncode == 0, created.stderr
+        shown = subprocess.run(
+            [tmux, "-L", "aterm", "display-message", "-p", "-t", "aterm_t_sec2:", "#{pane_current_path}"],
+            capture_output=True, text=True, env=env, timeout=10,
+        )
+        assert shown.stdout.strip() == str(directory)
+    finally:
+        subprocess.run([tmux, "-L", "aterm", "kill-server"], capture_output=True, env=env, timeout=10)
