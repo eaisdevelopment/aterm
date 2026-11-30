@@ -285,6 +285,25 @@ def ergonomics_options_argv(tmux_path: str) -> list[str]:
     return argv
 
 
+def classify_session_probe(result: CommandResult | None) -> str:
+    """Decide what a failed creation meant, from an exact has-session answer.
+
+    ``"present"`` - the session exists; the creation failed for another reason.
+    ``"missing"`` - the server answered and has no such session: definite failure.
+    ``"unknown"`` - timeout, unreachable server, or an answer that decides nothing.
+    """
+    if result is None:
+        return "unknown"
+    if result.returncode == 0:
+        return "present"
+    if is_no_server(result.returncode, result.stderr):
+        return "unknown"
+    text = (result.stderr or "").lower()
+    if "can't find session" in text or "no such session" in text:
+        return "missing"
+    return "unknown"
+
+
 def parse_session_list(stdout: str) -> list[str]:
     """Return session names from ``list-sessions -F '#{session_name}'``."""
     if not stdout:

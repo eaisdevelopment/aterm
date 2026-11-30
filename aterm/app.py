@@ -68,6 +68,7 @@ from aterm.tmux import (  # noqa: E402
     descendant_commands,
     discover_sessions,
     ensure_server_options,
+    classify_session_probe,
     has_session_argv,
     is_no_server,
     kill_session_argv,
@@ -1466,26 +1467,84 @@ class AtermApplication(Gtk.Application):
             if live is not None:
                 self._attach_terminal(*live)
         else:
-            # The identity was persisted before the session was attempted, so a
-            # failure must remove it here, on the GTK thread. Resolve it by ID:
-            # a configuration write that failed in the meantime would have
-            # replaced the state with a copy this callback does not hold.
+            # An exception is not proof the session is absent: new-session may
+            # have timed out after the server accepted it, or tmux may have
+            # been unreachable. Ask the server exactly, in the worker, and
+            # decide on the answer (STB-07). The identity was persisted before
+            # the attempt, so a definite failure has to remove it here.
             live = self._live_terminal(terminal) if terminal is not None else None
-            if live is not None:
-                project, terminal = live
-                if terminal in project.terminals:
-                    project.terminals.remove(terminal)
-                    try:
-                        save_config(self.config_path, self.state)
-                    except ConfigError as exc:
-                        dialogs.show_error(
-                            self.window, "Cannot save configuration", str(exc)
-                        )
-            self.navigator.load(self.state)
-            dialogs.show_error(
-                self.window, "Could not create terminal", str(outcome)
+            if live is None:
+                self.navigator.load(self.state)
+                dialogs.show_error(
+                    self.window, "Could not create terminal", str(outcome)
+                )
+                return False
+            project, terminal = live
+            if not self.tmux_path:
+                self._keep_terminal_as_unknown(project, terminal)
+                dialogs.show_error(
+                    self.window,
+                    "Could not create terminal",
+                    f"{outcome}\n\ntmux is unavailable, so ATerm cannot check "
+                    "whether the session exists. The terminal is kept as "
+                    "unverified; use Retry on its tab.",
+                )
+                return False
+            self._run_background(
+                lambda: run_metadata(
+                    has_session_argv(self.tmux_path, terminal.session_name)
+                ),
+                self._finish_creation_check,
+                project,
+                terminal,
+                outcome,
             )
         return False
+
+    def _finish_creation_check(
+        self, future, project: Project, terminal: Terminal, failure
+    ) -> bool:
+        """Classify a failed creation by asking the server, then act on it."""
+        if self._closing:
+            return False
+        live = self._live_terminal(terminal)
+        if live is None:
+            return False
+        project, terminal = live
+        try:
+            result = future.result()
+        except Exception:  # noqa: BLE001 - a failed probe decides nothing
+            result = None
+        verdict = classify_session_probe(result)
+        if verdict == "present":
+            # The session exists: attach to it. Nothing is removed or killed.
+            self._attach_terminal(project, terminal)
+            return False
+        if verdict == "missing":
+            self._forget_terminal(project, terminal)
+        else:
+            self._keep_terminal_as_unknown(project, terminal)
+        dialogs.show_error(self.window, "Could not create terminal", str(failure))
+        return False
+
+    def _forget_terminal(self, project: Project, terminal: Terminal) -> None:
+        """Remove a terminal whose session the server confirmed is absent."""
+        if terminal in project.terminals:
+            project.terminals.remove(terminal)
+            try:
+                save_config(self.config_path, self.state)
+            except ConfigError as exc:
+                dialogs.show_error(
+                    self.window, "Cannot save configuration", str(exc)
+                )
+        self.navigator.load(self.state)
+
+    def _keep_terminal_as_unknown(
+        self, project: Project, terminal: Terminal
+    ) -> None:
+        """Keep the record and show the tab as unverified, with a Retry."""
+        self._show_unknown_terminal(project, terminal)
+        self.navigator.load(self.state)
 
     def _attach_terminal(self, project: Project, terminal: Terminal) -> None:
         if self.workspace.tab_for(project.id, terminal.id) is not None:
