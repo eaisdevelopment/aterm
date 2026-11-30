@@ -250,19 +250,6 @@ def load_config(path: str | os.PathLike) -> AppState:
         raise ConfigError(path, f"invalid configuration: {exc}") from exc
 
 
-def _fsync_directory(directory: Path) -> None:
-    try:
-        fd = os.open(directory, os.O_RDONLY)
-    except OSError:
-        return
-    try:
-        os.fsync(fd)
-    except OSError:
-        pass
-    finally:
-        os.close(fd)
-
-
 def _keep_previous(path: Path) -> None:
     """Copy the current file to ``*.bak`` before it is replaced."""
     if not path.exists():
