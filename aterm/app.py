@@ -1097,15 +1097,37 @@ class AtermApplication(Gtk.Application):
         )
 
     def _collect_session_processes(self, terminals) -> dict:
-        processes: dict[str, list[str]] = {}
+        """Processes per session; None marks a lookup that failed (STB-14).
+
+        An empty list means the session is running nothing; None means ATerm
+        could not tell, and the dialog says so instead of implying an idle
+        terminal.
+        """
+        found: dict[str, list[str] | None] = {}
+        if not self.tmux_path:
+            return {terminal.session_name: None for terminal in terminals}
+        try:
+            table_result = run_metadata(process_table_argv())
+        except Exception:  # noqa: BLE001 - reported per session
+            table_result = None
+        table = None
+        if table_result is not None and table_result.returncode == 0:
+            table = parse_process_table(table_result.stdout)
         for terminal in terminals:
+            name = terminal.session_name
             try:
-                processes[terminal.session_name] = self._query_processes(
-                    terminal.session_name
-                )
-            except Exception:  # noqa: BLE001 - a process list is best effort
-                processes[terminal.session_name] = []
-        return processes
+                panes = run_metadata(list_panes_argv(self.tmux_path, name))
+            except Exception:  # noqa: BLE001
+                found[name] = None
+                continue
+            if panes.returncode != 0 or table is None:
+                found[name] = None
+                continue
+            commands: list[str] = []
+            for pid in parse_pane_pids(panes.stdout):
+                commands.extend(descendant_commands(pid, table))
+            found[name] = sorted(set(commands))
+        return found
 
     def _finish_close_all_sessions(self, future, terminals) -> bool:
         if self._closing:
@@ -1114,16 +1136,38 @@ class AtermApplication(Gtk.Application):
             processes = future.result()
         except Exception:  # noqa: BLE001
             processes = {}
-        title, detail = dialogs.close_all_sessions_text(
-            [terminal.session_name for terminal in terminals],
-            [name for names in processes.values() for name in names],
-        )
+        rows = [
+            (
+                group.name,
+                project.name,
+                terminal.name,
+                processes.get(terminal.session_name),
+            )
+            for group in self.state.groups
+            for project in group.projects
+            for terminal in project.terminals
+            if terminal.session_name in {t.session_name for t in terminals}
+        ]
+        title, detail = dialogs.close_all_sessions_text(rows)
         if not dialogs.confirm(
             self.window, title, detail, "Close Sessions and Quit"
         ):
             return False
         # Unsaved edits must be answered for before anything is destroyed.
         if not self._confirm_dirty_viewers():
+            return False
+        # The set the user confirmed must still be the set that dies: a load, a
+        # creation or a close during the dialog changes it, and killing the
+        # difference silently is exactly what this item exists to stop.
+        confirmed = sorted(t.session_name for t in terminals)
+        current = sorted(t.session_name for t in self._owned_terminals())
+        if current != confirmed:
+            dialogs.show_error(
+                self.window,
+                "Nothing was closed",
+                "The terminal list changed while the dialog was open, so ATerm "
+                "did not close anything. Try again.",
+            )
             return False
         if not self.tmux_path:
             return False

@@ -1,0 +1,127 @@
+"""Bulk close tells the truth and never kills a set the user did not confirm (STB-14)."""
+
+from __future__ import annotations
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Vte", "2.91")
+
+import pytest
+from gi.repository import Gtk
+
+from aterm import dialogs
+from aterm.app import create_application
+from aterm.config import save_config
+from aterm.model import AppState, Group, Project, Terminal
+from aterm.tmux import CommandResult
+
+
+def _display_available() -> bool:
+    result = Gtk.init_check()
+    return bool(result[0]) if isinstance(result, tuple) else bool(result)
+
+
+pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
+
+
+class _Future:
+    def __init__(self, value=None, error=None):
+        self._value, self._error = value, error
+
+    def result(self):
+        if self._error:
+            raise self._error
+        return self._value
+
+
+def _app(tmp_path):
+    app = create_application("/usr/bin/true")
+    app.tmux_path = "/usr/bin/true"
+    app.config_path = tmp_path / "aterm" / "config.json"
+    group = Group(id="g_1", name="Group")
+    projects = []
+    for index, name in ((1, "Alpha"), (2, "Beta")):
+        project = Project(id=f"p_{index}", name=name, path=str(tmp_path))
+        project.terminals = [
+            Terminal(
+                id=f"t_{index}",
+                name=f"{name} agent",
+                session_name=f"aterm_t_{index}",
+            )
+        ]
+        projects.append(project)
+    group.projects = projects
+    app.state = AppState(groups=[group])
+    save_config(app.config_path, app.state)
+    app.window = object()
+    return app
+
+
+def _inline(app, monkeypatch):
+    def runner(work, done, *args):
+        try:
+            value = work()
+        except Exception as exc:  # noqa: BLE001
+            done(_Future(error=exc), *args)
+            return
+        done(_Future(value=value), *args)
+
+    monkeypatch.setattr(app, "_run_background", runner)
+
+
+def test_the_dialog_names_project_and_terminal_with_their_processes(tmp_path, monkeypatch):
+    app = _app(tmp_path)
+    _inline(app, monkeypatch)
+    monkeypatch.setattr(
+        dialogs,
+        "confirm",
+        lambda window, title, detail, label: _capture.append((title, detail)) or False,
+    )
+    monkeypatch.setattr(
+        app,
+        "_collect_session_processes",
+        lambda terminals: {
+            "aterm_t_1": ["claude", "node"],
+            "aterm_t_2": None,
+        },
+    )
+    _capture = []
+
+    app.on_quit_and_close_sessions()
+
+    title, detail = _capture[0]
+    assert "Alpha agent: claude, node" in detail
+    assert "process list unavailable" in detail
+    assert "aterm_t_1" not in detail, "raw session names must not be shown"
+    assert "every ATerm tmux session" not in detail
+
+
+def test_a_changed_target_set_is_not_killed(tmp_path, monkeypatch):
+    """What the user confirmed must still be what is killed."""
+    app = _app(tmp_path)
+    _inline(app, monkeypatch)
+    killed = []
+    monkeypatch.setattr(app, "_kill_sessions", lambda terminals: killed.append(terminals))
+    monkeypatch.setattr(
+        app, "_collect_session_processes", lambda terminals: {}
+    )
+    monkeypatch.setattr(app, "_confirm_dirty_viewers", lambda *a, **k: True)
+
+    def confirm_and_change(window, title, detail, label):
+        # A terminal appears between the confirmation and the apply.
+        app.state.groups[0].projects[0].terminals.append(
+            Terminal(id="t_9", name="Late", session_name="aterm_t_9")
+        )
+        return True
+
+    monkeypatch.setattr(dialogs, "confirm", confirm_and_change)
+    messages = []
+    monkeypatch.setattr(
+        dialogs, "show_error", lambda *args, **kwargs: messages.append(args)
+    )
+
+    app.on_quit_and_close_sessions()
+
+    assert killed == [], "a set that grew after confirmation must not be killed"
+    assert messages
