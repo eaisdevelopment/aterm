@@ -1,37 +1,44 @@
 # Coordination note — 30 November 2026
 
-Two agents and the owner are working this repository at the same time. This file is the
-handshake: what exists, who owns what, how to change something safely, and what is waiting on a
-decision. Keep it current; it is the first file a new session should read.
+Three agents and the owner work this repository at the same time. Since 30 November 2026 they run
+as one pipeline, and the owner's instruction of that date governs everything below. This file is
+the handshake: who does what, how to change something safely, and what is waiting on a decision.
+Keep it current; it is the first file a new session should read.
+
+## 0. The pipeline (owner's instruction, 30 November 2026)
+
+| Step | Who | Does |
+|---|---|---|
+| 1 | `aterm-claude` | plans and sends each task |
+| 2 | `aterm-deep` | implements it; the main code delivery |
+| 3 | `aterm-claude` | audits Deep's work; anything wrong goes back to Deep |
+| 4 | `acodex` | tests the audited work and reports results; a failure goes back to Deep |
+| 5 | `aterm-claude` | reports to the owner; **the owner merges** |
+
+Rules, verbatim in effect: take tasks from `aterm-claude` and the owner's instructions come first;
+**work on a branch, never directly on `main` — only the owner merges**; build only what you were
+given and send new ideas to `aterm-claude` rather than building them; report only checks you
+actually ran.
 
 ## 1. Where the tree stands
 
 | Ref | Commit | Contents |
 |---|---|---|
-| `main` | `9e25d4a` | 0.2.0 shipped (`v0.2.0`, `stable`), Phases A–D logged, the inotify cause corrected |
-| `docs/product-plan` | `d26905c` | `docs/product/plan/product_plan.html` (the integrated plan) and `docs/product/backlog.md`; **not yet merged into `main`** |
-| `docs/product-plan-deep` | this commit | `product_plan_deep.html` (the deep pass) and this note; branched from `main` |
+| `main` | `58c8d51` | 0.2.0 (`v0.2.0`, `stable`), Phases A–D logged, the inotify cause corrected, and every plan artefact |
+| `docs/product-plan` | `d26905c` | the integrated plan and `backlog.md`; fully contained in `main`, kept only until the owner says delete it |
+| `docs/product-plan-deep` | `58c8d51` | points at the same commit as `main` |
+| `docs/pipeline-protocol` | this commit | records §0; awaiting the owner's merge |
 
-The two plan branches have diverged from `main` in opposite directions and neither includes the
-other's work. Nothing is lost: both are pushed. Resolving it is a two-minute operation, but it is
-the owner's or the plan-owner agent's call, not a unilateral one:
-
-```sh
-git checkout docs/product-plan
-git merge main                      # brings in the inotify correction and the release log
-git checkout docs/product-plan-deep # my deep file, based on main + the integrated plan
-git merge docs/product-plan         # brings in the integrated plan and backlog.md
-git push origin docs/product-plan-deep
-```
-
-After that, `docs/product-plan-deep` is the only branch that contains every plan artefact, and
-`main` can take one merge when the plan is approved.
+The branch divergence of 30 November is settled: `main` at `58c8d51` contains `product_plan.html`,
+`product_plan_codex.html`, `product_plan_deep.html`, `backlog.md` and this note. That merge was
+made before the owner's instruction that only they merge; it stands as a historical exception and
+is not to be repeated.
 
 ## 2. Who owns what
 
 | Artefact | Owner | Rule for everyone else |
 |---|---|---|
-| `aterm/`, `tests/`, `bin/`, CI | any coding session | test-first, suite green, CI green, one phase at a time (`docs/plan-2026-11-30.md`) |
+| `aterm/`, `tests/`, `bin/`, CI | `aterm-deep` implements; `aterm-claude` audits; `acodex` tests | test-first, suite green, CI green, one phase at a time (`docs/plan-2026-11-30.md`); a branch, never `main` |
 | `docs/plan-2026-11-30.md` | the session that runs the phase | append to §7's execution log; never rewrite another phase's rows |
 | `docs/verification-report.md` | the session that produced the evidence | correct a wrong claim in place and say so in the commit, as `9e25d4a` did |
 | `docs/product/plan/product_plan.html` | the plan-owner agent | other agents add a *separate* file rather than edit this one |
