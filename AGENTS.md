@@ -19,6 +19,8 @@ The package is flat at the repository root so `python3 -m aterm` runs without in
 - `aterm/icons.py`, `packaging/icons/` — the app mark (16–512 px) and the GTK default-icon wiring.
 - `bin/aterm` — launcher; `packaging/aterm.desktop.in` — desktop entry template.
 - `tests/unit/` — pytest suite; `tests/acceptance/` — manual A–F checklists and results.
+  `tests/unit/conftest.py` holds the opt-in isolation fixtures (`isolated_env`, `tmux_binary`,
+  `live_server`); `tests/unit/test_live_tmux.py` is the real-tmux gate that uses them.
 
 Keep configuration/model/tmux logic separate from widget code. Do not add abstractions for hypothetical platforms.
 

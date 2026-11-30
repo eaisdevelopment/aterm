@@ -50,7 +50,14 @@ def test_a_session_and_its_pane_survive_the_client_being_sigkilled(
         start_new_session=True,
     )
     try:
-        time.sleep(0.5)
+        # Without this the test would pass if the client never attached at all.
+        attached = ""
+        for _ in range(20):
+            attached = live_server.run("list-clients", "-t", "=" + name).stdout.strip()
+            if attached:
+                break
+            time.sleep(0.1)
+        assert attached, "no client attached, so the SIGKILL proves nothing"
         os.killpg(os.getpgid(client.pid), signal.SIGKILL)
         client.wait(timeout=10)
     finally:
