@@ -197,3 +197,24 @@ def test_a_dirty_viewer_cancel_also_releases_the_guard(tmp_path, monkeypatch):
     app.on_quit_and_close_sessions()
 
     assert app._bulk_pending is False
+
+
+def test_unrelated_callbacks_still_run_while_the_guard_is_held(tmp_path, monkeypatch):
+    """The guard admits close operations only; a tab must still update."""
+    app = _app(tmp_path)
+    project = app.state.groups[0].projects[0]
+    terminal = project.terminals[0]
+    tab = object()
+    monkeypatch.setattr(app.workspace, "tab_for", lambda pid, tid: tab)
+    scheduled = []
+    monkeypatch.setattr(
+        app, "_run_background", lambda work, done, *args: scheduled.append(work)
+    )
+    app._bulk_pending = True
+
+    # A terminal exit reaches its state check, which reaches the worker.
+    app._on_terminal_exit(project, terminal, 0)
+    app._check_session_state(project, terminal, tab, None)
+
+    assert len(scheduled) == 2, "both the exit and the check must still run"
+    assert app._bulk_pending is True, "the guard is not released by a tab update"
