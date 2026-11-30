@@ -22,6 +22,8 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gio, GLib  # noqa: E402
 
+from aterm import watchcap  # noqa: E402
+
 TIMEOUT_MS = 1500
 
 _result: bool | None = None
@@ -33,6 +35,16 @@ def host_delivers_monitor_events() -> bool:
     if _result is not None:
         return _result
     directory = tempfile.mkdtemp(prefix="aterm-monitor-probe-")
+    # First the same question the application asks its viewer, so the gate and
+    # the product cannot disagree about whether a watch is available.
+    ok, _message = watchcap.can_watch(directory)
+    if not ok:
+        _result = False
+        try:
+            os.rmdir(directory)
+        except OSError:
+            pass
+        return _result
     path = os.path.join(directory, "probe.txt")
     with open(path, "w", encoding="utf-8") as handle:
         handle.write("before\n")
@@ -65,9 +77,10 @@ def host_delivers_monitor_events() -> bool:
 
 
 REASON = (
-    "GIO delivers no file-monitor events on this host, so an external change "
-    "cannot be observed: the per-user inotify watch quota is exhausted "
-    "(check /proc/<pid>/fdinfo for inotify watches, or close editors with a "
-    "file watcher). This is an environment limit, not a defect in ATerm, and "
-    "CI runs this test with the no-skip rule."
+    "No inotify watch can be placed on this host, so an external change cannot "
+    "be observed: inotify_add_watch fails with ENOSPC because the per-user "
+    "watch quota is used up (fs.inotify.max_user_watches; check "
+    "/proc/<pid>/fdinfo for the holders, or close editors that watch files). "
+    "This is an environment limit, not a defect in ATerm, and CI runs this "
+    "test with the no-skip rule."
 )

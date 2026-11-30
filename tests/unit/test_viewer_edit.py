@@ -336,6 +336,31 @@ def test_an_external_reload_clears_the_undo_history(tmp_path):
         tab.destroy()
 
 
+def test_an_unavailable_watch_is_reported_persistently(tmp_path, monkeypatch):
+    """QLT-53: when no watch can be placed, the viewer must say so and keep saying it."""
+    from aterm import watchcap
+
+    path = tmp_path / "notes.txt"
+    path.write_text("start\n", encoding="utf-8")
+    monkeypatch.setattr(
+        watchcap, "can_watch", lambda directory: (False, watchcap.QUOTA_MESSAGE)
+    )
+
+    tab = ViewerTab(str(path), "start\n")
+    try:
+        assert tab.watch_warning.get_visible() is True
+        assert "file-watch limit" in tab.watch_warning.get_text()
+        assert "max_user_watches" in tab.watch_warning.get_text()
+        # Nothing else changes: the file still opens and edits still work.
+        assert tab.text() == "start\n"
+        buffer = tab.text_view.get_buffer()
+        buffer.insert(buffer.get_end_iter(), "more\n")
+        assert tab.is_dirty() is True
+        assert tab.watch_warning.get_visible() is True
+    finally:
+        tab.destroy()
+
+
 def test_a_discard_reload_also_clears_redo(tmp_path):
     path, tab = _editing_tab(tmp_path)
     try:
@@ -348,3 +373,42 @@ def test_a_discard_reload_also_clears_redo(tmp_path):
         assert tab.redo() is False
     finally:
         tab.destroy()
+def test_the_warning_survives_a_save_and_clears_when_a_watch_is_possible(
+    tmp_path, monkeypatch
+):
+    from aterm import watchcap
+
+    path = tmp_path / "notes.txt"
+    path.write_text("start\n", encoding="utf-8")
+    state = {"ok": False}
+    monkeypatch.setattr(
+        watchcap,
+        "can_watch",
+        lambda directory: (True, None) if state["ok"] else (False, watchcap.QUOTA_MESSAGE),
+    )
+    tab = ViewerTab(str(path), "start\n")
+    try:
+        buffer = tab.text_view.get_buffer()
+        buffer.insert(buffer.get_end_iter(), "more\n")
+        tab.save()
+        assert tab.watch_warning.get_visible() is True, "a save does not free watches"
+
+        state["ok"] = True
+        tab._restart_monitor()
+
+        assert tab.watch_warning.get_visible() is False
+    finally:
+        tab.destroy()
+
+
+def test_the_capability_check_leaves_no_watch_behind(tmp_path):
+    """QLT-53: the probe must not consume the very resource it is measuring."""
+    from aterm import watchcap
+
+    before = len(os.listdir("/proc/self/fd"))
+    for _ in range(20):
+        ok, _message = watchcap.can_watch(str(tmp_path))
+        assert ok is True
+    after = len(os.listdir("/proc/self/fd"))
+
+    assert after <= before + 1, "the check leaked descriptors"
