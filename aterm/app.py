@@ -507,11 +507,15 @@ class AtermApplication(Gtk.Application):
                     "\n\nAt least one of them is in no saved layout, so saving "
                     "the current one first is offered."
                 )
-        if not dialogs.ask_load_layout(
+        choice = dialogs.ask_load_layout(
             self.window, f'Load layout "{name}"?', detail, save_first
-        ):
-            return
-        if save_first and not self._save_layout_before_load():
+        )
+        # Three outcomes, not two: the dialog offers a save-first button and a
+        # plain one, and choosing the plain one must not save (acodex finding).
+        if choice == "save":
+            if not self._save_layout_before_load():
+                return
+        elif choice != "load":
             return
         self.load_named_set(set_id)
 

@@ -508,3 +508,28 @@ def test_a_failed_process_lookup_is_shown_as_unavailable(tmp_path, monkeypatch):
     app.on_load_set(saved.id, "Other")
 
     assert "process list unavailable" in seen[0]
+
+
+def test_load_without_saving_never_opens_the_save_prompt(tmp_path, monkeypatch):
+    """acodex: the secondary button said Load Layout and still opened Save."""
+    app, _project, _terminal = _app_with_live_terminal(tmp_path)
+    _inline(app, monkeypatch)
+    saved = save_set(app.config_path, "Other", _state("New", "p_9", "/tmp/nine"))
+    monkeypatch.setattr(
+        app_module.dialogs,
+        "ask_load_layout",
+        lambda window, title, detail, save_first: "load",
+    )
+    saves = []
+    monkeypatch.setattr(
+        app, "_save_layout_before_load", lambda: saves.append(True) or True
+    )
+    loaded = []
+    monkeypatch.setattr(
+        app, "load_named_set", lambda set_id: loaded.append(set_id) or True
+    )
+
+    app.on_load_set(saved.id, "Other")
+
+    assert saves == [], "choosing Load must not save first"
+    assert loaded == [saved.id]
