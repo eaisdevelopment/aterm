@@ -85,3 +85,19 @@ def test_the_window_restores_its_saved_size_and_is_saved_back(tmp_path):
 
     assert window.get_size() == (760, 540)
     window.destroy()
+
+
+def test_the_positioning_probe_never_raises(tmp_path):
+    import gi
+
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Vte", "2.91")
+    from gi.repository import Gtk
+
+    if not Gtk.init_check()[0]:
+        return
+
+    from aterm.app import create_application
+
+    app = create_application()
+    assert app._display_can_position() in (True, False)

@@ -166,7 +166,12 @@ class AtermApplication(Gtk.Application):
         display = Gdk.Display.get_default()
         if display is None:
             return False
-        return "X11" in display.get_class().get_type().name
+        try:
+            gi.require_version("GdkX11", "3.0")
+            from gi.repository import GdkX11
+        except (ValueError, ImportError):
+            return False
+        return isinstance(display, GdkX11.X11Display)
 
     def _current_geometry(self) -> windowstate.WindowGeometry:
         width, height = self.window.get_size()
@@ -220,7 +225,7 @@ class AtermApplication(Gtk.Application):
             return False
         try:
             windowstate.save_geometry(self._geometry_path(), self._current_geometry())
-        except OSError:
+        except Exception:  # noqa: BLE001 - geometry is cosmetic; never crash for it
             pass
         return False
 
