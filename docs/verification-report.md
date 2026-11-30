@@ -270,10 +270,12 @@ Owner-approved 2026-11-30 (`specs/006-tab-menu/`).
   refused for content that did not decode as UTF-8, and unsaved edits never discarded by an
   external change. Navigation, grouping, removal, reload and shutdown write nothing. Scans are
   on-demand and non-recursive; monitoring exists only for open viewers and stops on close.
-- **V. Mandatory interactions:** the clipboard contract is implemented and D1–D7 passed on an
-  integrated X11/Xvfb run with XTEST-injected input and a separate clipboard client. The ratified
-  requirement for **physical keyboard and mouse** evidence is not met by that run and remains
-  outstanding, as does the Wayland path. This report states that rather than claiming V complete.
+- **V. Mandatory interactions (constitution v2.2.0):** the clipboard contract is implemented.
+  D1–D7 passed on an integrated X11/Xvfb run with XTEST input and a separate clipboard client,
+  and D1, D3 and D5 additionally passed on the **native Wayland** path with  (uinput)
+  and , recorded as synthetic rather than physical. D2, D4, D6 and D7 remain
+  unexercised: they need pointer targeting, which Wayland does not expose without a way to read
+  window geometry. The report states this rather than claiming V complete.
 - No numeric memory/performance budget is presented as acceptance; the remaining gaps are
   reported rather than claimed as verified.
 

@@ -140,3 +140,22 @@ the Wayland path, remain outstanding.
   viewer-monitor tests that could not get an inotify watch because Nextcloud had exhausted the
   per-user limit (`ENOSPC`); raising `fs.inotify.max_user_watches` cleared them. Headless runs
   skip GTK-dependent tests rather than failing.
+
+### Native-input run (Wayland, synthetic) — 2026-11-30
+
+Mechanism: `ydotool` 0.1.8 (uinput) for keystrokes, `wl-clipboard` 2.2.1 as the external
+clipboard owner and reader. Display server: native Wayland (`WAYLAND_DISPLAY=wayland-0`), not
+XWayland. Commit `eb28825`. This is **not** physical input; constitution V v2.2.0 accepts input
+injected on the display path the application runs on, provided the mechanism is named.
+
+| ID | Result | Evidence |
+|---|---|---|
+| D1 | PASS (synthetic, native Wayland) | `wl-copy` owned the clipboard; `ydotool` sent Ctrl+V; the sink file contained exactly `D1_FROM_EDITOR` |
+| D3 | PASS (synthetic, native Wayland) | `cat` was interrupted by Ctrl+C with no selection: `^C` on screen, prompt returned, pane foreground is `bash` |
+| D5 | PASS (synthetic, native Wayland) | `printf 'héllo ✓' > …/d5a.txt` pasted and executed; the file contains `héllo ✓` byte-exact |
+| D2 | NOT EXERCISED | Selecting terminal text requires a pointer gesture; VTE offers no keyboard selection, and Wayland gives no window geometry to aim at |
+| D4 | NOT EXERCISED | The right-click menu is pointer-only for the same reason |
+| D6 | NOT EXERCISED | Requires opening a file viewer through the file tree, which needs pointer targeting |
+| D7 | NOT EXERCISED | Requires the Add Group dialog, which needs pointer targeting |
+
+Rows marked XTEST above remain supplemental and unchanged.
