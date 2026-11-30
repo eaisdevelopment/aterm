@@ -1,6 +1,16 @@
 <!--
 Sync Impact Report
-- Version change: 2.0.0 → 2.1.0 (2026-11-30)
+- Version change: 2.1.0 → 2.2.0 (2026-11-30)
+- Reason: the owner approved automating the clipboard acceptance rows. Principle V required
+  "real keyboard and mouse input", which no tool can provide on the owner's behalf; synthetic
+  input on the native display path is now accepted, provided the mechanism is named honestly.
+- Modified principles: V. Input must reach the application on the display path it actually runs
+  on; physical input or native-path injection both qualify. Synthetic runs must name the
+  mechanism and display server, must not be called physical, and must leave unexercised rows open.
+- Unchanged: the prohibitions (library documentation, widget demo, mocked PTY, pipe substitute,
+  non-terminal paste), the clipboard contract itself, and the reporting duty.
+- Follow-up: none.
+- Version change prior: 2.0.0 → 2.1.0 (2026-11-30)
 - Reason: the owner approved the application's "quit and close all sessions" action, which the
   2.0.0 text of principle II forbade (it permitted ending a session only by closing that
   session's own tab). This is materially expanded guidance, so it is a MINOR change.
@@ -224,9 +234,14 @@ not take down unrelated work. (§3, §7, §9)
 - Terminal-specific shortcut handling MUST be scoped to the active terminal so that ordinary
   GTK fields and the text viewer retain their normal clipboard behaviour.
 - Every mandatory behaviour MUST be established by running the real integrated GTK/VTE/tmux
-  application on Ubuntu with real keyboard and mouse input. A library's documented capability,
-  an isolated widget demo, a mocked PTY, a pipe-based substitute, or a successful paste into a
-  non-terminal field MUST NOT be accepted as evidence.
+  application on Ubuntu, driven by input delivered to that application on the display path it
+  actually runs on: a physical keyboard and mouse, or synthetic input injected into the same
+  native display path (XTEST on X11, uinput/ydotool on Wayland). A library's documented
+  capability, an isolated widget demo, a mocked PTY, a pipe-based substitute, or a successful
+  paste into a non-terminal field MUST NOT be accepted as evidence.
+- When synthetic input is used, the record MUST name the mechanism and the display server, MUST
+  NOT be labelled "physical", and MUST list any interaction it could not exercise (for example a
+  pointer gesture whose target cannot be located). A row that was not exercised MUST remain open.
 - Smaller automated tests MAY supplement this evidence but MUST NOT substitute for it.
 - The verification report MUST state the environment and display server tested (X11 or Wayland
   when both are available), the tests performed and their results, and the tests not performed,
@@ -312,4 +327,4 @@ integrated desktop session. (§6, §10, §11)
 - **Ratification**: amendments are ratified when merged with an updated version line. The
   current version is the authority for the next Constitution Check.
 
-**Version**: 2.1.0 | **Ratified**: 2026-11-27 | **Last Amended**: 2026-11-30
+**Version**: 2.2.0 | **Ratified**: 2026-11-27 | **Last Amended**: 2026-11-30

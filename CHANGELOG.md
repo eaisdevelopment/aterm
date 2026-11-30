@@ -36,6 +36,12 @@ All notable changes to ATerm are recorded here. The format follows
 - **Saving a symlinked file writes through the link.** The save resolves the symlink first;
   `os.replace` onto the link path was turning a symlink into a regular file.
 
+### Changed
+
+- **Constitution V (v2.2.0)** now accepts synthetic input delivered on the display path the
+  application actually runs on (XTEST on X11, uinput/ydotool on Wayland), provided the record
+  names the mechanism, does not describe it as physical, and leaves unexercised rows open.
+
 ### Added
 
 - **`bin/setup`** installs the system dependencies (`--dev` for the test tools, `--acceptance` for

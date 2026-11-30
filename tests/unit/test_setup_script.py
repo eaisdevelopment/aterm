@@ -31,6 +31,7 @@ def test_the_acceptance_set_includes_native_wayland_clipboard_capture():
     """wl-clipboard is what makes the physical D1-D7 evidence capture possible."""
     packages = _packages("--acceptance")
     assert "wl-clipboard" in packages
+    assert "ydotool" in packages, "native Wayland input injection is required by V v2.2.0"
     assert {"xclip", "xdotool", "xvfb", "scrot"} <= packages
 
 

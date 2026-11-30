@@ -22,7 +22,8 @@ DEV=(
   python3-pil
 )
 ACCEPTANCE=(
-  wl-clipboard   # native Wayland clipboard capture for the physical-input rows
+  wl-clipboard   # native Wayland clipboard capture for the acceptance rows
+  ydotool        # uinput input injection on Wayland (constitution V, v2.2.0)
   xclip          # X11 clipboard client used by the automated rows
   xdotool        # XTEST input for the automated rows
   xvfb           # headless X server for the automated rows
