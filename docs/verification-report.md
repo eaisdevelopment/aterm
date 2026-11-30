@@ -32,9 +32,9 @@ available but not used. Wayland clipboard transfer and physical-keyboard input w
 | A groups/projects | A1–A5 PASS at controller level; native file chooser not clicked |
 | B terminals | B1/B2/B3/B5/B6/B7 PASS; **B4 PASS** — Codex and Claude Code both ran interactively and replied |
 | C persistence | C1–C7 PASS (C1–C5 owner-run on Wayland with 12/12 sessions and pane shell PIDs surviving close/relaunch and SIGKILL, one unexplained foreground-PID difference; C6/C7 automated on X11 with no recovery or recreation) |
-| D clipboard | **D1–D7 PASS on X11/Xvfb** with XTEST-injected input and a separate `xclip` client; Wayland clipboard and the Constitution V physical keyboard/mouse requirement remain open |
-| E files | E1–E7 PASS; E8 editing PASS — owner edited and saved a real project file on 2026-11-27, 24 automated tests |
-| F config | F1 PASS, F2 PASS, F3 PARTIAL (heuristic review; tab-label fix; owner sign-off outstanding), F4 PASS |
+| D clipboard | D1–D7 PASS: five rows with injected input (XTEST on X11; `ydotool` on native Wayland) and four rows performed by the owner with a real keyboard and mouse on Wayland (D2 mouse selection, D4 right-click menu, D6 viewer→terminal, D7 Unicode into the UI) |
+| E files | E9 grid PASS (owner visual check 2026-11-30); E1–E7 PASS; E8 editing PASS — owner edited and saved a real project file on 2026-11-27, 24 automated tests |
+| F config | F1 PASS, F2 PASS, F3 PASS (owner sign-off 2026-11-30), F4 PASS |
 | S supplemental | S1/S2/S3 PASS |
 
 **Reconnection identity:** a whole-GUI close/relaunch and a `kill -9`/relaunch were performed.

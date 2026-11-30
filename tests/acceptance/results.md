@@ -96,7 +96,7 @@ the Wayland path, remain outstanding.
 | E6 | PASS | Binary file opened an error viewer without affecting terminals |
 | E7 | PASS | Instrumented scan counted only the project root; no nested directory scan; no project-wide monitor |
 | E8 | PASS | Editing (`specs/003-file-editing/`): owner edited and saved a real project file in the running app on Wayland on 2026-11-27 ("file edit works"). Automated coverage: atomic save, permissions preserved, no write when unchanged, `●` dirty marker, Save/Discard/Cancel on close, Overwrite/Reload/Cancel on conflict — 24 tests |
-| E9 | PENDING | Group grid (`specs/005-terminal-grid/`): the grid icon on a group row tiles all of its terminals; 4 → 2×2, 6 → 3×2; resizing reflows; terminals keep running; **Back to tabs** restores each to its tab. Covered by 23 tests; **owner visual check outstanding** |
+| E9 | PASS | Owner clicked the group's grid icon: terminals tiled, the short last row filled the width, resizing reflowed the tiles, and re-entering the grid after **Back to tabs** left no blank terminal |
 
 ## F. Configuration and usability
 
@@ -104,7 +104,7 @@ the Wayland path, remain outstanding.
 |---|---|---|
 | F1 | PASS | A new alfa terminal was created, the GUI was `kill -9`ed immediately afterwards, and the relaunch showed the tab with its live session; config contained all 12 terminals |
 | F2 | PASS | Malformed config reported and preserved byte-for-byte (unit tests) |
-| F3 | PARTIAL | Heuristic review: terminal tab labels collapsed to “…” at every size because an ellipsizing label has near-zero minimum width; fixed by pinning the requested width to the name (capped at 24). Toolbar labels, empty state, and close affordances read clearly. Owner interactive sign-off remains (`evidence/f3-tab-labels.png`) |
+| F3 | PASS | Owner sign-off 2026-11-30: tab labels readable (no `…`), toolbars, empty state and close affordances accepted on the running application (`evidence/f3-tab-labels.png`) |
 | F4 | PASS | Missing display / `gi` / typelib produce actionable messages and exit 1 (observed) |
 
 ## Supplemental
@@ -145,17 +145,18 @@ the Wayland path, remain outstanding.
 
 Mechanism: `ydotool` 0.1.8 (uinput) for keystrokes, `wl-clipboard` 2.2.1 as the external
 clipboard owner and reader. Display server: native Wayland (`WAYLAND_DISPLAY=wayland-0`), not
-XWayland. Commit `eb28825`. This is **not** physical input; constitution V v2.2.0 accepts input
-injected on the display path the application runs on, provided the mechanism is named.
+XWayland. Commit `eb28825`. D1, D3 and D5 used synthetic input on the native path; D2, D4, D6 and D7 were performed by the
+owner with a real keyboard and mouse in the same session. Constitution V v2.2.0 accepts both,
+provided the mechanism is named, and neither is described as the other.
 
 | ID | Result | Evidence |
 |---|---|---|
 | D1 | PASS (synthetic, native Wayland) | `wl-copy` owned the clipboard; `ydotool` sent Ctrl+V; the sink file contained exactly `D1_FROM_EDITOR` |
 | D3 | PASS (synthetic, native Wayland) | `cat` was interrupted by Ctrl+C with no selection: `^C` on screen, prompt returned, pane foreground is `bash` |
 | D5 | PASS (synthetic, native Wayland) | `printf 'héllo ✓' > …/d5a.txt` pasted and executed; the file contains `héllo ✓` byte-exact |
-| D2 | NOT EXERCISED | Selecting terminal text requires a pointer gesture; VTE offers no keyboard selection, and Wayland gives no window geometry to aim at |
-| D4 | NOT EXERCISED | The right-click menu is pointer-only for the same reason |
-| D6 | NOT EXERCISED | Requires opening a file viewer through the file tree, which needs pointer targeting |
-| D7 | NOT EXERCISED | Requires the Add Group dialog, which needs pointer targeting |
+| D2 | PASS (physical, Wayland) | Owner triple-clicked the printed text with the mouse, Ctrl+C, pasted into `d2.txt`: contained `COPY_ME_123` |
+| D4 | PASS (physical, Wayland) | Owner selected text with the mouse, right-clicked inside the terminal, used menu **Copy** then menu **Paste** into `d4.txt`: contained `MOUSE_COPY` |
+| D6 | PASS (physical, Wayland) | Owner selected all in the file viewer (Ctrl+A, Ctrl+C) and pasted into `d6.txt`: contained the viewer's three lines `ASD`, `ZXC`, `QWE` |
+| D7 | PASS (physical, Wayland) | Owner pasted `PastedGroupé✓` into the Add Group dialog, created it, and deleted it again; the name round-tripped through the UI |
 
 Rows marked XTEST above remain supplemental and unchanged.

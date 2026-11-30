@@ -121,10 +121,11 @@ still outstanding.
 
 ### Known limitations
 
-- Constitution V asks for **physical** keyboard and mouse evidence for the clipboard rows;
-  D1–D7 were run on X11/Xvfb with injected input and a separate clipboard client. That remains
-  open rather than claimed.
-- The F3 usability review is done (its findings were fixed) but the owner sign-off is outstanding.
+- Clipboard evidence is complete but mixed in mechanism: some rows used injected input (XTEST,
+  `ydotool`) and four were performed by the owner with a real keyboard and mouse. Each row in
+  `tests/acceptance/results.md` names its mechanism; nothing is labelled physical unless it was.
+- F3 usability was signed off by the owner on 2026-11-30, and E9 (the group grid) passed the
+  owner's visual check the same day.
 - A terminal reopened in the grid after leaving it was once reported blank in a Wayland session;
   it has not been reproduced, and the repaint nudge added for it is a mitigation, not a
   confirmed fix. See E9 in `tests/acceptance/results.md`.

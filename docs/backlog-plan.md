@@ -67,4 +67,9 @@ the evidence, and only then touch structure.
 - **P2-1 viewer ordering: done.** Disk content is recorded only when the viewer accepted it.
 - **P2-2 shared atomic write: done.** `aterm/atomicfile.py` now backs config (including the
   `config.json.bak` backup), saved sets and viewer saves.
+- **P1-2 Constitution V evidence: done.** All seven clipboard rows now have evidence: five with
+  injected input (XTEST on X11, `ydotool` on native Wayland) and four performed by the owner with
+  a real keyboard and mouse on Wayland. Constitution amended to v2.2.0 so native-path synthetic
+  input is admissible, with the mechanism named per row.
+- **P1-3 F3 sign-off and P1-4 E9 visual check: done** (owner, 2026-11-30).
 - **P2-3 creation worker: not started** — the next item.
