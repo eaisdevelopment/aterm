@@ -1,0 +1,93 @@
+#!/bin/bash
+# Install ATerm's system dependencies on Ubuntu 24.04.
+#
+#   bin/setup                 runtime packages only
+#   bin/setup --dev           runtime + test packages
+#   bin/setup --acceptance    runtime + the tools the acceptance tables use
+#   bin/setup --dev --acceptance
+#   bin/setup --list ...      print the packages instead of installing
+#
+# Everything comes from the distribution: ATerm deliberately has no pip or venv
+# step (PEP 668 blocks system pip on Ubuntu 24.04).
+set -euo pipefail
+
+RUNTIME=(
+  python3-gi
+  gir1.2-gtk-3.0
+  gir1.2-vte-2.91
+  tmux
+)
+DEV=(
+  python3-pytest
+  python3-pil
+)
+ACCEPTANCE=(
+  wl-clipboard   # native Wayland clipboard capture for the physical-input rows
+  xclip          # X11 clipboard client used by the automated rows
+  xdotool        # XTEST input for the automated rows
+  xvfb           # headless X server for the automated rows
+  scrot          # screenshots for the evidence
+  dbus-x11
+)
+
+with_dev=0
+with_acceptance=0
+list_only=0
+
+for argument in "$@"; do
+  case "$argument" in
+    --dev) with_dev=1 ;;
+    --acceptance) with_acceptance=1 ;;
+    --list) list_only=1 ;;
+    -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "unknown option: $argument" >&2; exit 2 ;;
+  esac
+done
+
+packages=("${RUNTIME[@]}")
+if [ "$with_dev" -eq 1 ]; then packages+=("${DEV[@]}"); fi
+if [ "$with_acceptance" -eq 1 ]; then packages+=("${ACCEPTANCE[@]}"); fi
+
+if [ "$list_only" -eq 1 ]; then
+  printf '%s\n' "${packages[@]}"
+  exit 0
+fi
+
+if [ "$(id -u)" -eq 0 ]; then
+  APT=(apt-get)
+else
+  APT=(sudo apt-get)
+fi
+
+echo "Installing: ${packages[*]}"
+"${APT[@]}" update
+"${APT[@]}" install -y --no-install-recommends "${packages[@]}"
+
+echo
+echo "Installed versions:"
+python3 - <<'PY'
+import platform
+
+print(f"  python      {platform.python_version()}")
+try:
+    import gi
+
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Vte", "2.91")
+    from gi.repository import Gtk, Vte
+
+    print(f"  gtk         {Gtk.get_major_version()}.{Gtk.get_minor_version()}.{Gtk.get_micro_version()}")
+    print(f"  vte         {Vte.get_major_version()}.{Vte.get_minor_version()}.{Vte.get_micro_version()}")
+except (ImportError, ValueError) as exc:
+    print(f"  GI bindings missing: {exc}")
+PY
+
+if command -v tmux >/dev/null 2>&1; then
+  echo "  tmux        $(tmux -V | awk '{print $2}')"
+else
+  echo "  tmux        not found on PATH"
+fi
+
+echo
+echo "Next: bin/aterm        (run from any directory)"
+echo "      python3 -m pytest -q   (from the repository root, with --dev)"

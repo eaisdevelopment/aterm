@@ -38,6 +38,10 @@ All notable changes to ATerm are recorded here. The format follows
 
 ### Added
 
+- **`bin/setup`** installs the system dependencies (`--dev` for the test tools, `--acceptance` for
+  Xvfb/xdotool/xclip and `wl-clipboard`, `--list` to print them), then reports the versions found.
+  The README documents it; `wl-clipboard` is included because the physical clipboard evidence
+  cannot be captured with `xclip` alone.
 - **Labelled panels with an even split.** The left column now shows **PROJECTS** above **FILES**,
   and the two panes share the available height equally on first layout (336/336 in the default
   window, previously 220/452) while still being draggable and keeping a usable minimum.
