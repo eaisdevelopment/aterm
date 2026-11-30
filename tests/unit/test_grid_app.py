@@ -141,3 +141,38 @@ def test_the_add_button_names_its_target_project(tmp_path):
 
     assert project.name in app.add_terminal_button.get_label()
     assert app.add_terminal_button.get_sensitive() is True
+
+
+class _Future:
+    def __init__(self, value=None, error=None):
+        self._value, self._error = value, error
+
+    def result(self):
+        if self._error:
+            raise self._error
+        return self._value
+
+
+def test_a_creation_finishing_during_a_grid_leaves_add_insensitive(tmp_path, monkeypatch):
+    """The completion path set sensitivity directly and forgot the grid."""
+    from aterm.model import Terminal
+
+    app, group, project = _built(tmp_path)
+    app.show_group_grid(group.id)
+    monkeypatch.setattr(app, "_attach_terminal", lambda *args: None)
+    terminal = Terminal(id="t_9", name="T9")
+
+    app._finish_terminal_creation(_Future(value=terminal), project, terminal)
+
+    assert app.add_terminal_button.get_sensitive() is False
+
+
+def test_back_to_tabs_reenables_add_for_the_project(tmp_path):
+    """Leaving the grid through its own button must re-sync the control."""
+    app, group, project = _built(tmp_path)
+
+    app.show_group_grid(group.id)
+    app.workspace.exit_grid()
+
+    assert app.add_terminal_button.get_sensitive() is True
+    assert project.name in app.add_terminal_button.get_label()

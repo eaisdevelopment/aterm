@@ -60,6 +60,7 @@ class Workspace(Gtk.Stack):
         self._blank.set_line_wrap(True)
         self.add_named(self._blank, "none")
         self._grid = TerminalGrid(on_close=self.exit_grid)
+        self._on_grid_exit = None
         self._grid_group = None
         self.add_named(self._grid, "grid")
         self.set_visible_child_name("none")
@@ -113,6 +114,15 @@ class Workspace(Gtk.Stack):
         self._grid_group = None
         if reveal:
             self.show_project(self._visible_project_id)
+        # Whoever left the grid - its own button, a project switch or a file
+        # opened over it - the app has to re-sync controls that depend on it
+        # (STB-05 audit).
+        if self._on_grid_exit is not None:
+            self._on_grid_exit()
+
+    def set_on_grid_exit(self, callback) -> None:
+        """Register a callback run after the grid is left, by any route."""
+        self._on_grid_exit = callback
 
     def grid_active(self) -> bool:
         return self._grid_group is not None

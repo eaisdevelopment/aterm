@@ -120,6 +120,7 @@ class AtermApplication(Gtk.Application):
             self.on_project_selected, on_show_grid=self.show_group_grid
         )
         self.workspace = Workspace()
+        self.workspace.set_on_grid_exit(self._sync_add_terminal_button)
         self.file_tree = FileTree(
             self.on_open_file, submit=self.runner.submit_callable
         )
@@ -1444,8 +1445,7 @@ class AtermApplication(Gtk.Application):
 
         name = next_terminal_name(project)
         self._creating = True
-        if self.add_terminal_button is not None:
-            self.add_terminal_button.set_sensitive(False)
+        self._sync_add_terminal_button()
 
         # Persist the identity on this thread, before any worker exists.
         try:
@@ -1458,10 +1458,7 @@ class AtermApplication(Gtk.Application):
             )
         except Exception as exc:  # noqa: BLE001
             self._creating = False
-            if self.add_terminal_button is not None:
-                self.add_terminal_button.set_sensitive(
-                    self.state.selected_project_id is not None
-                )
+            self._sync_add_terminal_button()
             dialogs.show_error(self.window, "Could not create terminal", str(exc))
             return
 
@@ -1490,10 +1487,7 @@ class AtermApplication(Gtk.Application):
         self._creating = False
         if self._closing:
             return False
-        if self.add_terminal_button is not None:
-            self.add_terminal_button.set_sensitive(
-                self.state.selected_project_id is not None
-            )
+        self._sync_add_terminal_button()
         try:
             outcome = future.result()
         except Exception as exc:  # noqa: BLE001 - report every creation failure
