@@ -93,14 +93,14 @@ def test_a_failed_session_removes_the_persisted_terminal(tmp_path, monkeypatch):
     app, project = _app(tmp_path)
     scheduled = []
     monkeypatch.setattr(
-        app, "_run_background", lambda work, done, *args: scheduled.append((work, done))
+        app, "_run_background", lambda work, done, *args: scheduled.append((work, done, args))
     )
     errors = []
     monkeypatch.setattr(
         dialogs, "show_error", lambda parent, title, detail: errors.append(title)
     )
     app._create_terminal_tab(None)
-    work, done = scheduled[0]
+    work, done, _args = scheduled.pop(0)
     monkeypatch.setattr("aterm.app.run_metadata", lambda argv: _Result(1, "boom"))
 
     failure = None
@@ -109,6 +109,12 @@ def test_a_failed_session_removes_the_persisted_terminal(tmp_path, monkeypatch):
     except Exception as exc:  # noqa: BLE001
         failure = exc
     done(_Future(error=failure), project, project.terminals[0])
+
+    # Since STB-07 a failure is not proof of absence: the completion asks the
+    # server. Only an exact miss removes the record, which is what this test
+    # now pins - the old assertion assumed every exception cleaned the config.
+    probe_work, probe_done, probe_args = scheduled.pop(0)
+    probe_done(_Future(_Result(1, "can't find session: aterm_t_x")), *probe_args)
 
     assert project.terminals == []
     assert load_config(app.config_path).groups[0].projects[0].terminals == []
