@@ -8,10 +8,10 @@ applied where the display supports moving windows; size works everywhere.
 from __future__ import annotations
 
 import json
-import os
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+
+from aterm.atomicfile import write_atomic
 
 MIN_WIDTH = 480
 MIN_HEIGHT = 320
@@ -91,9 +91,7 @@ def clamp_to_screen(
 
 
 def save_geometry(path, geometry: WindowGeometry) -> None:
-    """Write the geometry atomically, readable only by its owner."""
-    target = Path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
+    """Write the geometry through the shared atomic primitive."""
     payload = json.dumps(
         {
             "width": int(geometry.width),
@@ -103,19 +101,4 @@ def save_geometry(path, geometry: WindowGeometry) -> None:
             "maximized": bool(geometry.maximized),
         }
     )
-    descriptor, temporary = tempfile.mkstemp(
-        prefix=".window.", suffix=".tmp", dir=str(target.parent)
-    )
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            handle.write(payload)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.chmod(temporary, 0o600)
-        os.replace(temporary, target)
-    except OSError:
-        try:
-            os.unlink(temporary)
-        except OSError:
-            pass
-        raise
+    write_atomic(path, payload.encode("utf-8"))

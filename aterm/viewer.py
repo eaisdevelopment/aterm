@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import stat as stat_module
 import tempfile
+import time
 
 import gi
 
@@ -191,6 +192,12 @@ class ViewerTab:
         self._editable = content is not None
         self._dirty = False
         self._applying = False
+        # Spec 003 FR-1 promises undo/redo, and this GTK build offers no
+        # TextView undo at all (no enable-undo property), so the viewer keeps
+        # its own bounded stack of text snapshots (EDIT-01).
+        self._undo_stack: list[str] = []
+        self._redo_stack: list[str] = []
+        self._last_snapshot_at = 0.0
         self._discard_pending = False
         self.conflict_pending = False
         self._disk = disk_signature(self.path) if self._editable else None
@@ -226,9 +233,12 @@ class ViewerTab:
         self.text_view.set_cursor_visible(self._editable)
         self.text_view.set_monospace(True)
         self.text_view.set_wrap_mode(Gtk.WrapMode.NONE)
-        # An editable GtkTextView carries its own undo stack and Ctrl+Z bindings;
-        # this GTK build exposes no explicit enable-undo setter.
-        self.text_view.get_buffer().connect("changed", self._on_buffer_changed)
+        # The buffer reports the change before applying it, so the text is
+        # still the state to return to. `changed` then refreshes the dirty mark.
+        text_buffer = self.text_view.get_buffer()
+        text_buffer.connect("changed", self._on_buffer_changed)
+        text_buffer.connect("insert-text", self._record_snapshot)
+        text_buffer.connect("delete-range", self._record_snapshot)
         self.text_view.connect("key-press-event", self._on_key_press)
         if content is not None:
             self._applying = True
@@ -311,6 +321,51 @@ class ViewerTab:
         if self._on_dirty_changed is not None:
             self._on_dirty_changed(dirty)
 
+    UNDO_LIMIT = 100
+    # One snapshot per pause, not per keystroke: typing a word is one undo.
+    UNDO_COALESCE_SECONDS = 0.6
+
+    def _record_snapshot(self, *_args) -> None:
+        if self._applying or not self._editable:
+            return
+        now = time.monotonic()
+        if (
+            self._undo_stack
+            and now - self._last_snapshot_at < self.UNDO_COALESCE_SECONDS
+        ):
+            self._last_snapshot_at = now
+            return
+        self._undo_stack.append(self.text())
+        del self._undo_stack[: -self.UNDO_LIMIT]
+        self._redo_stack.clear()
+        self._last_snapshot_at = now
+
+    def undo(self) -> bool:
+        """Restore the previous snapshot. False when there is nothing to undo."""
+        if not self._undo_stack:
+            return False
+        self._redo_stack.append(self.text())
+        self._apply_edit_text(self._undo_stack.pop())
+        return True
+
+    def redo(self) -> bool:
+        if not self._redo_stack:
+            return False
+        self._undo_stack.append(self.text())
+        self._apply_edit_text(self._redo_stack.pop())
+        return True
+
+    def _apply_edit_text(self, text: str) -> None:
+        """Replace the buffer without touching the saved text or the monitor."""
+        self._applying = True
+        try:
+            self.text_view.get_buffer().set_text(text)
+        finally:
+            self._applying = False
+        self._last_snapshot_at = 0.0
+        self._refresh_dirty()
+        self._set_status(None)
+
     def _on_buffer_changed(self, _buffer) -> None:
         if self._applying:
             return
@@ -328,6 +383,11 @@ class ViewerTab:
         control = bool(event.state & Gdk.ModifierType.CONTROL_MASK)
         if not control:
             return False
+        if event.keyval in (Gdk.KEY_z, Gdk.KEY_Z):
+            shift = bool(event.state & Gdk.ModifierType.SHIFT_MASK)
+            return self.redo() if shift else self.undo()
+        if event.keyval == Gdk.KEY_y:
+            return self.redo()
         if event.keyval in (Gdk.KEY_s, Gdk.KEY_S):
             shift = bool(event.state & Gdk.ModifierType.SHIFT_MASK)
             if shift:
@@ -367,6 +427,25 @@ class ViewerTab:
             raise SaveError(
                 f"{self.path}: the file was deleted; use Save As to write it again"
             )
+        # Refuse before writing rather than silently changing the file's
+        # standing: an atomic replace would overwrite a read-only file and
+        # would break a hard link, leaving the other name pointing at the old
+        # inode (EDIT-04). Save As is the explicit escape hatch.
+        try:
+            info = os.stat(self.path)
+        except OSError:
+            info = None
+        if info is not None:
+            if not os.access(self.path, os.W_OK):
+                raise SaveRefusedError(
+                    f"{self.path}: the file is read-only, so ATerm will not "
+                    "write it. Change its permissions or use Save As."
+                )
+            if info.st_nlink > 1:
+                raise SaveRefusedError(
+                    f"{self.path}: the file has {info.st_nlink} hard links, so "
+                    "saving would detach this name from the others. Use Save As."
+                )
         if not force and self.conflict_pending:
             raise SaveConflictError(
                 "The file changed on disk while you were editing it."

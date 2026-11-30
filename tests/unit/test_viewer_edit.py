@@ -209,3 +209,109 @@ def test_saving_a_file_deleted_on_disk_refuses_instead_of_recreating_it(tmp_path
 
     assert not target.exists(), "saving must not resurrect a deleted file"
     assert tab.is_dirty() is True
+
+
+def test_a_read_only_file_is_not_overwritten(tmp_path):
+    path = tmp_path / "locked.txt"
+    path.write_text("original\n", encoding="utf-8")
+    path.chmod(0o444)
+    tab = ViewerTab(str(path), "original\n")
+    try:
+        buffer = tab.text_view.get_buffer()
+        buffer.insert(buffer.get_end_iter(), "more\n")
+
+        with pytest.raises(SaveRefusedError) as info:
+            tab.save()
+
+        assert "read-only" in str(info.value)
+        assert path.read_text(encoding="utf-8") == "original\n"
+        assert tab.is_dirty() is True
+    finally:
+        path.chmod(0o644)
+        tab.destroy()
+
+
+def test_a_hard_linked_file_is_not_replaced(tmp_path):
+    """os.replace would break the link and leave the other name stale."""
+    path = tmp_path / "shared.txt"
+    path.write_text("shared\n", encoding="utf-8")
+    other = tmp_path / "elsewhere.txt"
+    os.link(path, other)
+    tab = ViewerTab(str(path), "shared\n")
+    try:
+        buffer = tab.text_view.get_buffer()
+        buffer.insert(buffer.get_end_iter(), "more\n")
+
+        with pytest.raises(SaveRefusedError) as info:
+            tab.save()
+
+        assert "link" in str(info.value)
+        assert os.stat(path).st_ino == os.stat(other).st_ino
+        assert other.read_text(encoding="utf-8") == "shared\n"
+    finally:
+        tab.destroy()
+
+
+def _editing_tab(tmp_path, text="start\n"):
+    path = tmp_path / "notes.txt"
+    path.write_text(text, encoding="utf-8")
+    return path, ViewerTab(str(path), text)
+
+
+def test_undo_restores_the_previous_text(tmp_path):
+    path, tab = _editing_tab(tmp_path)
+    try:
+        # Snapshot per edit; the default coalesces a burst of typing into one.
+        tab.UNDO_COALESCE_SECONDS = 0.0
+        buffer = tab.text_view.get_buffer()
+        buffer.insert(buffer.get_end_iter(), "one\n")
+        buffer.insert(buffer.get_end_iter(), "two\n")
+
+        assert tab.undo() is True
+
+        assert "one\n" in tab.text()
+        assert "two" not in tab.text()
+    finally:
+        tab.destroy()
+
+
+def test_redo_reapplies_the_undone_edit(tmp_path):
+    path, tab = _editing_tab(tmp_path)
+    try:
+        buffer = tab.text_view.get_buffer()
+        buffer.insert(buffer.get_end_iter(), "one\n")
+        tab.undo()
+
+        assert tab.redo() is True
+
+        assert "one\n" in tab.text()
+    finally:
+        tab.destroy()
+
+
+def test_undoing_back_to_the_saved_text_clears_the_dirty_state(tmp_path):
+    path, tab = _editing_tab(tmp_path)
+    try:
+        buffer = tab.text_view.get_buffer()
+        buffer.insert(buffer.get_end_iter(), "one\n")
+        assert tab.is_dirty() is True
+
+        tab.undo()
+
+        assert tab.text() == "start\n"
+        assert tab.is_dirty() is False
+    finally:
+        tab.destroy()
+
+
+def test_the_undo_stack_is_bounded(tmp_path):
+    path, tab = _editing_tab(tmp_path)
+    try:
+        tab.UNDO_COALESCE_SECONDS = 0.0
+        buffer = tab.text_view.get_buffer()
+        for index in range(ViewerTab.UNDO_LIMIT + 20):
+            buffer.insert(buffer.get_end_iter(), str(index % 10))
+
+        assert len(tab._undo_stack) == ViewerTab.UNDO_LIMIT
+    finally:
+        tab.destroy()

@@ -16,8 +16,18 @@ All notable changes to ATerm are recorded here. The format follows
   copying; tmux's `set-clipboard external` cannot cover for that because this VTE build does not
   honour OSC 52. A tmux-buffer-to-clipboard bridge is the prerequisite and is recorded as such.
 
+### Added
+
+- **Undo and redo in the file viewer** (spec 003 FR-1, which had no implementation because this
+  GTK build exposes no `enable-undo`): Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y, a bounded stack of 100
+  text snapshots coalesced per pause in typing. Undo moves the buffer and recomputes the dirty
+  marker, so returning to the saved text clears it without pretending the file was saved.
+
 ### Fixed
 
+- **Saving refuses a read-only file and a hard-linked file.** An atomic replace silently
+  overwrote a read-only file and broke a hard link, leaving the other name pointing at the old
+  inode; both now say why and point at Save As.
 - **Opening a file over a group grid no longer blanks the terminals.** The grid holds the live
   VTE widgets; showing a project switched the stack to its notebook without putting them back, so
   every terminal looked dead. Showing a project now restores them first, while adding a terminal

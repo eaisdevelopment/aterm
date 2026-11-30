@@ -64,6 +64,11 @@ tab shows `●` in its label; closing it, removing its project, or quitting asks
 Cancel. If the file changes on disk while you have unsaved edits, the viewer keeps your edits
 and saving then asks whether to overwrite, reload from disk, or cancel. Files that did not
 decode as UTF-8 stay read-only. **Ctrl+Shift+S** saves to another path and the tab follows it.
+**Ctrl+Z** undoes and **Ctrl+Shift+Z** (or **Ctrl+Y**) redoes; the undo history keeps the last
+100 pauses in typing, and undo can move the buffer back to, but never past, the text last saved.
+A file that is read-only, or that has more than one hard link (where an atomic replace would
+detach the other name), is refused with an explanation instead of being overwritten; Save As is
+the way out.
 
 This capability is an owner-approved extension (`specs/003-file-editing/`) and amended
 constitution principle IV to v2.0.0.

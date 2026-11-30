@@ -30,7 +30,9 @@ CONFIG_FILE_NAME = "config.json"
 # newer write and resurrect a closed terminal or drop a new project.
 _SAVE_LOCK = threading.Lock()
 
-_ALLOWED_ROOT = {"groups"}
+CONFIG_VERSION = 2
+
+_ALLOWED_ROOT = {"version", "groups"}
 _ALLOWED_GROUP = {"id", "name", "projects"}
 _ALLOWED_PROJECT = {"id", "name", "path", "terminals"}
 _ALLOWED_TERMINAL = {"id", "name", "session_name"}
@@ -82,9 +84,10 @@ def _require_object(value, what: str, allowed: set[str], required: set[str]) -> 
     missing = required - keys
     if missing:
         raise ValueError(f"{what} is missing {sorted(missing)}")
-    extra = keys - allowed
-    if extra:
-        raise ValueError(f"{what} has unknown fields {sorted(extra)}")
+    # Fields this build does not know are ignored, so a configuration written
+    # by a newer ATerm still opens here as long as the parts we do understand
+    # are valid (ARCH-04). A version we cannot understand is refused below
+    # rather than half-read.
     return value
 
 
@@ -180,6 +183,7 @@ def validate_config_data(data) -> AppState:
 def serialize_config(state: AppState) -> dict:
     """Return only the persisted fields; runtime selection is excluded."""
     return {
+        "version": CONFIG_VERSION,
         "groups": [
             {
                 "id": group.id,
@@ -230,6 +234,16 @@ def load_config(path: str | os.PathLike) -> AppState:
         data = json.loads(text)
     except json.JSONDecodeError as exc:
         raise ConfigError(path, f"invalid JSON: {exc}") from exc
+
+    version = data.get("version", 1) if isinstance(data, dict) else 1
+    if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+        raise ConfigError(path, "invalid configuration: version must be a positive integer")
+    if version > CONFIG_VERSION:
+        raise ConfigError(
+            path,
+            f"this configuration was written by a newer ATerm (version {version}); "
+            f"this build understands up to version {CONFIG_VERSION}",
+        )
 
     try:
         return validate_config_data(data)

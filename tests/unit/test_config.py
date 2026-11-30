@@ -95,7 +95,8 @@ def test_save_writes_private_file_with_no_temp_leftovers(tmp_path):
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert sorted(p.name for p in path.parent.iterdir()) == ["config.json"]
     raw = json.loads(path.read_text(encoding="utf-8"))
-    assert set(raw) == {"groups"}
+    assert set(raw) == {"version", "groups"}
+    assert raw["version"] == 2
 
 
 def test_serialize_excludes_runtime_selection():
@@ -168,15 +169,31 @@ def test_invalid_structure_is_reported_and_preserved(tmp_path, data):
     assert path.read_bytes() == original
 
 
-def test_unknown_field_is_rejected(tmp_path):
+def test_an_unknown_field_is_ignored(tmp_path):
+    """A newer build may add fields; this one must still open the file."""
     path = tmp_path / "aterm" / "config.json"
     path.parent.mkdir(parents=True)
     data = _raw_config()
     data["groups"][0]["extra"] = True
+    data["future_root_key"] = {"anything": 1}
     path.write_text(json.dumps(data), encoding="utf-8")
 
-    with pytest.raises(ConfigError):
+    state = load_config(path)
+
+    assert [group.name for group in state.groups]
+
+
+def test_a_newer_configuration_version_is_refused_with_a_clear_message(tmp_path):
+    path = tmp_path / "aterm" / "config.json"
+    path.parent.mkdir(parents=True)
+    data = _raw_config()
+    data["version"] = 99
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+    with pytest.raises(ConfigError) as info:
         load_config(path)
+
+    assert "version 99" in str(info.value)
 
 
 def test_duplicate_ids_are_rejected(tmp_path):
