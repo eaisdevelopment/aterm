@@ -32,6 +32,9 @@ All notable changes to ATerm are recorded here. The format follows
 
 ### Added
 
+- **Labelled panels with an even split.** The left column now shows **PROJECTS** above **FILES**,
+  and the two panes share the available height equally on first layout (336/336 in the default
+  window, previously 220/452) while still being draggable and keeping a usable minimum.
 - **Window geometry is remembered.** Size, position and maximized state are stored in
   `window.json` beside the configuration and restored on the next launch, clamped to the current
   screen. The position is applied only where the display allows it (X11); size works on Wayland

@@ -1633,6 +1633,30 @@ def create_application(tmux_path: str | None = None) -> AtermApplication:
     return AtermApplication(tmux_path)
 
 
+def _section_title(text: str) -> Gtk.Label:
+    """A small heading above a panel."""
+    label = Gtk.Label()
+    label.set_markup(f"<b>{GLib.markup_escape_text(text)}</b>")
+    label.set_xalign(0.0)
+    label.set_margin_start(8)
+    label.set_margin_top(6)
+    label.set_margin_bottom(2)
+    return label
+
+
+def _split_evenly(paned: Gtk.Paned) -> None:
+    """Give both children half the height the first time it is allocated."""
+    done = {"value": False}
+
+    def on_allocate(widget, allocation) -> None:
+        if done["value"] or allocation.height < 120:
+            return
+        done["value"] = True
+        widget.set_position(max(1, allocation.height // 2))
+
+    paned.connect("size-allocate", on_allocate)
+
+
 def build_menu_bar(app: AtermApplication) -> Gtk.MenuBar:
     """File and Help menus: saved sessions, the two exit paths, and About."""
     bar = Gtk.MenuBar()
@@ -1719,6 +1743,7 @@ def build_window(app: AtermApplication) -> Gtk.ApplicationWindow:
 
     navigator_pane = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
     navigator_pane.set_size_request(-1, 220)
+    navigator_pane.pack_start(_section_title("PROJECTS"), False, False, 0)
     navigator_toolbar = Gtk.Box(
         orientation=Gtk.Orientation.HORIZONTAL, spacing=4
     )
@@ -1739,6 +1764,7 @@ def build_window(app: AtermApplication) -> Gtk.ApplicationWindow:
     left.pack1(navigator_pane, False, False)
 
     file_pane = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    file_pane.pack_start(_section_title("FILES"), False, False, 0)
     file_toolbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
     app.refresh_files_button = Gtk.Button(label="Refresh Files")
     app.refresh_files_button.set_tooltip_text(
@@ -1752,6 +1778,7 @@ def build_window(app: AtermApplication) -> Gtk.ApplicationWindow:
     file_pane.pack_start(file_toolbar, False, False, 0)
     file_pane.pack_start(app.file_tree, True, True, 0)
     left.pack2(file_pane, True, True)
+    _split_evenly(left)
 
     workspace_pane = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
     toolbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)

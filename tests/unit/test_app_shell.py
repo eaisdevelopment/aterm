@@ -137,3 +137,52 @@ def test_navigator_pane_reserves_room_for_several_projects():
     navigator_pane = left.get_child1()
     assert navigator_pane.get_size_request()[1] >= 200
     window.destroy()
+
+
+def _pump_app(milliseconds=500):
+    import time
+
+    from gi.repository import GLib
+
+    loop = GLib.MainLoop()
+    GLib.timeout_add(milliseconds, loop.quit)
+    loop.run()
+    while Gtk.events_pending():
+        Gtk.main_iteration_do(False)
+    time.sleep(0.01)
+
+
+def _left_panes(window):
+    root = window.get_child()
+    outer = root.get_children()[1]
+    return outer.get_child1()
+
+
+def test_each_left_pane_is_labelled():
+    app = create_application()
+    window = build_window(app)
+    left = _left_panes(window)
+
+    top_title = left.get_child1().get_children()[0]
+    bottom_title = left.get_child2().get_children()[0]
+
+    assert isinstance(top_title, Gtk.Label)
+    assert top_title.get_text() == "PROJECTS"
+    assert isinstance(bottom_title, Gtk.Label)
+    assert bottom_title.get_text() == "FILES"
+    window.destroy()
+
+
+def test_the_left_panes_share_the_height_equally():
+    app = create_application()
+    window = build_window(app)
+    window.show_all()
+    _pump_app()
+    left = _left_panes(window)
+
+    height = left.get_allocated_height()
+    assert height > 200, "the window did not allocate the panes"
+    top = left.get_child1().get_allocated_height()
+    bottom = left.get_child2().get_allocated_height()
+    assert abs(top - bottom) <= 40, f"panes are {top} and {bottom}, not equal"
+    window.destroy()
