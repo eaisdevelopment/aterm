@@ -94,3 +94,50 @@ def test_opening_a_file_while_the_grid_is_open_restores_the_terminals(tmp_path):
     assert app.workspace.grid_active() is False
     assert terminal_widget.get_parent() is entry.page
     assert app.workspace.visible_child_name() == project.id
+
+
+def _built(tmp_path):
+    from aterm.app import build_window
+
+    app, group, project = _app(tmp_path)
+    app.window = build_window(app)
+    app.navigator.select_project(project.id)
+    return app, group, project
+
+
+def test_entering_a_grid_makes_add_terminal_insensitive(tmp_path):
+    """A '+' in grid mode had no defined target, and could launch into another project."""
+    app, group, _project = _built(tmp_path)
+
+    app.show_group_grid(group.id)
+
+    assert app.add_terminal_button.get_sensitive() is False
+    tooltip = (app.add_terminal_button.get_tooltip_text() or "").lower()
+    assert "choose a project" in tooltip
+
+
+def test_no_terminal_is_created_while_the_grid_is_shown(tmp_path, monkeypatch):
+    app, group, project = _built(tmp_path)
+    app.show_group_grid(group.id)
+    created = []
+    monkeypatch.setattr(
+        "aterm.app.register_terminal",
+        lambda *args, **kwargs: created.append(True),
+    )
+    # Nothing beyond the guard may run: this test asks only whether creation
+    # was attempted at all.
+    monkeypatch.setattr(app, "_run_background", lambda *args, **kwargs: None)
+
+    app._create_terminal_tab(None)
+
+    assert created == []
+    assert len(project.terminals) == 0
+
+
+def test_the_add_button_names_its_target_project(tmp_path):
+    app, _group, project = _built(tmp_path)
+
+    app.on_project_selected(project.id)
+
+    assert project.name in app.add_terminal_button.get_label()
+    assert app.add_terminal_button.get_sensitive() is True
