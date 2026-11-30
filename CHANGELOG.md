@@ -18,6 +18,18 @@ All notable changes to ATerm are recorded here. The format follows
 
 ### Fixed
 
+- **Opening a file over a group grid no longer blanks the terminals.** The grid holds the live
+  VTE widgets; showing a project switched the stack to its notebook without putting them back, so
+  every terminal looked dead. Showing a project now restores them first, while adding a terminal
+  during a grid still adds a cell.
+- **An ended terminal no longer offers a dead "Reattach" button.** The workspace calls `show_all()`
+  on every page it adds, and that re-showed a button that had been hidden, advertising a recovery
+  the app does not perform.
+- **A tmux timeout at startup no longer leaves projects silently empty.** Every configured terminal
+  now gets an *unverified* tab with a Retry, instead of no tab and no way back short of a restart.
+- **Loading a layout says how many running terminals it will hide**, and **Quit and Close All
+  Sessions states its scope**: the terminals in the current layout, not every session on the
+  server.
 - **Renaming a terminal no longer moves the user's place.** Every metadata save rebuilt the
   navigator, collapsed groups other than the selected one's, re-sent the selection — which re-rooted
   the file tree and left a group grid — so the most common naming action reset the layout around

@@ -10,7 +10,7 @@ from aterm import dialogs
 from aterm.app import create_application
 from aterm.config import save_config
 from aterm.model import AppState, Group, Project, Terminal
-from aterm.tmux import Discovery
+from aterm.tmux import Discovery, TmuxError
 
 
 def _display_available() -> bool:
@@ -119,3 +119,33 @@ def test_a_discovery_error_is_reported_but_still_reconciles(tmp_path, monkeypatc
 
     assert errors and "tmux exploded" in errors[0][1]
     assert len(reconciled) == 1, "an inspection failure must not abandon reconciliation"
+
+
+def test_a_discovery_timeout_still_gives_every_terminal_a_tab(tmp_path, monkeypatch):
+    """CRIT-03: a tmux timeout must not leave the projects empty and silent."""
+    app = _app(tmp_path)
+    errors = []
+    unknown = []
+
+    class _TimedOut:
+        def result(self):
+            raise TmuxError("tmux command timed out after 5s")
+
+    # A real Future holds the worker's exception and re-raises it in result().
+    def runner(_work, done, *args):
+        done(_TimedOut(), *args)
+
+    monkeypatch.setattr(app, "_run_background", runner)
+    monkeypatch.setattr(
+        dialogs, "show_error", lambda *args, **kwargs: errors.append(args)
+    )
+    monkeypatch.setattr(
+        app,
+        "_show_unknown_terminal",
+        lambda project, terminal: unknown.append(terminal.id),
+    )
+
+    app._start_reconciliation()
+
+    assert errors
+    assert unknown == ["t_1"]

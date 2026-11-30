@@ -292,3 +292,49 @@ def test_a_failed_save_keeps_the_current_layout(tmp_path, monkeypatch):
         for group in load_config(app.config_path).groups
         for project in group.projects
     ] == ["One", "Two"]
+
+
+class _LiveTab:
+    """A terminal tab whose session is running."""
+
+    def __init__(self):
+        self.widget = Gtk.Label(label="live")
+
+    def state(self):
+        return "terminal"
+
+    def grab_focus(self):
+        return None
+
+    def destroy(self):
+        return None
+
+    def disconnect_handlers(self):
+        return None
+
+
+def test_the_load_confirmation_names_the_live_terminals_it_will_hide(
+    tmp_path, monkeypatch
+):
+    """PERS-02: a layout load can leave a running agent with no tab."""
+    app = _app(tmp_path)
+    project = app.state.groups[0].projects[0]
+    terminal = Terminal(id="t_1", name="T1")
+    project.terminals.append(terminal)
+    app.workspace.add_terminal(
+        project, terminal, _LiveTab(), on_close=lambda *_: None
+    )
+    saved = save_set(app.config_path, "Other", _state("New", "p_9", "/tmp/nine"))
+    seen = []
+    monkeypatch.setattr(
+        app_module.dialogs,
+        "confirm",
+        lambda window, title, detail, action: seen.append((title, detail)) or False,
+    )
+
+    app.on_load_set(saved.id, "Other")
+
+    assert seen
+    title, detail = seen[0]
+    assert "1 live terminal" in detail
+    assert "keep running" in detail

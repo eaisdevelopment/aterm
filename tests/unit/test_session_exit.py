@@ -91,6 +91,8 @@ def test_close_all_text_lists_every_session_and_process():
     assert "aterm_t_1" in detail and "aterm_t_2" in detail
     assert "claude" in detail
     assert "not affected" in detail
+    # PERS-02: the list is the layout, not every session on the server.
+    assert "current layout" in detail
 
 
 def test_quitting_without_touching_sessions_only_closes_the_window(monkeypatch):

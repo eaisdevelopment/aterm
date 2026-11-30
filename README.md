@@ -95,6 +95,19 @@ is opened or closed. The cells hold the live terminals, so processes, output and
 untouched: nothing is created, reattached or killed. **Back to tabs**, or selecting any project,
 restores the normal tab view (`specs/005-terminal-grid/`).
 
+## Terminal keys and tmux
+
+Each terminal is a tmux session on a private server that ATerm owns; the app applies its own
+options there (`escape-time 10` so Escape reaches the program immediately, `status off`, and
+`history-limit 10000`). **Ctrl+B is the tmux prefix.** Pressing it is eaten by tmux, so a program
+inside the terminal never sees that keystroke — the app does not currently offer a way to change
+it.
+
+Mouse mode is deliberately off: with it on, tmux takes the drag and Ctrl+C would stop copying a
+selection and start interrupting the program. To read output that has scrolled away, use the
+prefix: **Ctrl+B then `[`** enters copy-mode, where the arrow keys/PgUp move, `q` returns, and
+**Ctrl+B then `]`** pastes tmux's buffer. Wheel scrolling is not wired to the session history yet.
+
 ## Groups
 
 Right-click a group for **Rename Group**, **Delete Group**, **Add Project Here** and reordering.

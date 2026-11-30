@@ -367,13 +367,51 @@ class AtermApplication(Gtk.Application):
             return
         self.save_current_set(name)
 
+    def _terminals_the_set_omits(self, set_id: str) -> list[Terminal]:
+        """Live terminals here that the target layout does not contain.
+
+        Loading replaces the project list, so an agent missing from the layout
+        keeps running with no tab and no way back from the UI. This reads the
+        tab states rather than tmux, because it runs on the GTK thread.
+        """
+        try:
+            _saved, target = load_set(self.config_path, set_id)
+        except SetError:
+            return []
+        kept = {
+            terminal.id
+            for project in iter_projects(target)
+            for terminal in project.terminals
+        }
+        omitted = []
+        for project in iter_projects(self.state):
+            for terminal in project.terminals:
+                if terminal.id in kept:
+                    continue
+                tab = self.workspace.tab_for(project.id, terminal.id)
+                if tab is not None and tab.state() in ("terminal", "detached"):
+                    omitted.append(terminal)
+        return omitted
+
     def on_load_set(self, set_id: str, name: str) -> None:
+        detail = (
+            "This replaces the current project list with the saved layout. "
+            "Live tmux sessions and project files are not touched. Terminals "
+            "whose session has ended are shown as ended, never recreated."
+        )
+        omitted = self._terminals_the_set_omits(set_id)
+        if omitted:
+            count = len(omitted)
+            detail += (
+                f"\n\n{count} live terminal{'' if count == 1 else 's'} "
+                f"{'is' if count == 1 else 'are'} not in this layout and will "
+                "have no tab afterwards. They keep running, but ATerm will not "
+                "show them again until you add the terminal back."
+            )
         if not dialogs.confirm(
             self.window,
             f'Load set "{name}"?',
-            "This replaces the current project list with the saved layout. "
-            "Live tmux sessions and project files are not touched. Terminals "
-            "whose session has ended are shown as ended, never recreated.",
+            detail,
             "Load Set",
         ):
             return
@@ -450,6 +488,11 @@ class AtermApplication(Gtk.Application):
             dialogs.show_error(
                 self.window, "Could not inspect tmux sessions", str(exc)
             )
+            # A timeout leaves the state unknown, not the terminals missing:
+            # each configured terminal still gets a tab with a Retry, so the
+            # project is not silently empty and a retry does not need a restart
+            # (CRIT-03).
+            self._reconcile(None)
             return False
         if discovery.error:
             dialogs.show_error(
@@ -495,6 +538,7 @@ class AtermApplication(Gtk.Application):
         return False
 
     def _reconcile(self, discovery) -> None:
+        """Build a tab per configured terminal; ``None`` means unverified."""
         for project in iter_projects(self.state):
             for terminal in project.terminals:
                 if (
@@ -503,7 +547,7 @@ class AtermApplication(Gtk.Application):
                 ):
                     continue
                 try:
-                    if discovery.error:
+                    if discovery is None or discovery.error:
                         self._show_unknown_terminal(project, terminal)
                     elif discovery.is_live(terminal.session_name):
                         self._attach_terminal(project, terminal)

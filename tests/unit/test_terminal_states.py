@@ -136,3 +136,32 @@ def test_vte_scrollback_is_bounded():
         assert tab._vte.get_scrollback_lines() == 5000
     finally:
         tab.destroy()
+
+
+def test_a_show_all_does_not_bring_back_the_reattach_button_on_an_ended_tab():
+    """CRIT-04: the workspace calls show_all() on every page it adds.
+
+    A plain show_all() re-shows children that were hidden with set_visible, so
+    an ended tab came back with a Reattach button that could never work.
+    """
+    tab = _tab()
+    try:
+        tab.show_ended("Session ended. It was not recovered.")
+
+        tab.widget.show_all()
+
+        assert tab.reattach_visible() is False
+    finally:
+        tab.destroy()
+
+
+def test_a_show_all_keeps_the_reattach_button_on_a_detached_tab():
+    tab = _tab()
+    try:
+        tab.show_detached(lambda: None)
+
+        tab.widget.show_all()
+
+        assert tab.reattach_visible() is True
+    finally:
+        tab.destroy()

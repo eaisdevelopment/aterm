@@ -246,8 +246,10 @@ def close_all_sessions_text(
         f"This ends every ATerm tmux session and the processes running in "
         f"it{'' if count == 1 else 's'}:\n"
         + "\n".join(f"  • {name}" for name in names)
-        + "\n\nSessions on other tmux servers, project files and ATerm's "
-        "configuration are not affected."
+        + "\n\nThis is the current layout, not every session on the server: a "
+        "live session that a layout change left out of ATerm is not listed and "
+        "keeps running.\n\nSessions on other tmux servers, project files and "
+        "ATerm's configuration are not affected."
     )
     unique = sorted({name for name in processes if name})
     if unique:

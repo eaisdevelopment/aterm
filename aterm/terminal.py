@@ -257,6 +257,11 @@ class TerminalTab:
         self._status_label.set_max_width_chars(60)
 
         self._reattach_button = Gtk.Button(label="Reattach")
+        # The workspace show_all()s every page it adds, and that would re-show
+        # this button on a tab whose session has ended, advertising a recovery
+        # that does not exist. no-show-all leaves visibility to show_ended and
+        # show_detached (CRIT-04).
+        self._reattach_button.set_no_show_all(True)
         self._reattach_button.connect("clicked", self._on_reattach_clicked)
 
         status_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
