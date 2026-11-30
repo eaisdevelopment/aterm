@@ -14,7 +14,7 @@ import gi
 
 gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gdk, Gtk, Pango  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
 from aterm.grid import TerminalGrid  # noqa: E402
 from aterm.model import Project, Terminal  # noqa: E402
@@ -249,7 +249,12 @@ class Workspace(Gtk.Stack):
                 + tuple(workspace.viewers.values())
             ):
                 if entry.page is current_page:
-                    entry.tab.grab_focus()
+                    # The click that changed the selection is still inside
+                    # GtkTreeView's button-press handler, and that handler
+                    # grabs focus for the tree *after* this signal. Focusing
+                    # synchronously is therefore undone; the idle callback runs
+                    # once the event has finished (C-01).
+                    GLib.idle_add(_focus_once, entry.tab)
                     break
 
     def visible_project_id(self) -> str | None:
@@ -471,3 +476,9 @@ class Workspace(Gtk.Stack):
         box.pack_start(close, False, False, 0)
         box.show_all()
         return box, label
+
+
+def _focus_once(tab) -> bool:
+    """Focus a tab once, from the idle queue. False so it is not repeated."""
+    tab.grab_focus()
+    return False

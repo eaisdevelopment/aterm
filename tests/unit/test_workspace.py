@@ -17,6 +17,15 @@ def _display_available() -> bool:
 pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
 
 
+def _pump(milliseconds=50):
+    """Terminal focus is deferred to the idle queue (C-01)."""
+    from gi.repository import GLib
+
+    loop = GLib.MainLoop()
+    GLib.timeout_add(milliseconds, loop.quit)
+    loop.run()
+
+
 class FakeTab:
     def __init__(self):
         self.widget = Gtk.Label(label="terminal")
@@ -64,6 +73,7 @@ def test_add_terminal_creates_a_project_page_and_selects_the_tab():
     notebook = workspace.notebook_for("p_1")
     assert notebook.get_n_pages() == 1
     assert notebook.get_current_page() == 0
+    _pump()
     assert tab.focus_count == 1
 
     label = notebook.get_tab_label(notebook.get_nth_page(0))

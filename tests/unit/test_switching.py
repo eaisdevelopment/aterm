@@ -20,6 +20,15 @@ def _display_available() -> bool:
 pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
 
 
+def _pump(milliseconds=50):
+    """Let the idle queue run: terminal focus is deferred on purpose (C-01)."""
+    from gi.repository import GLib
+
+    loop = GLib.MainLoop()
+    GLib.timeout_add(milliseconds, loop.quit)
+    loop.run()
+
+
 class FakeTab:
     def __init__(self):
         self.widget = Gtk.Label(label="tab")
@@ -73,16 +82,19 @@ def test_switching_projects_preserves_terminal_tabs_and_aligns_the_tree(tmp_path
     app.on_project_selected("p_1")
     assert app.workspace.visible_project_id() == "p_1"
     assert app.file_tree._root == project1.path
+    _pump()
     assert tab1.focus_count >= 1
     assert app.workspace.notebook_for("p_1").get_n_pages() == 1
     assert app.workspace.notebook_for("p_2").get_n_pages() == 1
 
     app.on_project_selected("p_2")
+    _pump()
     assert app.workspace.visible_project_id() == "p_2"
     assert app.file_tree._root == project2.path
     assert app.workspace.notebook_for("p_1").get_n_pages() == 1
 
     app.on_project_selected("p_1")
+    _pump()
     assert app.workspace.visible_project_id() == "p_1"
     assert app.workspace.notebook_for("p_2").get_n_pages() == 1
     assert tab2.focus_count >= 1
@@ -186,8 +198,12 @@ def test_clicking_a_project_hands_its_terminal_the_keyboard(tmp_path):
     app._on_navigator_button(view, Click())
     _move_cursor_to(app, "p_2")
 
+    # C-01: a click schedules the focus; taking it synchronously would be
+    # undone by the tree's own button-press handler.
+    assert tab2.focus_count == 0
+    _pump()
     assert app.state.selected_project_id == "p_2"
-    assert tab2.focus_count == 1
+    assert tab2.focus_count >= 1
 
 
 def test_renaming_a_terminal_does_not_move_the_file_tree_or_the_grid(
