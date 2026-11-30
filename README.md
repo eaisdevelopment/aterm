@@ -147,3 +147,13 @@ component/integration checks do not substitute for those.
 - A symlinked opened file monitors the resolved target's directory.
 - Real clipboard transfer to another application requires a focused desktop session and remains
   a manual acceptance step.
+
+## Licence
+
+ATerm is **source-available, not open source**. It is free to use for personal, non-commercial
+purposes; all other rights belong to Essential AI Solutions LTD. Commercial use, use within an
+organisation, and redistribution in any form (including publishing a fork or a packaged build)
+require a separate written licence.
+
+Read [`LICENSE`](LICENSE) for the exact terms. It is a custom licence, so GitHub will show it as
+"Other" rather than naming a standard licence.

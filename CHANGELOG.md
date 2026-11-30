@@ -61,6 +61,7 @@ still outstanding.
 - A terminal reopened in the grid after leaving it was once reported blank in a Wayland session;
   it has not been reproduced, and the repaint nudge added for it is a mitigation, not a
   confirmed fix. See E9 in `tests/acceptance/results.md`.
-- No license has been chosen for the repository yet.
+- The project is licensed for personal, non-commercial use only; all other rights
+  belong to Essential AI Solutions LTD. See `LICENSE`.
 
 [0.1.0]: https://github.com/eaisdevelopment/aterm/releases/tag/v0.1.0
