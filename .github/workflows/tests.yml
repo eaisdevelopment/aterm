@@ -1,0 +1,70 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install GTK, VTE, tmux and Xvfb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91 \
+            tmux xvfb dbus-x11
+
+      # The suite runs on the real display path; a display regression would
+      # otherwise switch the gated tests off and the run would still look green,
+      # so the summary line is checked for skips.
+      - name: Run the suite under Xvfb
+        run: |
+          set -o pipefail
+          xvfb-run -a -s "-screen 0 1600x1000x24" \
+            dbus-run-session -- python3 -m pytest -q 2>&1 | tee /tmp/pytest.log
+          summary=$(tail -n 1 /tmp/pytest.log)
+          echo "summary: $summary"
+          case "$summary" in
+            *skipped*) echo "tests were skipped; the display path is broken"; exit 1 ;;
+          esac
+
+  launch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install GTK, VTE, tmux and Xvfb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91 \
+            tmux xvfb dbus-x11
+
+      # An init-time crash once shipped because no test started the app
+      # (commit 07a0ec0). Start it, let it run ten seconds, and require both
+      # that it did not exit early and that it wrote nothing to its log.
+      - name: The application starts without crashing or logging errors
+        run: |
+          set -u
+          config=$(mktemp -d)
+          tmuxdir=$(mktemp -d)
+          timeout 10 xvfb-run -a -s "-screen 0 1600x1000x24" \
+            env XDG_CONFIG_HOME="$config" TMUX_TMPDIR="$tmuxdir" \
+            dbus-run-session -- python3 -m aterm > /tmp/aterm.log 2>&1
+          code=$?
+          if [ "$code" -ne 124 ] && [ "$code" -ne 0 ]; then
+            echo "the application exited with $code"; cat /tmp/aterm.log; exit 1
+          fi
+          if [ -s /tmp/aterm.log ]; then
+            echo "the application logged output:"; cat /tmp/aterm.log; exit 1
+          fi
+          TMUX_TMPDIR="$tmuxdir" tmux -L aterm kill-server 2>/dev/null || true
+          rm -rf "$config" "$tmuxdir"
