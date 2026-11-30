@@ -5,6 +5,8 @@ import gi
 gi.require_version("Gtk", "3.0")
 
 import pytest
+
+from monitor_probe import REASON, host_delivers_monitor_events
 from gi.repository import Gio, GLib, Gtk
 
 from aterm.viewer import (
@@ -95,7 +97,13 @@ def test_debouncer_cancel_prevents_the_call():
 
 pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
 
+# QLT-53: the reload tests need the host to deliver file-monitor events.
+monitor_gate = pytest.mark.skipif(
+    not host_delivers_monitor_events(), reason=REASON
+)
 
+
+@monitor_gate
 def test_viewer_reloads_an_in_place_change(tmp_path):
     path = tmp_path / "file.txt"
     path.write_text("one", encoding="utf-8")
@@ -109,6 +117,7 @@ def test_viewer_reloads_an_in_place_change(tmp_path):
         tab.destroy()
 
 
+@monitor_gate
 def test_viewer_reloads_after_atomic_replacement(tmp_path):
     path = tmp_path / "file.txt"
     path.write_text("one", encoding="utf-8")
