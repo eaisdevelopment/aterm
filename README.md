@@ -132,7 +132,7 @@ remembered but only applied on X11; size and maximized state work everywhere.
 
 **File** holds the session actions and the two ways out:
 
-- **Save Session As…**, **Load Session ▸**, **Delete Session…** — the named layouts, formerly the
+- **Save Layout As…**, **Load Layout ▸**, **Delete Layout…** — the named layouts, formerly the
   *Sets* toolbar button.
 - **Quit (sessions keep running)** — closes the window; tmux sessions and everything in them
   survive, and the next launch reattaches.
@@ -142,13 +142,13 @@ remembered but only applied on X11; size and maximized state work everywhere.
 
 **Help ▸ About ATerm** shows the version, the project link and the licence holder.
 
-## Saved sets
+## Saved layouts
 
 The **Sets** button in the navigator toolbar saves and restores named layouts:
 
-- **Save Current Set…** stores the current groups, projects, terminal names, identities and order.
+- **Save Current Layout…** stores the current groups, projects, terminal names, identities and order.
 - **Load: name** replaces the current hierarchy with that layout.
-- **Delete Set** removes only the saved file.
+- **Delete Layout** removes only the saved file.
 
 Sets are metadata only, stored as individual JSON files under
 `$XDG_CONFIG_HOME/aterm/sets/`. Loading resets the open tabs (detaching VTE clients only) and
