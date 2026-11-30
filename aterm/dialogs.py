@@ -112,6 +112,18 @@ def show_error(parent, title: str, detail: str) -> None:
     dialog.destroy()
 
 
+def load_layout_labels(save_first: bool) -> tuple[str, str | None]:
+    """Labels for the load dialog: (plain action, save-first action or None).
+
+    With saving first offered, the plain button says what it does - load
+    without saving - because "Load Layout" beside "Save Current Layout and
+    Load" reads as a second way to do the same thing (acodex finding).
+    """
+    if save_first:
+        return "Load Without Saving", "Save Current Layout and Load"
+    return "Load Layout", None
+
+
 def ask_load_layout(
     parent, title: str, detail: str, save_first: bool = False
 ) -> str | None:
@@ -131,14 +143,13 @@ def ask_load_layout(
         text=title,
         secondary_text=detail,
     )
+    plain_label, confirm_label = load_layout_labels(save_first)
     dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
-    dialog.add_button("Load Layout", Gtk.ResponseType.OK)
+    dialog.add_button(plain_label, Gtk.ResponseType.OK)
     save_response = Gtk.ResponseType.NONE
-    if save_first:
+    if confirm_label is not None:
         save_response = Gtk.ResponseType.APPLY
-        dialog.add_button(
-            "Save Current Layout and Load", Gtk.ResponseType.APPLY
-        )
+        dialog.add_button(confirm_label, Gtk.ResponseType.APPLY)
         dialog.set_default_response(Gtk.ResponseType.APPLY)
     else:
         dialog.set_default_response(Gtk.ResponseType.OK)
