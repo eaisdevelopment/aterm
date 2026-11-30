@@ -264,6 +264,30 @@ def _keep_previous(path: Path) -> None:
         pass
 
 
+PRE_V2_SUFFIX = ".pre-v2"
+
+
+def preserve_pre_v2(path: Path) -> None:
+    """Keep one copy of a version-less configuration before it is rewritten.
+
+    From 0.2.0 every save writes ``"version": 2``, and v0.1.0's strict loader
+    refuses that file. The rolling ``config.json.bak`` is overwritten by the
+    next save, so it is not a downgrade route: this copy is written once, and
+    never touched again (ARC-51).
+    """
+    target = Path(path)
+    copy = target.with_name(target.name + PRE_V2_SUFFIX)
+    if copy.exists() or not target.exists():
+        return
+    try:
+        raw = target.read_bytes()
+        data = json.loads(raw.decode("utf-8"))
+    except (OSError, ValueError):
+        return
+    if isinstance(data, dict) and "version" not in data:
+        write_atomic(copy, raw)
+
+
 def save_config(path: str | os.PathLike, state: AppState) -> None:
     """Validate, then atomically replace the configuration file.
 
@@ -276,6 +300,7 @@ def save_config(path: str | os.PathLike, state: AppState) -> None:
     """
     path = Path(path)
     with _SAVE_LOCK:
+        preserve_pre_v2(path)
         data = serialize_config(state)
         try:
             validate_config_data(data)

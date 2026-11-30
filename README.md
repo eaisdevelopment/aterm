@@ -156,6 +156,38 @@ leaves tmux sessions and project files untouched. Terminals whose session has en
 ended and are **never recreated**; live sessions are reattached to the same process. Saving a
 name that already exists overwrites that set after confirmation.
 
+## Recovering your configuration
+
+ATerm 0.2.0 writes `"version": 2` into `config.json`. **v0.1.0 cannot read that file**: its loader
+accepts only a root with `groups`, so it reports "Cannot read configuration" and leaves the file
+alone — your data is not lost, but that build cannot start until the file is restored.
+
+The first time a version-less configuration is rewritten, ATerm copies it to **`config.json.pre-v2`**
+beside the original, once, and never touches it again. To roll back to v0.1.0:
+
+1. Quit ATerm.
+2. Copy `config.json.pre-v2` over `config.json` (same directory as before: `~/.config/aterm/`).
+3. Start v0.1.0.
+
+`config.json.bak` is **not** a downgrade route: it is the rolling previous save, so the next save
+replaces it.
+
+If your profile was already rewritten by 0.2.0 before this copy existed, no `config.json.pre-v2`
+will appear; make one by removing the root `"version"` key from a copy of `config.json`:
+
+```sh
+python3 - <<'EOF'
+import json, pathlib
+p = pathlib.Path.home() / ".config/aterm/config.json"
+data = json.loads(p.read_text())
+data.pop("version", None)
+(p.parent / "config.json.pre-v2").write_text(json.dumps(data))
+EOF
+```
+
+Both routes are covered by tests (`tests/unit/test_config.py`), including that the result passes
+v0.1.0's strict loader.
+
 ## Tests
 
 ```sh

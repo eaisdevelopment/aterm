@@ -4,6 +4,14 @@ All notable changes to ATerm are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] — in progress
+
+### Added
+
+- **`config.json.pre-v2`**: the first rewrite of a version-less configuration keeps one copy of the
+  file, so a rollback to v0.1.0 has something to restore. Written once, never rotated by later
+  saves or by `config.json.bak`. Documented in the README under "Recovering your configuration".
+
 ## [0.2.0] — 2026-11-30
 
 ### Changed
