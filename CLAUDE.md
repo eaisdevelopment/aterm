@@ -15,7 +15,7 @@ ATerm has a ratified specification and an in-progress implementation. The reposi
 - `AGENTS.md` — contributor expectations (layout, commands, commits); update it as the codebase takes shape.
 - `.specify/` — SpecKit tooling: templates, bash scripts, integration state, constitution.
 - `.claude/skills/speckit-*/SKILL.md` — the SpecKit commands as Claude Code project skills.
-- `.specify/memory/constitution.md` — ratified v2.0.0 with five principles; the plan Constitution Check gates on it.
+- `.specify/memory/constitution.md` — ratified v2.1.0 with five principles; the plan Constitution Check gates on it.
 - `QWEN.md` — empty placeholder; nothing to follow there.
 
 ## Product shape

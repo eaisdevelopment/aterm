@@ -233,7 +233,9 @@ Owner-approved 2026-11-30 (`specs/006-tab-menu/`).
   unsaved-viewer prompt before destroying anything; only sessions tmux confirms ended lose their
   entry, so a failed kill cannot orphan a live session and an already-ended session is not
   reported as a failure; and saving a symlinked file writes through the link instead of replacing
-  it. Each has a regression test. Two audit findings and a constitution question remain open.
+  it. Each has a regression test. The remaining audit items — the gutter stretching the window,
+  the bulk kill running on the GTK thread, and the principle II conflict — were fixed or settled
+  on 2026-11-30 (constitution v2.1.0).
 
 ## Constitution compliance summary
 
@@ -241,9 +243,13 @@ Owner-approved 2026-11-30 (`specs/006-tab-menu/`).
   editing" clause (`specs/003-file-editing/`); every other extension has its own spec (002, 004,
   005, 006). The desktop installer is packaging, not product
   behaviour.
-- **II. tmux lifetime:** only `tmux -L aterm` is addressed, with `-f /dev/null` and exact `-t =`
-  targets; no `kill-server` in application code; real PTY through VTE; B5 confirms resize reaches
-  the PTY; scrollback is explicitly bounded.
+- **II. tmux lifetime (v2.1.0):** only `tmux -L aterm` is addressed, with `-f /dev/null` and exact
+  `-t =` targets; no `kill-server` in application code; real PTY through VTE; B5 confirms resize
+  reaches the PTY; scrollback is explicitly bounded. The 2.1.0 amendment admits a second
+  confirmed termination action, the menu's bulk close, on the conditions it states: a dialog
+  naming every session and its processes, per-session exact-match kills, entries retained for
+  sessions that survive, already-ended sessions counted as closed, failures reported, and unsaved
+  viewer edits resolved first.
 - **III. Durable state:** atomic JSON replacement, persist-before-create (F1), reconnect never
   replaces a shell (C1–C7), invalid config preserved.
 - **IV. Project data (v2.0.0):** project files are written only by an explicit save from an

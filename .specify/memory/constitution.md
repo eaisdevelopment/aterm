@@ -1,6 +1,18 @@
 <!--
 Sync Impact Report
-- Version change: 1.0.0 → 2.0.0 (2026-11-27)
+- Version change: 2.0.0 → 2.1.0 (2026-11-30)
+- Reason: the owner approved the application's "quit and close all sessions" action, which the
+  2.0.0 text of principle II forbade (it permitted ending a session only by closing that
+  session's own tab). This is materially expanded guidance, so it is a MINOR change.
+- Modified principles: II. The termination clause now admits a second confirmed action, a bulk
+  close, guarded by the conditions listed in the principle: a dialog naming every session and
+  its processes, per-session exact-match kills, no `kill-server`, entries retained for sessions
+  that survive, already-ended sessions counted as closed, failures reported, and unsaved viewer
+  edits resolved first.
+- Unchanged: every other clause of principle II, including ownership of lifetime by tmux, exact
+  targeting, no `kill-server`, and no destruction on last-client detach.
+- Follow-up: none.
+- Version change prior: 1.0.0 → 2.0.0 (2026-11-27)
 - Reason: the project owner approved in-app file editing, which redefines principle IV. A
   redefinition is a MAJOR change under the versioning rule below.
 - Modified principles: IV renamed "Project Data Is Unmodified Except by Explicit Save,
@@ -90,10 +102,19 @@ selected project, or the GUI process.
   filesystem paths. Destructive operations MUST target sessions exactly, using tmux exact-match
   semantics, and MUST NOT rely on prefix matching. tmux subprocesses MUST be invoked with
   argument arrays, not interpolated shell strings.
-- ATerm MUST NOT terminate a terminal session except through the user-confirmed close of that
-  session's tab, and that action MUST terminate only that session. Normal shell exit, external
-  termination, and loss of the tmux server are accepted limits of persistence, not ATerm
-  actions; ATerm MUST NOT suppress them or silently restart a session.
+- ATerm MUST NOT terminate a terminal session except through one of two confirmed actions:
+  the close of that session's tab, which MUST terminate only that session; or the explicit
+  bulk close offered by the application's own menu, which MUST satisfy every condition below.
+  Normal shell exit, external termination, and loss of the tmux server are accepted limits of
+  persistence, not ATerm actions; ATerm MUST NOT suppress them or silently restart a session.
+- A bulk close is permitted only when all of the following hold: the user confirms a modal
+  dialog that names every session to be ended and the processes running in those sessions; each
+  session is terminated individually with exact-match targeting, never with `kill-server`; a
+  session that does not terminate keeps its persisted entry so it remains reachable; a session
+  already absent counts as closed rather than as a failure; failures are reported rather than
+  presented as success; and unsaved viewer edits are resolved through the normal
+  save/discard/cancel prompt before anything is destroyed. The bulk action MUST NOT touch
+  sessions on any other tmux server.
 - Terminal persistence MUST NOT depend on a graceful GTK shutdown handler or on saving state at
   exit. On ordinary GUI close, a GUI crash, or a forced kill, the `aterm` server and every live
   session MUST remain running; only attachment clients may be detached or terminated.
@@ -291,4 +312,4 @@ integrated desktop session. (§6, §10, §11)
 - **Ratification**: amendments are ratified when merged with an updated version line. The
   current version is the authority for the next Constitution Check.
 
-**Version**: 2.0.0 | **Ratified**: 2026-11-27 | **Last Amended**: 2026-11-27
+**Version**: 2.1.0 | **Ratified**: 2026-11-27 | **Last Amended**: 2026-11-30
