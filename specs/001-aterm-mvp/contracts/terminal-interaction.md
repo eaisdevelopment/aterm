@@ -16,8 +16,10 @@ FR-016.
   switch (`Gtk.Stack` / `Gtk.Notebook`); **do not destroy it**. Destroying sends SIGKILL to the
   attach client (`child-exited` raw status 9); the tmux session survives, but the attachment and
   VTE scrollback are lost.
-- Terminal output uses VTE's bounded scrollback (default 512 lines). No unbounded output copy is
-  kept.
+- Terminal output uses VTE's bounded scrollback: the application sets 5,000 lines rather than
+  relying on a toolkit default. tmux keeps its own session history, 10,000 lines since decision
+  D1, reachable through copy-mode (Ctrl+B then `[`); the two numbers describe different buffers
+  and neither is unbounded. No unbounded output copy is kept.
 - On a user-initiated tab/project switch — a click in the navigator, Enter on a row, an opened
   file, a new terminal — explicitly focus the active terminal (`GLib.idle_add(term.grab_focus)`);
   GTK does not move focus into the newly shown page. Browsing the project tree with the arrow

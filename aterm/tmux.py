@@ -16,6 +16,18 @@ from typing import Callable, Iterable
 from aterm.model import SESSION_PATTERN
 
 TMUX_SERVER = "aterm"
+
+# Decision D1 (2026-11-30): ATerm draws its own tab bar and names, so tmux's
+# chrome is redundant, and an agent should get Escape as soon as it is pressed.
+# `mouse` is deliberately absent: with mouse mode on tmux takes the drag, VTE
+# never forms a selection, and ATerm's Ctrl+C-copies-a-selection contract would
+# then interrupt the agent instead; this VTE build does not honour OSC 52, so
+# tmux's own selection could not reach the clipboard to compensate.
+ERGONOMIC_OPTIONS = (
+    ("escape-time", "10"),
+    ("status", "off"),
+    ("history-limit", "10000"),
+)
 DEFAULT_EXTRA_DIRS = ("~/.local/bin", "/usr/local/bin", "/usr/bin", "/snap/bin")
 
 
@@ -76,7 +88,7 @@ def escape_format(value: str) -> str:
 def create_session_argv(tmux_path: str, session_name: str, directory: str) -> list[str]:
     _validate_session_name(session_name)
     _validate_directory(directory)
-    return [
+    argv = [
         tmux_path,
         "-L",
         TMUX_SERVER,
@@ -89,6 +101,13 @@ def create_session_argv(tmux_path: str, session_name: str, directory: str) -> li
         "-c",
         escape_format(directory),
     ]
+    # tmux accepts several commands in one invocation, separated by ";".
+    # Chaining the options here means the server the first terminal creates
+    # already carries them, instead of running on defaults until the next
+    # launch applies them during reconciliation (STB-08).
+    for option, value in ERGONOMIC_OPTIONS:
+        argv.extend([";", "set-option", "-g", option, value])
+    return argv
 
 
 def has_session_argv(tmux_path: str, session_name: str) -> list[str]:
@@ -256,18 +275,6 @@ def safety_options_argv(tmux_path: str) -> list[str]:
         "off",
     ]
 
-
-# Decision D1 (2026-11-30): ATerm draws its own tab bar and names, so tmux's
-# chrome is redundant, and an agent should get Escape as soon as it is pressed.
-# `mouse` is deliberately absent: with mouse mode on tmux takes the drag, VTE
-# never forms a selection, and ATerm's Ctrl+C-copies-a-selection contract would
-# then interrupt the agent instead; this VTE build does not honour OSC 52, so
-# tmux's own selection could not reach the clipboard to compensate.
-ERGONOMIC_OPTIONS = (
-    ("escape-time", "10"),
-    ("status", "off"),
-    ("history-limit", "10000"),
-)
 
 
 def ergonomics_options_argv(tmux_path: str) -> list[str]:
