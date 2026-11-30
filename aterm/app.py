@@ -175,17 +175,14 @@ class AtermApplication(Gtk.Application):
 
     def _current_geometry(self) -> windowstate.WindowGeometry:
         width, height = self.window.get_size()
-        geometry = windowstate.WindowGeometry(width, height)
-        if self._display_can_position():
-            x, y = self.window.get_position()
-            geometry = windowstate.WindowGeometry(
-                width, height, x, y, self.window.is_maximized()
-            )
-        else:
-            geometry = windowstate.WindowGeometry(
-                width, height, None, None, self.window.is_maximized()
-            )
-        return geometry
+        position = self.window.get_position() if self._display_can_position() else None
+        return windowstate.current_geometry(
+            width,
+            height,
+            normal_size=getattr(self, "_normal_size", None),
+            maximized=self.window.is_maximized(),
+            position=position,
+        )
 
     def _restore_window_geometry(self) -> None:
         saved = windowstate.load_geometry(self._geometry_path())
@@ -209,6 +206,8 @@ class AtermApplication(Gtk.Application):
 
     def _on_window_configure(self, *_args) -> bool:
         """Remember the geometry shortly after the user stops dragging."""
+        if self.window is not None and not self.window.is_maximized():
+            self._normal_size = self.window.get_size()
         source = getattr(self, "_geometry_source", None)
         if source is not None:
             try:

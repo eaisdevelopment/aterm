@@ -28,6 +28,26 @@ class WindowGeometry:
     maximized: bool = False
 
 
+def current_geometry(
+    width: int,
+    height: int,
+    *,
+    normal_size: tuple[int, int] | None = None,
+    maximized: bool = False,
+    position: tuple[int, int] | None = None,
+) -> WindowGeometry:
+    """Build the geometry to save.
+
+    While maximized, ``get_size()`` reports the screen-sized window, so the
+    last unmaximized size is saved instead; otherwise a restore followed by an
+    unmaximize would leave a window the size of the display.
+    """
+    if maximized and normal_size is not None:
+        width, height = normal_size
+    x, y = position if position is not None else (None, None)
+    return WindowGeometry(width, height, x, y, maximized)
+
+
 def geometry_path(config_path) -> Path:
     return Path(config_path).parent / "window.json"
 

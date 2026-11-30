@@ -468,20 +468,26 @@ class ViewerTab:
             ):
                 return
             self._set_status(f"Could not read file: {exc.message}")
+            self._discard_pending = False
             return
         if not success:
             self._set_status("Could not read file.")
+            self._discard_pending = False
             return
 
         if hasattr(contents, "get_data"):
             contents = contents.get_data()
         raw = bytes(contents)
         if raw == self._content:
+            # Nothing to apply: a pending discard request must not stay armed
+            # for a later external change.
+            self._discard_pending = False
             return
         try:
             text = decode_text(raw)
         except ViewerError as exc:
             self._set_status(str(exc))
+            self._discard_pending = False
             return
         self._content = raw
         self.apply_external_text(text)

@@ -8,6 +8,12 @@ All notable changes to ATerm are recorded here. The format follows
 
 ### Fixed
 
+- **The previous configuration is kept as `config.json.bak`** before each save, so a bad write
+  cannot leave the hierarchy unrecoverable.
+- **A maximized window remembers its normal size**, so restoring and unmaximizing no longer
+  leaves a window the size of the display.
+- **A failed discard-and-reload no longer arms a silent discard.** The pending flag is cleared on
+  every failed read, so the next external change cannot replace unsaved edits unnoticed.
 - **Save As moves the tab to its new file.** The tab was still keyed by its old path, so clicking
   the original file returned a tab that now edited the new one; the tab is replaced under its new
   path instead.

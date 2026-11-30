@@ -249,6 +249,33 @@ def _fsync_directory(directory: Path) -> None:
         os.close(fd)
 
 
+def _keep_previous(path: Path) -> None:
+    """Copy the current file to ``*.bak`` before it is replaced."""
+    if not path.exists():
+        return
+    backup = path.with_name(path.name + ".bak")
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return
+    temporary = None
+    try:
+        fd, name = tempfile.mkstemp(prefix=".config-bak.", dir=str(path.parent))
+        temporary = Path(name)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, backup)
+    except OSError:
+        if temporary is not None:
+            try:
+                temporary.unlink()
+            except OSError:
+                pass
+
+
 def save_config(path: str | os.PathLike, state: AppState) -> None:
     """Validate, then atomically replace the configuration file.
 
@@ -276,6 +303,7 @@ def save_config(path: str | os.PathLike, state: AppState) -> None:
                 path, f"cannot create configuration directory: {exc}"
             ) from exc
 
+        _keep_previous(path)
         tmp_path: Path | None = None
         try:
             fd, tmp_name = tempfile.mkstemp(
