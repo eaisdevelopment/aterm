@@ -6,6 +6,7 @@ import pytest
 
 import aterm.config as config_module
 from aterm.config import (
+    validate_config_data,
     ConfigError,
     load_config,
     resolve_config_path,
@@ -278,3 +279,49 @@ def test_save_rejects_invalid_state_before_touching_disk(tmp_path):
     with pytest.raises(ConfigError):
         save_config(path, bad)
     assert not path.exists()
+
+
+def test_a_versionless_config_is_copied_once_before_it_is_rewritten(tmp_path):
+    """ARC-51: v0.1.0 cannot read a versioned file, so keep the original once."""
+    path = tmp_path / "aterm" / "config.json"
+    path.parent.mkdir(parents=True)
+    original = json.dumps(_raw_config()).encode()
+    path.write_bytes(original)
+
+    state = load_config(path)
+    save_config(path, state)
+    copy = path.with_name("config.json.pre-v2")
+
+    assert copy.read_bytes() == original, "the copy must be byte-identical"
+    assert json.loads(path.read_text())["version"] == 2
+
+    # Later saves and .bak rotation must not touch it.
+    state.groups[0].name = "Renamed"
+    save_config(path, state)
+    assert copy.read_bytes() == original
+
+
+def test_the_pre_v2_copy_loads_under_v0_1_0s_strict_loader(tmp_path):
+    """The rollback route has to pass the loader that refuses the v2 file."""
+    path = tmp_path / "aterm" / "config.json"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(json.dumps(_raw_config()).encode())
+    save_config(path, load_config(path))
+    copy = path.with_name("config.json.pre-v2")
+
+    restored = json.loads(copy.read_text())
+    # v0.1.0's rule: the root carries "groups" and nothing else.
+    assert set(restored) == {"groups"}, "v0.1.0 would refuse this file"
+    assert validate_config_data(restored).groups
+
+
+def test_a_v2_file_can_be_made_readable_by_v0_1_0_for_a_rollback(tmp_path):
+    """The documented route for a profile 0.2.0 already rewrote."""
+    path = tmp_path / "aterm" / "config.json"
+    path.parent.mkdir(parents=True)
+    save_config(path, AppState())
+    data = json.loads(path.read_text())
+    data.pop("version")
+
+    assert set(data) == {"groups"}
+    assert validate_config_data(data).groups is not None
