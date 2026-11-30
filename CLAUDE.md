@@ -72,7 +72,11 @@ No build or install step: ATerm is a flat `aterm/` package run with the system `
 - Run from any directory: `bin/aterm`
 - Install dependencies: `bin/setup --dev` (add `--acceptance` for xdotool/ydotool/clipboard/Xvfb tooling)
 - Unit tests: `python3 -m pytest -q`; one file or test: `python3 -m pytest -q tests/unit/test_tmux.py` / `... -k <name>`
-- No pytest config, conftest, linter or formatter is configured; each GTK test module gates itself with `pytestmark = pytest.mark.skipif(not _display_available(), ...)` via `Gtk.init_check()`.
+- `tests/unit/conftest.py` provides opt-in fixtures: `isolated_env` (throwaway `XDG_CONFIG_HOME` and
+  `TMUX_TMPDIR`), `tmux_binary` (a visible skip when tmux is absent) and `live_server` (a private
+  server killed in teardown). They are not autouse. Each GTK test module still gates itself with
+  `pytestmark = pytest.mark.skipif(not _display_available(), ...)` via `Gtk.init_check()`. There is no
+  formatter; the linter is `python3 -m pyflakes aterm`, run by CI and by `bin/setup --dev`.
 - Reproduce CI locally: `xvfb-run -a -s "-screen 0 1600x1000x24" dbus-run-session -- python3 -m pytest -q`
 - Isolated destructive testing: set `XDG_CONFIG_HOME` and `TMUX_TMPDIR` before launch, then clean up with `tmux -L aterm kill-server` **with the same `TMUX_TMPDIR`**.
 
