@@ -1,6 +1,6 @@
 # Repository Guidelines
 
-ATerm is a Python 3 + GTK 3 desktop application with an in-progress implementation and no Git history in this directory yet.
+ATerm is a Python 3 + GTK 3 desktop application. The repository is public at github.com/eaisdevelopment/aterm; `main` is the working branch and `stable` marks the last checkpoint the owner would roll back to.
 
 ## Project Structure & Module Organization
 

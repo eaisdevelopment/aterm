@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-ATerm has a ratified specification and an in-progress implementation. The repository was initialised on 2026-11-27 with a single initial commit. The SpecKit 1.4.2 scaffold and the `001-aterm-mvp` artifacts are the source of truth for what exists and what remains.
+ATerm has a ratified specification and a shipped 0.1.0 release. The repository is public at github.com/eaisdevelopment/aterm: `main` carries the work, `v0.1.0` and `stable` are tags, and CI (`tests` workflow) runs the suite and a launch smoke test on every push. The SpecKit 1.4.2 scaffold and the `specs/` artifacts record what exists and what remains.
 
 - `docs/specification/ATerm_MVP_Specification.md` — the MVP specification and the source of truth for scope, architecture, and acceptance tests. Read it before implementing anything.
 - `specs/001-aterm-mvp/` — `spec.md`, `plan.md`, `research.md`, `data-model.md`, `contracts/`, `quickstart.md`, `tasks.md`.
