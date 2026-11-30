@@ -81,7 +81,13 @@ Still outstanding from the review:
 - A cancelled or superseded viewer read no longer displays “Could not read file: Operation was
   cancelled”; cancellation is ignored and the newer read owns the result. Covered by a new test.
 - VTE scrollback is explicitly bounded at 5,000 lines instead of relying on the toolkit default.
-  Covered by a new test.
+  Covered by a new test. The number is the terminal widget's own buffer, not tmux's: since
+  decision D1 the dedicated server keeps 10,000 lines of session history, reached with the
+  prefix (Ctrl+B then `[`) because mouse mode stays off. An earlier line in this report implied
+  a single scrollback figure; the two are separate buffers and are recorded separately here.
+  The limit applies to panes created after it is set: a pane that already existed when ATerm
+  first applied the option keeps the 2,000 lines it was created with, and only new panes get
+  10,000, so a session that predates 0.2.1 keeps its older history until it is recreated.
 - Re-activating the selected project (double-click or Enter) and a visible **Refresh Files**
   button now re-read the project root, so files created by an agent are discoverable without
   switching projects or restarting. Covered by tests and verified in the integrated app (E2).

@@ -16,6 +16,18 @@ from typing import Callable, Iterable
 from aterm.model import SESSION_PATTERN
 
 TMUX_SERVER = "aterm"
+
+# Decision D1 (2026-11-30): ATerm draws its own tab bar and names, so tmux's
+# chrome is redundant, and an agent should get Escape as soon as it is pressed.
+# `mouse` is deliberately absent: with mouse mode on tmux takes the drag, VTE
+# never forms a selection, and ATerm's Ctrl+C-copies-a-selection contract would
+# then interrupt the agent instead; this VTE build does not honour OSC 52, so
+# tmux's own selection could not reach the clipboard to compensate.
+ERGONOMIC_OPTIONS = (
+    ("escape-time", "10"),
+    ("status", "off"),
+    ("history-limit", "10000"),
+)
 DEFAULT_EXTRA_DIRS = ("~/.local/bin", "/usr/local/bin", "/usr/bin", "/snap/bin")
 
 
@@ -76,19 +88,27 @@ def escape_format(value: str) -> str:
 def create_session_argv(tmux_path: str, session_name: str, directory: str) -> list[str]:
     _validate_session_name(session_name)
     _validate_directory(directory)
-    return [
-        tmux_path,
-        "-L",
-        TMUX_SERVER,
-        "-f",
-        "/dev/null",
-        "new-session",
-        "-d",
-        "-s",
-        session_name,
-        "-c",
-        escape_format(directory),
-    ]
+    # tmux accepts several commands in one invocation, separated by ";".
+    # The options come *before* new-session on purpose: history-limit applies
+    # only to panes created after it is set, so a server whose options were
+    # applied afterwards would give its first pane the default 2000 lines
+    # while the global read 10000 (STB-08). start-server creates the server
+    # without a session, so the first command still owns the socket.
+    argv = [tmux_path, "-L", TMUX_SERVER, "-f", "/dev/null", "start-server"]
+    for option, value in ERGONOMIC_OPTIONS:
+        argv.extend([";", "set-option", "-g", option, value])
+    argv.extend(
+        [
+            ";",
+            "new-session",
+            "-d",
+            "-s",
+            session_name,
+            "-c",
+            escape_format(directory),
+        ]
+    )
+    return argv
 
 
 def has_session_argv(tmux_path: str, session_name: str) -> list[str]:
@@ -256,18 +276,6 @@ def safety_options_argv(tmux_path: str) -> list[str]:
         "off",
     ]
 
-
-# Decision D1 (2026-11-30): ATerm draws its own tab bar and names, so tmux's
-# chrome is redundant, and an agent should get Escape as soon as it is pressed.
-# `mouse` is deliberately absent: with mouse mode on tmux takes the drag, VTE
-# never forms a selection, and ATerm's Ctrl+C-copies-a-selection contract would
-# then interrupt the agent instead; this VTE build does not honour OSC 52, so
-# tmux's own selection could not reach the clipboard to compensate.
-ERGONOMIC_OPTIONS = (
-    ("escape-time", "10"),
-    ("status", "off"),
-    ("history-limit", "10000"),
-)
 
 
 def ergonomics_options_argv(tmux_path: str) -> list[str]:

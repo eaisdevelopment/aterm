@@ -36,12 +36,33 @@ NAME = "aterm_t_abc123"
 
 
 def test_create_argv_is_exact_and_isolated():
-    assert create_session_argv(TMUX, NAME, "/tmp/project") == [
+    argv = create_session_argv(TMUX, NAME, "/tmp/project")
+
+    # Options first, then the session: history-limit only reaches panes created
+    # after it is set (STB-08), so the order matters, not only the contents.
+    assert argv == [
         TMUX,
         "-L",
         "aterm",
         "-f",
         "/dev/null",
+        "start-server",
+        ";",
+        "set-option",
+        "-g",
+        "escape-time",
+        "10",
+        ";",
+        "set-option",
+        "-g",
+        "status",
+        "off",
+        ";",
+        "set-option",
+        "-g",
+        "history-limit",
+        "10000",
+        ";",
         "new-session",
         "-d",
         "-s",
@@ -388,7 +409,8 @@ def test_a_directory_name_cannot_inject_a_tmux_format_command(tmp_path):
     hostile = str(tmp_path / "#(touch /tmp/aterm-sec-test)")
     argv = create_session_argv("/usr/bin/tmux", "aterm_t_sec", hostile)
 
-    assert argv[-1] == hostile.replace("#", "##"), argv[-1]
+    directory = argv[argv.index("-c") + 1]
+    assert directory == hostile.replace("#", "##"), directory
 
 
 def test_a_real_hash_name_still_reaches_tmux_as_the_same_directory(tmp_path):
