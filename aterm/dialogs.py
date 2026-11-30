@@ -136,7 +136,7 @@ def ask_load_layout(
     save_response = Gtk.ResponseType.NONE
     if save_first:
         save_response = Gtk.ResponseType.APPLY
-        button = dialog.add_button(
+        dialog.add_button(
             "Save Current Layout and Load", Gtk.ResponseType.APPLY
         )
         dialog.set_default_response(Gtk.ResponseType.APPLY)
