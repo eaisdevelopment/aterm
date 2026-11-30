@@ -311,6 +311,13 @@ class AtermApplication(Gtk.Application):
             dialogs.show_error(self.window, "Cannot load set", str(exc))
             return False
 
+        # Loading replaces the hierarchy and destroys every tab, so unsaved
+        # edits need the same guard as quitting and closing (PERS-01). The
+        # guard runs before the config write: cancelling or a failed save must
+        # leave both the buffers and the persisted layout alone.
+        if not self._confirm_dirty_viewers():
+            return False
+
         # Persist first: if this fails, the current layout remains untouched.
         try:
             save_config(self.config_path, state)

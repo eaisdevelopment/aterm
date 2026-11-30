@@ -8,6 +8,11 @@ All notable changes to ATerm are recorded here. The format follows
 
 ### Fixed
 
+- **Loading a saved set asks about unsaved edits.** Replacing the hierarchy used to destroy every
+  tab without a prompt, so an open file with unsaved changes vanished and the edit was lost; the
+  load path now runs the same Save / Discard / Cancel guard as quit and close, covering viewers in
+  background projects too, and cancelling (or a save that fails) leaves the buffers and the stored
+  layout untouched.
 - **The previous configuration is kept as `config.json.bak`** before each save, so a bad write
   cannot leave the hierarchy unrecoverable.
 - **A maximized window remembers its normal size**, so restoring and unmaximizing no longer

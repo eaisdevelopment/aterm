@@ -1,14 +1,16 @@
+import os
+
 import gi
 
 gi.require_version("Gtk", "3.0")
 
 import pytest
-from gi.repository import Gtk
+from gi.repository import GLib, Gtk
 
 import aterm.app as app_module
 from aterm.app import create_application
 from aterm.config import ConfigError, load_config, save_config
-from aterm.model import AppState, Group, Project, Terminal
+from aterm.model import AppState, Group, Project, Terminal, find_project
 from aterm.sets import list_sets, save_set
 
 
@@ -157,3 +159,136 @@ def test_missing_set_reports_an_error(tmp_path, monkeypatch):
 
     assert app.load_named_set("set_0000000000000000") is False
     assert errors
+
+
+# ---- PERS-01: loading a set must not discard unsaved edits -------------
+
+def _pump(milliseconds=600):
+    loop = GLib.MainLoop()
+    GLib.timeout_add(milliseconds, loop.quit)
+    loop.run()
+
+
+def _app_with_editors(tmp_path):
+    """Two projects, one dirty editor in each: selected first, background second."""
+    app = create_application()
+    app.config_path = tmp_path / "aterm" / "config.json"
+    directories = {}
+    for project_id, name in (("p_1", "One"), ("p_2", "Two")):
+        directory = tmp_path / name.lower()
+        directory.mkdir()
+        directories[project_id] = directory
+    app.state = AppState(
+        groups=[
+            Group(
+                id="g_1",
+                name="G",
+                projects=[
+                    Project(id=pid, name=name, path=str(directories[pid]))
+                    for pid, name in (("p_1", "One"), ("p_2", "Two"))
+                ],
+            )
+        ]
+    )
+    save_config(app.config_path, app.state)
+    app.navigator.load(app.state)
+    app._start_reconciliation = lambda: None
+    app.on_project_selected("p_1")
+
+    tabs = {}
+    for project_id in ("p_1", "p_2"):
+        path = os.path.join(str(directories[project_id]), "notes.txt")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("saved\n")
+        app._open_file_in(find_project(app.state, project_id), path)
+    _pump()
+    for project_id in ("p_1", "p_2"):
+        path = os.path.join(str(directories[project_id]), "notes.txt")
+        key = os.path.abspath(path)
+        tab = app.workspace.tab_for_viewer(project_id, key)
+        buffer = tab.text_view.get_buffer()
+        buffer.insert(buffer.get_end_iter(), "unsaved\n")
+        assert tab.is_dirty() is True
+        tabs[project_id] = (key, tab, path)
+    return app, directories, tabs
+
+
+def test_loading_a_set_prompts_for_every_unsaved_edit(tmp_path, monkeypatch):
+    app, _directories, tabs = _app_with_editors(tmp_path)
+    saved = save_set(app.config_path, "Other", _state("New", "p_9", "/tmp/nine"))
+    asked = []
+    # Discard the first (selected project), cancel the second (background
+    # project): cancelling at any point must abandon the whole load.
+    answers = iter(["discard", "cancel"])
+    monkeypatch.setattr(
+        app_module.dialogs,
+        "ask_save_changes",
+        lambda window, name: asked.append(name) or next(answers),
+    )
+
+    assert app.load_named_set(saved.id) is False
+
+    # Both the selected project and the background project are protected.
+    assert asked == ["notes.txt", "notes.txt"]
+    for _key, tab, _path in tabs.values():
+        assert tab.text() == "saved\nunsaved\n"
+        assert tab.is_dirty() is True
+    assert [
+        project.name for group in app.state.groups for project in group.projects
+    ] == ["One", "Two"]
+    assert [
+        project.name
+        for group in load_config(app.config_path).groups
+        for project in group.projects
+    ] == ["One", "Two"]
+
+
+def test_discarding_every_edit_lets_the_set_load(tmp_path, monkeypatch):
+    app, _directories, tabs = _app_with_editors(tmp_path)
+    saved = save_set(app.config_path, "Other", _state("New", "p_9", "/tmp/nine"))
+    asked = []
+    monkeypatch.setattr(
+        app_module.dialogs,
+        "ask_save_changes",
+        lambda window, name: asked.append(name) or "discard",
+    )
+
+    assert app.load_named_set(saved.id) is True
+
+    assert asked == ["notes.txt", "notes.txt"]
+
+    assert [
+        project.name for group in app.state.groups for project in group.projects
+    ] == ["New"]
+    for key, _tab, path in tabs.values():
+        # Discard means the buffer is gone and the file on disk is untouched.
+        assert app.workspace.tab_for_viewer("p_1", key) is None
+        assert app.workspace.tab_for_viewer("p_2", key) is None
+        with open(path, encoding="utf-8") as handle:
+            assert handle.read() == "saved\n"
+
+
+def test_a_failed_save_keeps_the_current_layout(tmp_path, monkeypatch):
+    app, _directories, tabs = _app_with_editors(tmp_path)
+    saved = save_set(app.config_path, "Other", _state("New", "p_9", "/tmp/nine"))
+    # Deleting the file makes the real save path raise SaveError.
+    os.unlink(tabs["p_2"][2])
+    monkeypatch.setattr(
+        app_module.dialogs, "ask_save_changes", lambda *args, **kwargs: "save"
+    )
+    errors = []
+    monkeypatch.setattr(
+        app_module.dialogs,
+        "show_error",
+        lambda *args, **kwargs: errors.append(args),
+    )
+
+    assert app.load_named_set(saved.id) is False
+
+    assert errors
+    assert app.workspace.tab_for_viewer("p_2", tabs["p_2"][0]) is tabs["p_2"][1]
+    assert [
+        project.name
+        for group in load_config(app.config_path).groups
+        for project in group.projects
+    ] == ["One", "Two"]

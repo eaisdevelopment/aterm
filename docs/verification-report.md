@@ -271,6 +271,20 @@ saved and restored only on X11: a Wayland client cannot place its own window, th
 does, so `x`/`y` are stored as null there. Switching ATerm to XWayland to gain placement was
 rejected because it would make native Wayland the untested path for the terminal and clipboard.
 
+## Host limitation: file monitoring is inert in this container (2026-11-30)
+
+Three suite tests that assert the viewer reloads after an external change
+(`tests/unit/test_monitor.py` ×2, `tests/unit/test_file_actions.py` ×1) fail on this machine and
+pass in CI. The cause is the host, not the code: a five-line probe that attaches
+`Gio.File.monitor_file()` to a temp file and rewrites it collects **zero** events, so no GIO
+client here can observe file changes. `max_user_instances` is 1024 and `max_user_watches`
+2097152, so this is not the inotify-limit exhaustion met earlier; the events simply do not
+reach the process.
+
+Consequence: live reload cannot be verified on this host by any test, and a local red run of
+those three tests says nothing about the code. They are not to be "fixed" here; CI
+(`.github/workflows/tests.yml`, Ubuntu runner) exercises them on every push.
+
 ## Constitution compliance summary
 
 - **I. Scope:** editing and saving were added by owner approval and supersede §1.2's "code
