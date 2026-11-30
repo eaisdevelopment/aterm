@@ -36,7 +36,14 @@ def isolated_env(tmp_path, monkeypatch):
 
 @pytest.fixture
 def tmux_binary():
-    """The tmux executable, or a visible skip saying why there is none."""
+    """The tmux executable, or a visible skip saying why there is none.
+
+    Resolution follows the application: ``shutil.which`` first, then the
+    installer's fallback locations. Stripping ``PATH`` therefore does not force
+    a skip while tmux sits in one of those locations - the skip fires only when
+    no tmux is resolvable at all, which is the condition the application itself
+    would hit.
+    """
     path = shutil.which("tmux") or resolve_tmux_path()
     if not path:
         pytest.skip("tmux is not installed, so the live-tmux tests cannot run")

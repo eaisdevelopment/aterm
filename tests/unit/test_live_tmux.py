@@ -43,11 +43,15 @@ def test_a_session_and_its_pane_survive_the_client_being_sigkilled(
     pid = live_server.pane_pid(name)
 
     # A real client attached to a pty, killed the way a crashed GUI dies.
+    # A known TERM: with TERM=dumb tmux refuses the client ("terminal does not
+    # support clear"), the attach never happens, and the test would be reporting
+    # on the environment rather than on the code. Reported by acodex.
     client = subprocess.Popen(
         ["script", "-qec", f"{live_server.tmux} -L {TMUX_SERVER} attach -t ={name}", "/dev/null"],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         start_new_session=True,
+        env={**os.environ, "TERM": "xterm-256color"},
     )
     try:
         # Without this the test would pass if the client never attached at all.
