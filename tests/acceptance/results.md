@@ -157,10 +157,21 @@ the Wayland path, remain outstanding.
 - Assumed / outstanding: F3 owner sign-off, the Constitution V physical-input clause, and the
   Wayland clipboard path. No compatibility with an untested display server or external agent is
   claimed.
-- Unit suite: run `python3 -m pytest -q`. Latest: **300 passed, 0 failed**. Earlier failures were
-  viewer-monitor tests that could not get an inotify watch because Nextcloud had exhausted the
-  per-user limit (`ENOSPC`); raising `fs.inotify.max_user_watches` cleared them. Headless runs
-  skip GTK-dependent tests rather than failing.
+- Unit suite: run `python3 -m pytest -q`. Latest at the time of this row: **300 passed, 0
+  failed**; the count has since grown with the 0.2.x tests.
+- The inotify failures, stated precisely because they were misdiagnosed once. `inotify_add_watch`
+  returns **`ENOSPC`** when the per-user quota `fs.inotify.max_user_watches` is used up, and the
+  monitor then never attaches: the viewer silently stops following the disk. Two separate
+  incidents, both on 2026-11-30:
+  - Nextcloud held 523,315 of 524,288 watches; the limit was raised to 2,097,152 (persisted in
+    `/etc/sysctl.d/99-inotify.conf`) and the suite went green.
+  - Later the same day the 2,097,152 quota itself was exhausted - PyCharm's `fsnotifier` held
+    2,078,589 watches - and three viewer-reload tests failed while the code was correct. Closing
+    PyCharm freed them and the suite returned to 0 failures; recovering the watches is what
+    makes this a host state, not a property of the machine.
+  The tests are therefore gated on the same capability check the application uses
+  (`aterm/watchcap.py`), so a skip and the viewer's persistent line always agree; the skip reason
+  names `ENOSPC` and `fs.inotify.max_user_watches`.
 
 ### Native-input run (Wayland, synthetic) — 2026-11-30
 
