@@ -101,6 +101,20 @@ Right-click a group for **Rename Group**, **Delete Group**, **Add Project Here**
 **Delete Group** removes only an empty group: a group that still holds projects is refused, so
 the action can never take a project or a session with it (`specs/004-group-deletion/`).
 
+## Menu bar
+
+**File** holds the session actions and the two ways out:
+
+- **Save Session As…**, **Load Session ▸**, **Delete Session…** — the named layouts, formerly the
+  *Sets* toolbar button.
+- **Quit (sessions keep running)** — closes the window; tmux sessions and everything in them
+  survive, and the next launch reattaches.
+- **Quit and Close All Sessions…** — ends every ATerm session, removes those terminal entries,
+  and quits. It confirms first, naming each session and the processes it would end, and it kills
+  sessions one by one — never the tmux server.
+
+**Help ▸ About ATerm** shows the version, the project link and the licence holder.
+
 ## Saved sets
 
 The **Sets** button in the navigator toolbar saves and restores named layouts:

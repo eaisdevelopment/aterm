@@ -205,6 +205,48 @@ def ask_conflict(parent, path: str) -> str:
     return "cancel"
 
 
+def about_details() -> dict:
+    """Fields for the About dialog."""
+    from aterm import __version__
+
+    return {
+        "program_name": "ATerm",
+        "version": __version__,
+        "comments": (
+            "Terminal work organised by project, with sessions that outlive "
+            "the window."
+        ),
+        "website": "https://github.com/eaisdevelopment/aterm",
+        "license": (
+            "Free for personal, non-commercial use. All other rights are "
+            "reserved by Essential AI Solutions LTD."
+        ),
+    }
+
+
+def close_all_sessions_text(
+    session_names: Sequence[str], processes: Sequence[str] = ()
+) -> tuple[str, str]:
+    """Title and detail for quitting after ending every ATerm session."""
+    names = [name for name in session_names if name]
+    count = len(names)
+    plural = "" if count == 1 else "s"
+    title = f"Close {count} terminal session{plural} and quit?"
+    detail = (
+        f"This ends every ATerm tmux session and the processes running in "
+        f"it{'' if count == 1 else 's'}:\n"
+        + "\n".join(f"  • {name}" for name in names)
+        + "\n\nSessions on other tmux servers, project files and ATerm's "
+        "configuration are not affected."
+    )
+    unique = sorted({name for name in processes if name})
+    if unique:
+        detail += "\n\nRunning processes:\n" + "\n".join(
+            f"  • {name}" for name in unique
+        )
+    return title, detail
+
+
 def show_info(parent, title: str, detail: str) -> None:
     """A read-only information dialog."""
     dialog = Gtk.MessageDialog(

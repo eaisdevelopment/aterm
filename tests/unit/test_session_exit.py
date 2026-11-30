@@ -1,0 +1,128 @@
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Vte", "2.91")
+
+import pytest
+from gi.repository import Gtk
+
+from aterm import dialogs
+from aterm.app import build_window, create_application
+from aterm.config import load_config, save_config
+from aterm.dialogs import about_details, close_all_sessions_text
+from aterm.model import AppState, Group, Project, Terminal
+
+
+def _display_available() -> bool:
+    result = Gtk.init_check()
+    return isinstance(result, tuple) and bool(result[0]) or bool(result)
+
+
+pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
+
+
+class _Future:
+    def __init__(self, value):
+        self._value = value
+
+    def result(self):
+        return self._value
+
+
+class _Result:
+    def __init__(self, returncode=0):
+        self.returncode = returncode
+        self.stdout = ""
+
+
+def _app(tmp_path, terminals=2):
+    app = create_application("/usr/bin/true")
+    app.config_path = tmp_path / "aterm" / "config.json"
+    project = Project(id="p_1", name="One", path=str(tmp_path))
+    project.terminals = [
+        Terminal(id=f"t_{index}", name=f"T{index}") for index in range(terminals)
+    ]
+    app.state = AppState(groups=[Group(id="g_1", name="A", projects=[project])])
+    save_config(app.config_path, app.state)
+    return app, project
+
+
+def _labels(menu):
+    out = []
+    for child in menu.get_children():
+        out.append(child.get_label())
+    return out
+
+
+def test_the_menu_bar_offers_file_and_help():
+    app = create_application()
+    window = build_window(app)
+    labels = _labels(app.menu_bar)
+
+    assert labels == ["File", "Help"]
+    file_menu = app.menu_bar.get_children()[0].get_submenu()
+    file_labels = _labels(file_menu)
+    assert "Quit (sessions keep running)" in file_labels
+    assert "Quit and Close All Sessions…" in file_labels
+    assert "Save Session As…" in file_labels
+    window.destroy()
+
+
+def test_about_details_name_the_licence_holder():
+    details = about_details()
+    assert details["program_name"] == "ATerm"
+    assert details["version"]
+    assert "Essential AI Solutions LTD" in details["license"]
+
+
+def test_close_all_text_lists_every_session_and_process():
+    title, detail = close_all_sessions_text(
+        ["aterm_t_1", "aterm_t_2"], ["bash", "claude"]
+    )
+    assert "2 terminal sessions" in title
+    assert "aterm_t_1" in detail and "aterm_t_2" in detail
+    assert "claude" in detail
+    assert "not affected" in detail
+
+
+def test_quitting_without_touching_sessions_only_closes_the_window(monkeypatch):
+    app = create_application()
+    calls = []
+    monkeypatch.setattr(
+        app,
+        "window",
+        type("W", (), {"close": lambda self: calls.append("close")})(),
+    )
+
+    app.on_quit()
+
+    assert calls == ["close"]
+
+
+def test_close_all_sessions_refused_kills_nothing(tmp_path, monkeypatch):
+    app, _project = _app(tmp_path)
+    killed = []
+    monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: False)
+    monkeypatch.setattr("aterm.app.run_metadata", lambda argv: killed.append(argv) or _Result())
+
+    app._finish_close_all_sessions(_Future({}), app._owned_terminals())
+
+    assert killed == []
+
+
+def test_close_all_sessions_kills_each_session_and_clears_the_entries(tmp_path, monkeypatch):
+    app, project = _app(tmp_path)
+    killed = []
+    monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: True)
+    monkeypatch.setattr("aterm.app.run_metadata", lambda argv: killed.append(argv) or _Result())
+    monkeypatch.setattr(app, "window", type("W", (), {"destroy": lambda self: None})())
+    terminals = app._owned_terminals()
+
+    app._finish_close_all_sessions(_Future({"aterm_t_0": ["bash"]}), terminals)
+
+    flat = [" ".join(argv) for argv in killed]
+    assert len(flat) == len(terminals)
+    assert all("kill-session" in line for line in flat)
+    assert not any("kill-server" in line for line in flat)
+    assert app.state.groups[0].projects[0].terminals == []
+    assert load_config(app.config_path).groups[0].projects[0].terminals == []

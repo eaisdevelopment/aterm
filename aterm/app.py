@@ -884,6 +884,106 @@ class AtermApplication(Gtk.Application):
 
     # ---- file-tab context menu ---------------------------------------
 
+    # ---- exit, about --------------------------------------------------
+
+    def on_quit(self) -> None:
+        """Quit, leaving every tmux session running for the next launch."""
+        if self.window is not None:
+            self.window.close()
+
+    def on_about(self) -> None:
+        details = dialogs.about_details()
+        dialog = Gtk.AboutDialog(transient_for=self.window, modal=True)
+        dialog.set_program_name(details["program_name"])
+        dialog.set_version(details["version"])
+        dialog.set_comments(details["comments"])
+        dialog.set_website(details["website"])
+        dialog.set_license(details["license"])
+        dialog.set_authors(["Essential AI Solutions LTD"])
+        dialog.run()
+        dialog.destroy()
+
+    def _owned_terminals(self):
+        return [
+            terminal
+            for group in self.state.groups
+            for project in group.projects
+            for terminal in project.terminals
+        ]
+
+    def on_quit_and_close_sessions(self) -> None:
+        """End every ATerm session, then quit. Nothing else is touched."""
+        terminals = self._owned_terminals()
+        if not terminals:
+            self.on_quit()
+            return
+        if not self.tmux_path:
+            dialogs.show_error(
+                self.window,
+                "tmux unavailable",
+                "ATerm cannot end its sessions without a working tmux.",
+            )
+            return
+        self._run_background(
+            lambda: self._collect_session_processes(terminals),
+            self._finish_close_all_sessions,
+            terminals,
+        )
+
+    def _collect_session_processes(self, terminals) -> dict:
+        processes: dict[str, list[str]] = {}
+        for terminal in terminals:
+            try:
+                processes[terminal.session_name] = self._query_processes(
+                    terminal.session_name
+                )
+            except Exception:  # noqa: BLE001 - a process list is best effort
+                processes[terminal.session_name] = []
+        return processes
+
+    def _finish_close_all_sessions(self, future, terminals) -> bool:
+        if self._closing:
+            return False
+        try:
+            processes = future.result()
+        except Exception:  # noqa: BLE001
+            processes = {}
+        title, detail = dialogs.close_all_sessions_text(
+            [terminal.session_name for terminal in terminals],
+            [name for names in processes.values() for name in names],
+        )
+        if not dialogs.confirm(
+            self.window, title, detail, "Close Sessions and Quit"
+        ):
+            return False
+        if not self.tmux_path:
+            return False
+        failures: list[str] = []
+        for terminal in terminals:
+            result = run_metadata(
+                kill_session_argv(self.tmux_path, terminal.session_name)
+            )
+            if result.returncode != 0:
+                failures.append(terminal.session_name)
+        # The sessions are gone, so their entries go too: no phantom "ended"
+        # tabs on the next launch.
+        for group in self.state.groups:
+            for project in group.projects:
+                project.terminals = []
+        try:
+            save_config(self.config_path, self.state)
+        except ConfigError as exc:
+            dialogs.show_error(self.window, "Cannot save configuration", str(exc))
+        if failures:
+            dialogs.show_error(
+                self.window,
+                "Some sessions could not be closed",
+                "\n".join(failures),
+            )
+        self._closing = True
+        self.window.destroy()
+        return False
+
     def show_viewer_menu(self, project_id: str, key: str, event) -> None:
         """Right-click menu for one file tab."""
         tab = self._tab_of(project_id, key)
@@ -1404,6 +1504,85 @@ def create_application(tmux_path: str | None = None) -> AtermApplication:
     return AtermApplication(tmux_path)
 
 
+def build_menu_bar(app: AtermApplication) -> Gtk.MenuBar:
+    """File and Help menus: saved sessions, the two exit paths, and About."""
+    bar = Gtk.MenuBar()
+
+    def item(label, callback):
+        entry = Gtk.MenuItem(label=label)
+        entry.connect("activate", lambda *_: callback())
+        return entry
+
+    file_item = Gtk.MenuItem(label="File")
+    file_menu = Gtk.Menu()
+    file_item.set_submenu(file_menu)
+
+    save_item = item("Save Session As…", app.on_save_set)
+    file_menu.append(save_item)
+
+    load_item = Gtk.MenuItem(label="Load Session")
+    load_menu = Gtk.Menu()
+    load_item.set_submenu(load_menu)
+    file_menu.append(load_item)
+
+    delete_item = Gtk.MenuItem(label="Delete Session…")
+    delete_menu = Gtk.Menu()
+    delete_item.set_submenu(delete_menu)
+    file_menu.append(delete_item)
+
+    def rebuild_session_menus(*_args):
+        for menu in (load_menu, delete_menu):
+            for child in list(menu.get_children()):
+                menu.remove(child)
+        try:
+            saved = list_sets(app.config_path)
+        except Exception:  # noqa: BLE001 - a broken set must not break the menu
+            saved = []
+        if not saved:
+            for menu in (load_menu, delete_menu):
+                empty = Gtk.MenuItem(label="No saved sessions")
+                empty.set_sensitive(False)
+                menu.append(empty)
+        else:
+            for saved_set in saved:
+                load_menu.append(
+                    item(
+                        saved_set.name,
+                        lambda set_id=saved_set.id, name=saved_set.name: app.on_load_set(
+                            set_id, name
+                        ),
+                    )
+                )
+                delete_menu.append(
+                    item(
+                        saved_set.name,
+                        lambda set_id=saved_set.id, name=saved_set.name: app.on_delete_set(
+                            set_id, name
+                        ),
+                    )
+                )
+        for menu in (load_menu, delete_menu):
+            menu.show_all()
+
+    file_item.connect("activate", rebuild_session_menus)
+    rebuild_session_menus()
+
+    file_menu.append(Gtk.SeparatorMenuItem())
+    file_menu.append(item("Quit (sessions keep running)", app.on_quit))
+    file_menu.append(
+        item("Quit and Close All Sessions…", app.on_quit_and_close_sessions)
+    )
+    bar.append(file_item)
+
+    help_item = Gtk.MenuItem(label="Help")
+    help_menu = Gtk.Menu()
+    help_item.set_submenu(help_menu)
+    help_menu.append(item("About ATerm", app.on_about))
+    bar.append(help_item)
+    bar.show_all()
+    return bar
+
+
 def build_window(app: AtermApplication) -> Gtk.ApplicationWindow:
     """Build the single primary window: navigator | files, and the workspace."""
     window = Gtk.ApplicationWindow(application=app, title=WINDOW_TITLE)
@@ -1420,20 +1599,7 @@ def build_window(app: AtermApplication) -> Gtk.ApplicationWindow:
     app.add_project_button.connect("clicked", lambda *_: app.on_add_project())
     navigator_toolbar.pack_start(app.add_group_button, False, False, 0)
     navigator_toolbar.pack_start(app.add_project_button, False, False, 0)
-    app.sets_menu = Gtk.Menu()
-    app.sets_button = Gtk.MenuButton(label="Sets")
-    app.sets_button.set_tooltip_text(
-        "Save or load named project and terminal layouts"
-    )
-    app.sets_button.set_popup(app.sets_menu)
-    app.sets_button.connect(
-        "toggled",
-        lambda button: app._rebuild_sets_menu()
-        if button.get_active()
-        else None,
-    )
-    navigator_toolbar.pack_start(app.sets_button, False, False, 0)
-    app._rebuild_sets_menu()
+    # Saved sessions live in the File menu now, not as a toolbar button.
     navigator_pane.pack_start(navigator_toolbar, False, False, 0)
     navigator_pane.pack_start(app.navigator, True, True, 0)
     app.navigator.view.connect(
@@ -1472,7 +1638,11 @@ def build_window(app: AtermApplication) -> Gtk.ApplicationWindow:
     outer.pack1(left, False, False)
     outer.pack2(workspace_pane, True, True)
 
-    window.add(outer)
+    root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    app.menu_bar = build_menu_bar(app)
+    root.pack_start(app.menu_bar, False, False, 0)
+    root.pack_start(outer, True, True, 0)
+    window.add(root)
     return window
 
 

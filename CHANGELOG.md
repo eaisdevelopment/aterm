@@ -17,6 +17,12 @@ All notable changes to ATerm are recorded here. The format follows
 - **Line numbers** in the viewer, toggled from the same menu. GtkSourceView is not available on
   this system, so the gutter is a synchronised second text view that shares the font and the
   vertical scroll offset.
+- **Menu bar.** File holds the saved-session actions (moved from the *Sets* toolbar button) and
+  two exit paths: quit with sessions left running, or quit after ending every ATerm session —
+  confirmed first, naming each session and its processes, killing sessions individually and never
+  the tmux server. Help shows About with the version, project link and licence holder. GtkSourceView is not available on
+  this system, so the gutter is a synchronised second text view that shares the font and the
+  vertical scroll offset.
 
 ## [0.1.0] — 2026-11-30
 

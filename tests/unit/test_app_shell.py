@@ -38,7 +38,10 @@ def test_window_layout_is_nested_panes_with_navigator_and_workspace():
     assert window.get_title() == "ATerm"
     assert window.get_default_size() == (1000, 700)
 
-    outer = window.get_child()
+    root = window.get_child()
+    assert isinstance(root, Gtk.Box)
+    menu_bar, outer = root.get_children()
+    assert isinstance(menu_bar, Gtk.MenuBar)
     assert isinstance(outer, Gtk.Paned)
     assert outer.get_orientation() == Gtk.Orientation.HORIZONTAL
 
@@ -128,7 +131,9 @@ def test_next_terminal_name_fills_the_first_gap():
 def test_navigator_pane_reserves_room_for_several_projects():
     app = create_application()
     window = build_window(app)
-    left = window.get_child().get_child1()
+    root = window.get_child()
+    outer = root.get_children()[1]
+    left = outer.get_child1()
     navigator_pane = left.get_child1()
     assert navigator_pane.get_size_request()[1] >= 200
     window.destroy()

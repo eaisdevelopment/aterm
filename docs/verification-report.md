@@ -214,6 +214,22 @@ Owner-approved 2026-11-30 (`specs/006-tab-menu/`).
 - 23 tests cover path helpers, menu ordering and sensitivity, each copy target, close-others,
   the line-number toggle, discard-and-reload, the missing-directory guard, and the gutter.
 
+## Menu bar, exit paths and About
+
+- A `Gtk.MenuBar` sits above the panes. **File** carries Save Session As, Load Session and Delete
+  Session (moved from the *Sets* toolbar button), then the two exit actions; **Help** carries
+  About ATerm, showing the version from `aterm.__version__`, the project link and the licence
+  holder.
+- **Quit (sessions keep running)** closes the window through the normal delete path, so the
+  unsaved-viewer prompt still runs and every tmux session is left alive for the next launch.
+- **Quit and Close All Sessions…** gathers each session's processes in the background, confirms
+  with a text naming every session and its processes, then kills each session individually with
+  `kill-session` — never `kill-server`, never another tmux server. It removes the ended terminal
+  entries and persists that before quitting, so the next launch shows no phantom tabs. A refused
+  confirmation kills nothing, and failures are reported rather than reported as success.
+- Six tests cover the menu labels, the About details, the confirmation text, quit-without-kill,
+  refusal, and the kill-and-clear path including the absence of `kill-server`.
+
 ## Constitution compliance summary
 
 - **I. Scope:** no §1.2 feature is implemented; the desktop installer is packaging, not product
