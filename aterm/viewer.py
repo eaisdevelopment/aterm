@@ -617,6 +617,13 @@ class ViewerTab:
         finally:
             self._applying = False
         self._saved_text = text
+        # A reload replaces the buffer with the disk's truth, so the history of
+        # the text it replaced no longer describes this document: keeping it
+        # would let Ctrl+Z restore pre-reload content that an external writer
+        # has already superseded (STB-11).
+        self._undo_stack.clear()
+        self._redo_stack.clear()
+        self._last_snapshot_at = 0.0
         self._refresh_dirty()
         self.reload_count += 1
         upper = adjustment.get_upper()

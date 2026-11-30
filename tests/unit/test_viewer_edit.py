@@ -315,3 +315,36 @@ def test_the_undo_stack_is_bounded(tmp_path):
         assert len(tab._undo_stack) == ViewerTab.UNDO_LIMIT
     finally:
         tab.destroy()
+
+
+def test_an_external_reload_clears_the_undo_history(tmp_path):
+    """STB-11: after a reload, Ctrl+Z must not resurrect the pre-reload text."""
+    path, tab = _editing_tab(tmp_path)
+    try:
+        buffer = tab.text_view.get_buffer()
+        buffer.insert(buffer.get_end_iter(), "typed\n")
+        assert tab.undo() is True  # the snapshot exists before the reload
+        buffer.insert(buffer.get_end_iter(), "typed\n")
+
+        # The path a reload takes: _apply_text replaces the buffer wholesale.
+        tab._apply_text("external\n")
+
+        assert tab.undo() is False
+        assert tab.redo() is False
+        assert tab.text() == "external\n"
+    finally:
+        tab.destroy()
+
+
+def test_a_discard_reload_also_clears_redo(tmp_path):
+    path, tab = _editing_tab(tmp_path)
+    try:
+        buffer = tab.text_view.get_buffer()
+        buffer.insert(buffer.get_end_iter(), "typed\n")
+        tab.undo()  # leaves something on the redo stack
+
+        tab._apply_text("external\n")
+
+        assert tab.redo() is False
+    finally:
+        tab.destroy()
