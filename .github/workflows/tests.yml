@@ -19,8 +19,8 @@ jobs:
           # Mirror fetches occasionally fail; retry before giving up.
           for attempt in 1 2 3; do
             sudo apt-get install -y --no-install-recommends \
-              python3-gi python3-pytest python3-pil gir1.2-gtk-3.0 \
-              gir1.2-vte-2.91 tmux xvfb dbus-x11 && break
+              python3-gi python3-pytest python3-pil python3-pyflakes \
+              gir1.2-gtk-3.0 gir1.2-vte-2.91 tmux xvfb dbus-x11 xdotool && break
             sleep 10
           done
 
@@ -51,31 +51,49 @@ jobs:
           # Mirror fetches occasionally fail; retry before giving up.
           for attempt in 1 2 3; do
             sudo apt-get install -y --no-install-recommends \
-              python3-gi python3-pytest python3-pil gir1.2-gtk-3.0 \
-              gir1.2-vte-2.91 tmux xvfb dbus-x11 && break
+              python3-gi python3-pytest python3-pil python3-pyflakes \
+              gir1.2-gtk-3.0 gir1.2-vte-2.91 tmux xvfb dbus-x11 xdotool && break
             sleep 10
           done
 
       # An init-time crash once shipped because no test started the app
-      # (commit 07a0ec0). Start it, let it run ten seconds, and require both
-      # that it did not exit early and that it wrote nothing to its log.
-      - name: The application starts without crashing or logging errors
+      # (commit 07a0ec0). This used to accept "exited by timeout, exit 124" as
+      # success, which a stalled start also produces. It now requires evidence
+      # of a window: a visible X window titled ATerm has to appear.
+      - name: The application opens a window and logs nothing
         run: |
           set -u
           config=$(mktemp -d)
           tmuxdir=$(mktemp -d)
-          # 124 is the expected outcome: the app ran until the timeout killed
-          # it. Capture it without letting bash -e abort the step.
-          code=0
-          timeout 10 xvfb-run -a -s "-screen 0 1600x1000x24" \
-            env XDG_CONFIG_HOME="$config" TMUX_TMPDIR="$tmuxdir" \
-            NO_AT_BRIDGE=1 GTK_A11Y=none GSETTINGS_BACKEND=memory \
-            dbus-run-session -- python3 -m aterm > /tmp/aterm.log 2>&1 || code=$?
-          if [ "$code" -ne 124 ] && [ "$code" -ne 0 ]; then
-            echo "the application exited with $code"; cat /tmp/aterm.log; exit 1
-          fi
+          export XDG_CONFIG_HOME="$config" TMUX_TMPDIR="$tmuxdir"
+          export NO_AT_BRIDGE=1 GTK_A11Y=none GSETTINGS_BACKEND=memory
+          xvfb-run -a -s "-screen 0 1600x1000x24" dbus-run-session -- bash -c '
+            set -u
+            python3 -m aterm > /tmp/aterm.log 2>&1 &
+            app=$!
+            found=0
+            for _ in $(seq 1 24); do
+              if xdotool search --onlyvisible --name "ATerm" > /tmp/windows.txt 2>/dev/null; then
+                found=1
+                break
+              fi
+              if ! kill -0 "$app" 2>/dev/null; then break; fi
+              sleep 0.5
+            done
+            kill "$app" 2>/dev/null || true
+            wait "$app" 2>/dev/null || true
+            if [ "$found" -ne 1 ]; then
+              echo "no ATerm window appeared within 12 s"
+              cat /tmp/aterm.log
+              exit 1
+            fi
+          '
           if [ -s /tmp/aterm.log ]; then
             echo "the application logged output:"; cat /tmp/aterm.log; exit 1
           fi
           TMUX_TMPDIR="$tmuxdir" tmux -L aterm kill-server 2>/dev/null || true
           rm -rf "$config" "$tmuxdir"
+
+      # QA-08: a linter, so dead imports and undefined names cannot accumulate.
+      - name: Lint the package with pyflakes
+        run: python3 -m pyflakes aterm

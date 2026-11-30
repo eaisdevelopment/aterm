@@ -18,7 +18,7 @@ RUNTIME=(
   tmux
 )
 DEV=(
-  python3-pytest
+  python3-pytest python3-pyflakes
   python3-pil
 )
 ACCEPTANCE=(

@@ -14,6 +14,26 @@ real X11 clipboard; it does not satisfy the Constitution V physical-input clause
 **PARTIAL** = mechanism tested but not through the real GUI dialog/input path.
 **NOT RUN** = requires real keyboard/mouse or an interactive GUI action not available here.
 
+## Pinning (QA-02)
+
+The rows below were recorded on 2026-11-27 against the code of that day. They have **not** been
+re-run since, and the code has changed: Phases A–C of `docs/plan-2026-11-30.md` altered the load
+path, terminal focus, the tmux option set, the viewer's save rules and undo. Treat every row as
+evidence for that commit only, not for the current tree.
+
+What replaced a re-run, honestly labelled:
+
+| Claim | Evidence today |
+|---|---|
+| tmux option set applied at startup | `tests/unit/test_tmux.py::test_the_ergonomics_options_reach_a_real_server` (real tmux) |
+| sessions are created, found and killed by exact name | `tests/unit/test_tmux.py::test_a_real_session_can_be_created_queried_and_killed` (real tmux) |
+| a folder name cannot run a command | `tests/unit/test_tmux.py::test_a_directory_name_cannot_inject_a_tmux_format_command` |
+| the app starts and opens a window | CI `launch` job: a visible window titled ATerm must appear |
+| unsaved edits survive every path that could destroy them | `test_config_rollback`, `test_saved_sets_app`, `test_viewer_save_app`, `test_session_exit` |
+
+The GUI rows (C1–C5, F1) and the clipboard rows (D1–D7) still need a human at the keyboard on
+the real display; nothing in this repository claims otherwise.
+
 ## A. Groups and projects
 
 | ID | Result | Evidence |

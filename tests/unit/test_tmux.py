@@ -491,3 +491,52 @@ def test_the_ergonomics_options_reach_a_real_server(tmp_path):
             env=env,
             timeout=10,
         )
+
+
+def test_a_real_session_can_be_created_queried_and_killed(tmp_path):
+    """QA-01: the lifetime promise, exercised against a real tmux server."""
+    import shutil
+    import subprocess
+
+    from aterm.tmux import (
+        create_session_argv,
+        discover_sessions,
+        kill_session_argv,
+        resolve_tmux_path,
+    )
+
+    tmux = shutil.which("tmux") or resolve_tmux_path()
+    if not tmux:
+        return
+    socket_dir = tmp_path / "sock"
+    socket_dir.mkdir()
+    env = {"TMUX_TMPDIR": str(socket_dir), "PATH": "/usr/bin:/bin"}
+    name = "aterm_t_life"
+
+    def run(argv):
+        return subprocess.run(
+            argv, capture_output=True, text=True, env=env, timeout=10
+        )
+
+    created = run(create_session_argv(tmux, name, str(tmp_path)))
+    try:
+        assert created.returncode == 0, created.stderr
+        import os
+
+        previous = os.environ.get("TMUX_TMPDIR")
+        os.environ["TMUX_TMPDIR"] = str(socket_dir)
+        try:
+            discovery = discover_sessions(tmux)
+        finally:
+            if previous is None:
+                os.environ.pop("TMUX_TMPDIR", None)
+            else:
+                os.environ["TMUX_TMPDIR"] = previous
+        assert discovery.is_live(name) is True
+
+        killed = run(kill_session_argv(tmux, name))
+        assert killed.returncode == 0, killed.stderr
+        leftover = run([tmux, "-L", "aterm", "has-session", "-t", "=" + name])
+        assert leftover.returncode != 0
+    finally:
+        run([tmux, "-L", "aterm", "kill-server"])
