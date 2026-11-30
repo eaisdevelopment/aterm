@@ -4,7 +4,7 @@ All notable changes to ATerm are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.2.1] — in progress
+## [0.2.1] — 2026-11-30
 
 ### Added
 
@@ -12,7 +12,37 @@ All notable changes to ATerm are recorded here. The format follows
   file, so a rollback to v0.1.0 has something to restore. Written once, never rotated by later
   saves or by `config.json.bak`. Documented in the README under "Recovering your configuration".
 
+### Fixed
+
+- **The test suite no longer shares state with the machine.** `tests/unit/conftest.py` provides a
+  throwaway configuration directory and a private tmux server, and six tests now exercise the
+  lifetime promises against a real tmux instead of a mock (QLT-01, QLT-02).
+- **A server ATerm starts carries ATerm's options from its first pane.** They were applied during
+  reconciliation, and only when a server already existed, so the first terminal of a session ran
+  on tmux defaults (STB-08).
+- **A creation timeout keeps the terminal record.** An exact `has-session` decides, so a session
+  that exists is attached instead of being deleted, and an unreachable server leaves an Unknown
+  tab with Retry (STB-07).
+- **The grid `+` names its target** and refuses to launch from a grid, where no project is the
+  target (STB-05).
+- **One vocabulary: a saved snapshot is a Layout**, in the menu, the dialogs, the empty submenu and
+  the README (UX-50).
+- **The layout load dialog names what it hides**, terminal by terminal with their processes, and
+  offers "Save Current Layout and Load" first when one of them is in no saved layout (STB-10).
+- **Bulk close lists real targets**, refuses a set that changed while the dialog was open, keeps
+  killing the rest when one session times out, and holds admission while its dialog is open
+  (STB-14).
+- **A rollback to v0.1.0 has something to restore**: `config.json.pre-v2`, written once before the
+  first versioned write (ARC-51).
+
 ## [0.2.0] — 2026-11-30
+
+### Security
+
+- **A project directory name could run a command.** `tmux new-session -c` expands `#` formats, so
+  a folder named `#(touch …)` executed it, and an ordinary `C#Sharp` started the shell somewhere
+  else. `#` is now escaped at the argv boundary; a real `C#Sharp` directory is tested to still
+  resolve to itself.
 
 ### Changed
 
