@@ -180,3 +180,18 @@ def test_an_external_change_does_not_replace_pending_edits(tmp_path):
     assert tab.is_dirty() is True
     assert tab.text() == "one\ntwo\nthree\n"
     assert tab.conflict_pending is True
+
+
+def test_saving_a_symlinked_file_writes_through_the_link(tmp_path):
+    target = tmp_path / "real.txt"
+    target.write_text("one\n", encoding="utf-8")
+    link = tmp_path / "link.txt"
+    link.symlink_to(target)
+    tab = ViewerTab(str(link), "one\n")
+    buffer = tab.text_view.get_buffer()
+    buffer.insert(buffer.get_end_iter(), "more\n")
+
+    tab.save()
+
+    assert link.is_symlink(), "saving must not replace the symlink with a regular file"
+    assert target.read_text(encoding="utf-8") == "one\nmore\n"

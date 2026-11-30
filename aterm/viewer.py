@@ -351,7 +351,10 @@ class ViewerTab:
                     "The file changed on disk while you were editing it."
                 )
         mode = self._current_mode()
-        write_text_atomic(self.path, text, mode)
+        # Write through a symlink instead of replacing it: os.replace onto the
+        # link path would turn the link into a regular file.
+        target = os.path.realpath(self.path) if os.path.islink(self.path) else self.path
+        write_text_atomic(target, text, mode)
         self._saved_text = text
         self._content = text.encode("utf-8")
         self._disk = disk_signature(self.path)

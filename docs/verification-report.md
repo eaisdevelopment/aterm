@@ -229,6 +229,11 @@ Owner-approved 2026-11-30 (`specs/006-tab-menu/`).
   confirmation kills nothing, and failures are reported rather than reported as success.
 - Six tests cover the menu labels, the About details, the confirmation text, quit-without-kill,
   refusal, and the kill-and-clear path including the absence of `kill-server`.
+- Audit follow-up (2026-11-30, `docs/audit-2026-11-30.md`): the exit path now runs the
+  unsaved-viewer prompt before destroying anything; only sessions tmux confirms ended lose their
+  entry, so a failed kill cannot orphan a live session and an already-ended session is not
+  reported as a failure; and saving a symlinked file writes through the link instead of replacing
+  it. Each has a regression test. Two audit findings and a constitution question remain open.
 
 ## Constitution compliance summary
 

@@ -30,9 +30,10 @@ class _Future:
 
 
 class _Result:
-    def __init__(self, returncode=0):
+    def __init__(self, returncode=0, stderr=""):
         self.returncode = returncode
         self.stdout = ""
+        self.stderr = stderr
 
 
 def _app(tmp_path, terminals=2):
@@ -126,3 +127,61 @@ def test_close_all_sessions_kills_each_session_and_clears_the_entries(tmp_path, 
     assert not any("kill-server" in line for line in flat)
     assert app.state.groups[0].projects[0].terminals == []
     assert load_config(app.config_path).groups[0].projects[0].terminals == []
+
+
+def test_bulk_quit_stops_when_unsaved_edits_are_kept(tmp_path, monkeypatch):
+    app, _project = _app(tmp_path)
+    killed = []
+    monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: True)
+    monkeypatch.setattr(app, "_confirm_dirty_viewers", lambda *a, **k: False)
+    monkeypatch.setattr("aterm.app.run_metadata", lambda argv: killed.append(argv) or _Result())
+    destroyed = []
+    monkeypatch.setattr(
+        app, "window", type("W", (), {"destroy": lambda self: destroyed.append(True)})()
+    )
+
+    app._finish_close_all_sessions(_Future({}), app._owned_terminals())
+
+    assert killed == [], "no session may be killed while edits are being kept"
+    assert destroyed == []
+    assert app._owned_terminals(), "terminal entries must survive a cancelled exit"
+
+
+def test_a_session_that_will_not_die_keeps_its_entry(tmp_path, monkeypatch):
+    app, project = _app(tmp_path)
+    terminals = app._owned_terminals()
+    doomed, stubborn = terminals[0].session_name, terminals[1].session_name
+    errors = []
+    monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: True)
+    monkeypatch.setattr(app, "_confirm_dirty_viewers", lambda *a, **k: True)
+    monkeypatch.setattr(dialogs, "show_error", lambda parent, title, detail: errors.append(detail))
+    monkeypatch.setattr(app, "window", type("W", (), {"destroy": lambda self: None})())
+    monkeypatch.setattr(
+        "aterm.app.run_metadata",
+        lambda argv: _Result(0) if doomed in argv[-1] else _Result(1, "still alive"),
+    )
+
+    app._finish_close_all_sessions(_Future({}), terminals)
+
+    remaining = [t.session_name for t in app.state.groups[0].projects[0].terminals]
+    assert remaining == [stubborn]
+    assert [t.session_name for t in load_config(app.config_path).groups[0].projects[0].terminals] == [stubborn]
+    assert errors and stubborn in errors[0]
+
+
+def test_an_already_ended_session_is_not_reported_as_a_failure(tmp_path, monkeypatch):
+    app, _project = _app(tmp_path, terminals=1)
+    errors = []
+    monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: True)
+    monkeypatch.setattr(app, "_confirm_dirty_viewers", lambda *a, **k: True)
+    monkeypatch.setattr(dialogs, "show_error", lambda parent, title, detail: errors.append(title))
+    monkeypatch.setattr(app, "window", type("W", (), {"destroy": lambda self: None})())
+    monkeypatch.setattr(
+        "aterm.app.run_metadata",
+        lambda argv: _Result(1, "can't find session: whatever"),
+    )
+
+    app._finish_close_all_sessions(_Future({}), app._owned_terminals())
+
+    assert app.state.groups[0].projects[0].terminals == []
+    assert errors == [], "an already-ended session is a success, not a failure"

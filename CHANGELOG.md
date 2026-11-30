@@ -6,6 +6,17 @@ All notable changes to ATerm are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Bulk quit no longer discards unsaved edits.** The exit path now runs the same
+  Save / Discard / Cancel prompt as the ordinary quit before it destroys anything; cancelling
+  kills no session and keeps every entry.
+- **A session that refuses to die keeps its entry.** Only sessions tmux confirms gone are removed
+  from the configuration, so a failed kill can no longer orphan a live session. A session that was
+  already ended is treated as success instead of reported as a failure.
+- **Saving a symlinked file writes through the link.** The save resolves the symlink first;
+  `os.replace` onto the link path was turning a symlink into a regular file.
+
 ### Added
 
 - **File-tab context menu** (`specs/006-tab-menu/`). Right-clicking a file tab offers copy actions

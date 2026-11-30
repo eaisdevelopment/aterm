@@ -956,20 +956,32 @@ class AtermApplication(Gtk.Application):
             self.window, title, detail, "Close Sessions and Quit"
         ):
             return False
+        # Unsaved edits must be answered for before anything is destroyed.
+        if not self._confirm_dirty_viewers():
+            return False
         if not self.tmux_path:
             return False
+        closed: set[str] = set()
         failures: list[str] = []
         for terminal in terminals:
             result = run_metadata(
                 kill_session_argv(self.tmux_path, terminal.session_name)
             )
-            if result.returncode != 0:
+            if result.returncode == 0 or session_gone(
+                result.returncode, getattr(result, "stderr", "") or ""
+            ):
+                closed.add(terminal.session_name)
+            else:
                 failures.append(terminal.session_name)
-        # The sessions are gone, so their entries go too: no phantom "ended"
-        # tabs on the next launch.
+        # Only sessions that actually ended lose their entry; a session that
+        # refused to die keeps one, so it is still reachable next launch.
         for group in self.state.groups:
             for project in group.projects:
-                project.terminals = []
+                project.terminals = [
+                    terminal
+                    for terminal in project.terminals
+                    if terminal.session_name not in closed
+                ]
         try:
             save_config(self.config_path, self.state)
         except ConfigError as exc:
