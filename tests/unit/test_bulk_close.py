@@ -125,3 +125,28 @@ def test_a_changed_target_set_is_not_killed(tmp_path, monkeypatch):
 
     assert killed == [], "a set that grew after confirmation must not be killed"
     assert messages
+
+
+def test_a_timeout_on_one_kill_still_kills_the_others(tmp_path, monkeypatch):
+    """One session refusing to die must not abandon the rest (STB-14)."""
+    from aterm.tmux import TmuxError
+
+    app = _app(tmp_path)
+    third = Terminal(id="t_3", name="Gamma agent", session_name="aterm_t_3")
+    app.state.groups[0].projects.append(
+        Project(id="p_3", name="Gamma", path=str(tmp_path), terminals=[third])
+    )
+    calls = []
+
+    def run(argv, timeout=5.0):
+        calls.append(argv)
+        if any("aterm_t_2" in part for part in argv):
+            raise TmuxError("tmux command timed out after 5s")
+        return CommandResult(0, "", "")
+
+    monkeypatch.setattr("aterm.app.run_metadata", run)
+
+    closed, failures = app._kill_sessions(app._owned_terminals())
+
+    assert sorted(closed) == ["aterm_t_1", "aterm_t_3"]
+    assert failures == ["aterm_t_2"]

@@ -1182,9 +1182,15 @@ class AtermApplication(Gtk.Application):
         closed: set[str] = set()
         failures: list[str] = []
         for terminal in terminals:
-            result = run_metadata(
-                kill_session_argv(self.tmux_path, terminal.session_name)
-            )
+            # One session's timeout must not abandon the rest: each is caught
+            # here and named, and the loop carries on (STB-14).
+            try:
+                result = run_metadata(
+                    kill_session_argv(self.tmux_path, terminal.session_name)
+                )
+            except Exception:  # noqa: BLE001 - named as a failure below
+                failures.append(terminal.session_name)
+                continue
             if result.returncode == 0 or session_gone(
                 result.returncode, getattr(result, "stderr", "") or ""
             ):
