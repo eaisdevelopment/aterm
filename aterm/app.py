@@ -142,6 +142,11 @@ class AtermApplication(Gtk.Application):
         self._creating_terminals: set[str] = set()
         self._closing = False
         self._bulk_pending = False
+        self._lifecycle_generation = 0
+        # One lifecycle operation at a time. _creating, _closing and
+        # _bulk_pending each answer their own question; this answers "is
+        # something already mutating the world?" for every caller (ARC-50).
+        self._lifecycle_op: str | None = None
 
     # ---- lifecycle -----------------------------------------------------
 
@@ -378,6 +383,7 @@ class AtermApplication(Gtk.Application):
             dialogs.show_error(self.window, "Cannot load layout", str(exc))
             return False
 
+        self._lifecycle_generation += 1
         self.workspace.reset()
         self._pending_viewers.clear()
         self.state = state
@@ -556,11 +562,34 @@ class AtermApplication(Gtk.Application):
             return
         self.delete_named_set(set_id)
 
+    def _begin_lifecycle(self, what: str) -> bool:
+        """Claim the single lifecycle slot, or refuse with a visible reason."""
+        if self._lifecycle_op is not None:
+            dialogs.show_error(
+                self.window,
+                "Wait for the current operation",
+                f"ATerm is already {self._lifecycle_op.replace('_', ' ')}. "
+                f"It cannot {what.replace('_', ' ')} until that finishes.",
+            )
+            return False
+        self._lifecycle_op = what
+        return True
+
+    def _end_lifecycle(self) -> None:
+        self._lifecycle_op = None
+
     def _start_reconciliation(self) -> None:
         if not self.tmux_path:
             return
+        # The generation this discovery describes. Completions are matched to
+        # their start, oldest first, so a result that outlived its layout can
+        # be recognised even when several discoveries overlap (ARC-50).
+        generation = self._lifecycle_generation
+        self._discovery_queue.append(generation)
         self._run_background(
-            lambda: discover_sessions(self.tmux_path), self._finish_discovery
+            lambda: discover_sessions(self.tmux_path),
+            self._finish_discovery,
+            generation,
         )
 
     def clear_info_bar(self) -> None:
@@ -615,8 +644,20 @@ class AtermApplication(Gtk.Application):
         bar.show_all()
         self.info_bar = bar
 
-    def _finish_discovery(self, future) -> bool:
+    def _finish_discovery(self, future, generation: int | None = None) -> bool:
         if self._closing:
+            return False
+        if generation is None:
+            generation = (
+                self._discovery_queue.pop(0)
+                if self._discovery_queue
+                else self._lifecycle_generation
+            )
+        elif self._discovery_queue:
+            self._discovery_queue.pop(0)
+        if generation != self._lifecycle_generation:
+            # The layout this discovery described has been replaced; acting on
+            # it would attach or mark ended terminals of a world that is gone.
             return False
         try:
             discovery = future.result()
@@ -1701,15 +1742,23 @@ class AtermApplication(Gtk.Application):
 
         self._creating_terminals.add(terminal.id)
         self._run_background(
-            work, self._finish_terminal_creation, project, terminal
+            work,
+            self._finish_terminal_creation,
+            project,
+            terminal,
+            self._lifecycle_generation,
         )
 
     def _finish_terminal_creation(
-        self, future, project: Project, terminal=None
+        self, future, project: Project, terminal=None, generation: int | None = None
     ) -> bool:
         self._creating = False
         if terminal is not None:
             self._creating_terminals.discard(terminal.id)
+        if generation is not None and generation != self._lifecycle_generation:
+            # The layout this creation belonged to has been replaced; attaching,
+            # deleting or reporting on it would touch a world that is gone.
+            return False
         if self._closing:
             return False
         self._sync_add_terminal_button()
