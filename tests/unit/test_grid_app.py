@@ -94,3 +94,85 @@ def test_opening_a_file_while_the_grid_is_open_restores_the_terminals(tmp_path):
     assert app.workspace.grid_active() is False
     assert terminal_widget.get_parent() is entry.page
     assert app.workspace.visible_child_name() == project.id
+
+
+def _built(tmp_path):
+    from aterm.app import build_window
+
+    app, group, project = _app(tmp_path)
+    app.window = build_window(app)
+    app.navigator.select_project(project.id)
+    return app, group, project
+
+
+def test_entering_a_grid_makes_add_terminal_insensitive(tmp_path):
+    """A '+' in grid mode had no defined target, and could launch into another project."""
+    app, group, _project = _built(tmp_path)
+
+    app.show_group_grid(group.id)
+
+    assert app.add_terminal_button.get_sensitive() is False
+    tooltip = (app.add_terminal_button.get_tooltip_text() or "").lower()
+    assert "choose a project" in tooltip
+
+
+def test_no_terminal_is_created_while_the_grid_is_shown(tmp_path, monkeypatch):
+    app, group, project = _built(tmp_path)
+    app.show_group_grid(group.id)
+    created = []
+    monkeypatch.setattr(
+        "aterm.app.register_terminal",
+        lambda *args, **kwargs: created.append(True),
+    )
+    # Nothing beyond the guard may run: this test asks only whether creation
+    # was attempted at all.
+    monkeypatch.setattr(app, "_run_background", lambda *args, **kwargs: None)
+
+    app._create_terminal_tab(None)
+
+    assert created == []
+    assert len(project.terminals) == 0
+
+
+def test_the_add_button_names_its_target_project(tmp_path):
+    app, _group, project = _built(tmp_path)
+
+    app.on_project_selected(project.id)
+
+    assert project.name in app.add_terminal_button.get_label()
+    assert app.add_terminal_button.get_sensitive() is True
+
+
+class _Future:
+    def __init__(self, value=None, error=None):
+        self._value, self._error = value, error
+
+    def result(self):
+        if self._error:
+            raise self._error
+        return self._value
+
+
+def test_a_creation_finishing_during_a_grid_leaves_add_insensitive(tmp_path, monkeypatch):
+    """The completion path set sensitivity directly and forgot the grid."""
+    from aterm.model import Terminal
+
+    app, group, project = _built(tmp_path)
+    app.show_group_grid(group.id)
+    monkeypatch.setattr(app, "_attach_terminal", lambda *args: None)
+    terminal = Terminal(id="t_9", name="T9")
+
+    app._finish_terminal_creation(_Future(value=terminal), project, terminal)
+
+    assert app.add_terminal_button.get_sensitive() is False
+
+
+def test_back_to_tabs_reenables_add_for_the_project(tmp_path):
+    """Leaving the grid through its own button must re-sync the control."""
+    app, group, project = _built(tmp_path)
+
+    app.show_group_grid(group.id)
+    app.workspace.exit_grid()
+
+    assert app.add_terminal_button.get_sensitive() is True
+    assert project.name in app.add_terminal_button.get_label()

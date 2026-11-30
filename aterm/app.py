@@ -121,6 +121,7 @@ class AtermApplication(Gtk.Application):
             self.on_project_selected, on_show_grid=self.show_group_grid
         )
         self.workspace = Workspace()
+        self.workspace.set_on_grid_exit(self._sync_add_terminal_button)
         self.file_tree = FileTree(
             self.on_open_file, submit=self.runner.submit_callable
         )
@@ -257,6 +258,40 @@ class AtermApplication(Gtk.Application):
         if group is None:
             return
         self.workspace.enter_grid(group)
+        self._sync_add_terminal_button()
+
+    def _sync_add_terminal_button(self) -> None:
+        """Keep the '+' control honest about what it would create (STB-05).
+
+        In a group grid there is no single target, so the control is disabled
+        and says why; in a project view it names the project it would launch
+        into, which is what stops a terminal appearing in the project that
+        merely happened to be selected before the grid was opened.
+        """
+        button = self.add_terminal_button
+        if button is None:
+            return
+        if self._creating:
+            button.set_sensitive(False)
+            button.set_tooltip_text("Creating a terminal…")
+            return
+        if self.workspace.grid_active():
+            button.set_sensitive(False)
+            button.set_label("+")
+            button.set_tooltip_text(
+                "Choose a project to open a terminal in it"
+            )
+            return
+        project_id = self.state.selected_project_id
+        project = find_project(self.state, project_id) if project_id else None
+        if project is None:
+            button.set_sensitive(False)
+            button.set_label("+")
+            button.set_tooltip_text("New terminal in the selected project")
+            return
+        button.set_sensitive(True)
+        button.set_label(f"+ in {project.name}")
+        button.set_tooltip_text(f"New terminal in {project.name}")
 
     def on_project_selected(
         self, project_id: str | None, focus_terminal: bool = True
@@ -265,8 +300,7 @@ class AtermApplication(Gtk.Application):
         # Showing a project leaves the grid on its own: the workspace restores
         # the terminals it was holding (UX-01).
         self.state.selected_project_id = project_id
-        if self.add_terminal_button is not None:
-            self.add_terminal_button.set_sensitive(project_id is not None)
+        self._sync_add_terminal_button()
         if self.refresh_files_button is not None:
             self.refresh_files_button.set_sensitive(project_id is not None)
         if project_id is None:
@@ -1385,6 +1419,11 @@ class AtermApplication(Gtk.Application):
     def _create_terminal_tab(self, directory: str | None) -> None:
         if self._creating or self.window is None:
             return
+        if self.workspace.grid_active():
+            # No project is the target of a grid view; the button is disabled,
+            # and this guards the keyboard and any programmatic caller (STB-05).
+            self._sync_add_terminal_button()
+            return
         project_id = self.state.selected_project_id
         project = find_project(self.state, project_id) if project_id else None
         if project is None:
@@ -1406,8 +1445,7 @@ class AtermApplication(Gtk.Application):
 
         name = next_terminal_name(project)
         self._creating = True
-        if self.add_terminal_button is not None:
-            self.add_terminal_button.set_sensitive(False)
+        self._sync_add_terminal_button()
 
         # Persist the identity on this thread, before any worker exists.
         try:
@@ -1420,10 +1458,7 @@ class AtermApplication(Gtk.Application):
             )
         except Exception as exc:  # noqa: BLE001
             self._creating = False
-            if self.add_terminal_button is not None:
-                self.add_terminal_button.set_sensitive(
-                    self.state.selected_project_id is not None
-                )
+            self._sync_add_terminal_button()
             dialogs.show_error(self.window, "Could not create terminal", str(exc))
             return
 
@@ -1452,10 +1487,7 @@ class AtermApplication(Gtk.Application):
         self._creating = False
         if self._closing:
             return False
-        if self.add_terminal_button is not None:
-            self.add_terminal_button.set_sensitive(
-                self.state.selected_project_id is not None
-            )
+        self._sync_add_terminal_button()
         try:
             outcome = future.result()
         except Exception as exc:  # noqa: BLE001 - report every creation failure
