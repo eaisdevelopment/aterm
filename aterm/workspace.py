@@ -93,8 +93,12 @@ class Workspace(Gtk.Stack):
         if self._grid_group is not None:
             self.enter_grid(self._grid_group)
 
-    def exit_grid(self) -> None:
-        """Put every terminal back into its own tab."""
+    def exit_grid(self, reveal: bool = True) -> None:
+        """Put every terminal back into its own tab.
+
+        ``reveal=False`` is for a caller that is about to show a page of its
+        own: the widgets are put back, but this does not choose the page.
+        """
         for workspace in self._projects.values():
             for entry in workspace.tabs.values():
                 widget = entry.tab.widget
@@ -107,7 +111,8 @@ class Workspace(Gtk.Stack):
                     widget.queue_draw()
         self._grid.set_cells([])
         self._grid_group = None
-        self.show_project(self._visible_project_id)
+        if reveal:
+            self.show_project(self._visible_project_id)
 
     def grid_active(self) -> bool:
         return self._grid_group is not None
@@ -160,10 +165,11 @@ class Workspace(Gtk.Stack):
         workspace.notebook.set_current_page(index)
 
         workspace.tabs[terminal.id] = _TabEntry(page, tab, label_box, label)
-        if reveal:
-            self.show_project(project.id)
         if self._grid_group is not None:
+            # The grid is the page on screen, so its new cell is the reveal.
             self.refresh_grid()
+        elif reveal:
+            self.show_project(project.id)
 
     def add_viewer(
         self,
@@ -208,6 +214,11 @@ class Workspace(Gtk.Stack):
         cursor moved, but the user has not chosen a terminal, so keystrokes
         must stay in the tree (UI-01).
         """
+        # While the grid is on screen the terminals are its children, so a tab
+        # shown without putting them back would be blank (UX-01).
+        if self._grid_group is not None:
+            self.exit_grid(reveal=False)
+
         workspace = self._projects.get(project_id) if project_id else None
         if workspace is None:
             self._visible_project_id = None

@@ -74,3 +74,23 @@ def test_an_unknown_group_does_not_enter_the_grid(tmp_path):
     app.show_group_grid("g_missing")
 
     assert app.workspace.grid_active() is False
+
+
+def test_opening_a_file_while_the_grid_is_open_restores_the_terminals(tmp_path):
+    """UX-01: the grid keeps the VTE widgets; showing a project must take them back."""
+    app, group, project = _app(tmp_path)
+    app.show_group_grid(group.id)
+    entry = app.workspace._projects[project.id].tabs["t_1"]
+    terminal_widget = entry.tab.widget
+
+    app.workspace.add_viewer(
+        project,
+        "/tmp/notes.txt",
+        _Tab("notes"),
+        "notes.txt",
+        on_close=lambda *_: None,
+    )
+
+    assert app.workspace.grid_active() is False
+    assert terminal_widget.get_parent() is entry.page
+    assert app.workspace.visible_child_name() == project.id

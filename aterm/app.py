@@ -263,8 +263,8 @@ class AtermApplication(Gtk.Application):
         self, project_id: str | None, focus_terminal: bool = True
     ) -> None:
         """Show a project. ``focus_terminal`` is false for keyboard browsing."""
-        if self.workspace.grid_active():
-            self.workspace.exit_grid()
+        # Showing a project leaves the grid on its own: the workspace restores
+        # the terminals it was holding (UX-01).
         self.state.selected_project_id = project_id
         if self.add_terminal_button is not None:
             self.add_terminal_button.set_sensitive(project_id is not None)
