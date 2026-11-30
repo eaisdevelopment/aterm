@@ -38,23 +38,15 @@ NAME = "aterm_t_abc123"
 def test_create_argv_is_exact_and_isolated():
     argv = create_session_argv(TMUX, NAME, "/tmp/project")
 
-    # The creation command itself, unchanged and isolated.
-    assert argv[:11] == [
+    # Options first, then the session: history-limit only reaches panes created
+    # after it is set (STB-08), so the order matters, not only the contents.
+    assert argv == [
         TMUX,
         "-L",
         "aterm",
         "-f",
         "/dev/null",
-        "new-session",
-        "-d",
-        "-s",
-        NAME,
-        "-c",
-        "/tmp/project",
-    ]
-    # Chained onto it: the options a server ATerm starts must already carry, so
-    # the first terminal does not run on tmux defaults (STB-08).
-    assert argv[11:] == [
+        "start-server",
         ";",
         "set-option",
         "-g",
@@ -70,6 +62,13 @@ def test_create_argv_is_exact_and_isolated():
         "-g",
         "history-limit",
         "10000",
+        ";",
+        "new-session",
+        "-d",
+        "-s",
+        NAME,
+        "-c",
+        "/tmp/project",
     ]
 
 

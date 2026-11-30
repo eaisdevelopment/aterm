@@ -40,6 +40,19 @@ def test_a_server_aterm_starts_already_has_its_options(tmp_path):
     try:
         assert created.returncode == 0, created.stderr
         # No ensure_server_options call here: this is the creation path alone.
+        #
+        # The pane's own limit, not the global default. history-limit applies to
+        # panes created after it is set, so a server whose options are applied
+        # after new-session has a first pane at 2000 while the global reads
+        # 10000 - which is exactly the defect the audit found.
+        pane = subprocess.run(
+            [tmux, "-L", TMUX_SERVER, "display", "-p", "-t", "=aterm_t_fresh:",
+             "#{history_limit}"],
+            capture_output=True, text=True, env=env, timeout=10,
+        )
+        assert pane.stdout.strip() == "10000", (
+            f"the first pane keeps {pane.stdout.strip()} lines of history, expected 10000"
+        )
         for option, expected in EXPECTED:
             shown = subprocess.run(
                 [tmux, "-L", TMUX_SERVER, "show-options", "-gv", option],

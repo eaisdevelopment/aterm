@@ -88,25 +88,26 @@ def escape_format(value: str) -> str:
 def create_session_argv(tmux_path: str, session_name: str, directory: str) -> list[str]:
     _validate_session_name(session_name)
     _validate_directory(directory)
-    argv = [
-        tmux_path,
-        "-L",
-        TMUX_SERVER,
-        "-f",
-        "/dev/null",
-        "new-session",
-        "-d",
-        "-s",
-        session_name,
-        "-c",
-        escape_format(directory),
-    ]
     # tmux accepts several commands in one invocation, separated by ";".
-    # Chaining the options here means the server the first terminal creates
-    # already carries them, instead of running on defaults until the next
-    # launch applies them during reconciliation (STB-08).
+    # The options come *before* new-session on purpose: history-limit applies
+    # only to panes created after it is set, so a server whose options were
+    # applied afterwards would give its first pane the default 2000 lines
+    # while the global read 10000 (STB-08). start-server creates the server
+    # without a session, so the first command still owns the socket.
+    argv = [tmux_path, "-L", TMUX_SERVER, "-f", "/dev/null", "start-server"]
     for option, value in ERGONOMIC_OPTIONS:
         argv.extend([";", "set-option", "-g", option, value])
+    argv.extend(
+        [
+            ";",
+            "new-session",
+            "-d",
+            "-s",
+            session_name,
+            "-c",
+            escape_format(directory),
+        ]
+    )
     return argv
 
 
