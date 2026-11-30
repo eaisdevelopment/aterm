@@ -333,7 +333,7 @@ class AtermApplication(Gtk.Application):
 
     def load_named_set(self, set_id: str) -> bool:
         """Replace the hierarchy with a saved layout; never touch tmux."""
-        if self._creating or self._closing:
+        if self._creating or self._closing or self._bulk_pending:
             dialogs.show_error(
                 self.window,
                 "Cannot load layout",

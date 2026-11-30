@@ -218,3 +218,17 @@ def test_unrelated_callbacks_still_run_while_the_guard_is_held(tmp_path, monkeyp
 
     assert len(scheduled) == 2, "both the exit and the check must still run"
     assert app._bulk_pending is True, "the guard is not released by a tab update"
+
+
+def test_a_layout_load_is_refused_while_the_dialog_is_open(tmp_path, monkeypatch):
+    """acodex: a programmatic load_named_set() rewrote the config mid-dialog."""
+    app = _app(tmp_path)
+    monkeypatch.setattr(dialogs, "show_error", lambda *a, **k: None)
+    app._bulk_pending = True
+    loaded = []
+    monkeypatch.setattr(
+        "aterm.app.load_set", lambda *a, **k: loaded.append(True) or ("s", app.state)
+    )
+
+    assert app.load_named_set("set_123") is False
+    assert loaded == [], "a load must not even read the target while the guard is held"

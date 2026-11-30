@@ -260,8 +260,9 @@ def close_all_sessions_text(rows) -> tuple[str, str]:
         + "\n".join(lines)
         + "\n\nThis is the current layout, not every session on the server: a "
         "live session that a layout change left out of ATerm is not listed and "
-        "keeps running.\n\nSessions on other tmux servers, project files and "
-        "ATerm's configuration are not affected."
+        "keeps running.\n\nSessions on other tmux servers and project files are "
+        "not affected. ATerm's configuration loses only the entries for the "
+        "sessions ended here."
     )
     return title, detail
 
