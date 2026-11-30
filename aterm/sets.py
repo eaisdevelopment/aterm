@@ -27,7 +27,7 @@ SET_FILE_GLOB = "set_*.json"
 
 
 class SetError(Exception):
-    """A saved set could not be read, validated, written, or deleted."""
+    """A saved layout could not be read, validated, written, or deleted."""
 
 
 @dataclass(frozen=True)
@@ -155,7 +155,7 @@ def load_set(
 ) -> tuple[SavedSet, AppState]:
     path = _set_path(config_path, set_id)
     if not path.is_file():
-        raise SetError(f"saved set {set_id} does not exist")
+        raise SetError(f"saved layout {set_id} does not exist")
     name, state = _read(path)
     return SavedSet(set_id, name, path), state
 

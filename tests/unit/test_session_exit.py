@@ -72,7 +72,7 @@ def test_the_menu_bar_offers_file_and_help():
     file_labels = _labels(file_menu)
     assert "Quit (sessions keep running)" in file_labels
     assert "Quit and Close All Sessions…" in file_labels
-    assert "Save Session As…" in file_labels
+    assert "Save Layout As…" in file_labels
     window.destroy()
 
 

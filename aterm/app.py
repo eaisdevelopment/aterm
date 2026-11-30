@@ -130,8 +130,6 @@ class AtermApplication(Gtk.Application):
         self.add_group_button: Gtk.Button | None = None
         self.add_terminal_button: Gtk.Button | None = None
         self.refresh_files_button: Gtk.Button | None = None
-        self.sets_button: Gtk.MenuButton | None = None
-        self.sets_menu: Gtk.Menu | None = None
         self._creating = False
         self._closing = False
 
@@ -322,30 +320,29 @@ class AtermApplication(Gtk.Application):
         if project is not None:
             self.file_tree.set_root(project.path)
 
-    # ---- saved sets ----------------------------------------------------
+    # ---- saved layouts ------------------------------------------------
 
     def save_current_set(self, name: str) -> bool:
         try:
             save_set(self.config_path, name, self.state)
         except SetError as exc:
-            dialogs.show_error(self.window, "Cannot save set", str(exc))
+            dialogs.show_error(self.window, "Cannot save layout", str(exc))
             return False
-        self._rebuild_sets_menu()
         return True
 
     def load_named_set(self, set_id: str) -> bool:
-        """Replace the hierarchy with a saved set; never touch tmux."""
+        """Replace the hierarchy with a saved layout; never touch tmux."""
         if self._creating or self._closing:
             dialogs.show_error(
                 self.window,
-                "Cannot load set",
+                "Cannot load layout",
                 "Wait for the current terminal operation to finish.",
             )
             return False
         try:
             _saved, state = load_set(self.config_path, set_id)
         except SetError as exc:
-            dialogs.show_error(self.window, "Cannot load set", str(exc))
+            dialogs.show_error(self.window, "Cannot load layout", str(exc))
             return False
 
         # Loading replaces the hierarchy and destroys every tab, so unsaved
@@ -359,7 +356,7 @@ class AtermApplication(Gtk.Application):
         try:
             save_config(self.config_path, state)
         except ConfigError as exc:
-            dialogs.show_error(self.window, "Cannot load set", str(exc))
+            dialogs.show_error(self.window, "Cannot load layout", str(exc))
             return False
 
         self.workspace.reset()
@@ -377,13 +374,12 @@ class AtermApplication(Gtk.Application):
         try:
             removed = delete_set(self.config_path, set_id)
         except SetError as exc:
-            dialogs.show_error(self.window, "Cannot delete set", str(exc))
+            dialogs.show_error(self.window, "Cannot delete layout", str(exc))
             return False
-        self._rebuild_sets_menu()
         return removed
 
     def on_save_set(self) -> None:
-        name = dialogs.ask_display_name(self.window, "Save Current Set")
+        name = dialogs.ask_display_name(self.window, "Save Current Layout")
         if name is None:
             return
         existing = next(
@@ -392,8 +388,8 @@ class AtermApplication(Gtk.Application):
         )
         if existing is not None and not dialogs.confirm(
             self.window,
-            f'Overwrite set "{name}"?',
-            "A saved set with this name already exists. Overwriting replaces "
+            f'Overwrite layout "{name}"?',
+            "A saved layout with this name already exists. Overwriting replaces "
             "its saved layout; live sessions are not affected.",
             "Overwrite",
         ):
@@ -443,9 +439,9 @@ class AtermApplication(Gtk.Application):
             )
         if not dialogs.confirm(
             self.window,
-            f'Load set "{name}"?',
+            f'Load layout "{name}"?',
             detail,
-            "Load Set",
+            "Load Layout",
         ):
             return
         self.load_named_set(set_id)
@@ -453,57 +449,13 @@ class AtermApplication(Gtk.Application):
     def on_delete_set(self, set_id: str, name: str) -> None:
         if not dialogs.confirm(
             self.window,
-            f'Delete set "{name}"?',
+            f'Delete layout "{name}"?',
             "This removes the saved layout only. Projects, files, and tmux "
             "sessions are not affected.",
-            "Delete Set",
+            "Delete Layout",
         ):
             return
         self.delete_named_set(set_id)
-
-    def _rebuild_sets_menu(self) -> None:
-        if self.sets_menu is None:
-            return
-        for child in self.sets_menu.get_children():
-            self.sets_menu.remove(child)
-
-        save_item = Gtk.MenuItem(label="Save Current Set…")
-        save_item.set_use_underline(False)
-        save_item.connect("activate", lambda *_: self.on_save_set())
-        self.sets_menu.append(save_item)
-
-        saved_sets = list_sets(self.config_path)
-        if saved_sets:
-            self.sets_menu.append(Gtk.SeparatorMenuItem())
-            for saved in saved_sets:
-                item = Gtk.MenuItem(label=f"Load: {saved.name}")
-                item.set_use_underline(False)
-                item.connect(
-                    "activate",
-                    lambda *_, entry=saved: self.on_load_set(
-                        entry.id, entry.name
-                    ),
-                )
-                self.sets_menu.append(item)
-
-            delete_menu = Gtk.Menu()
-            for saved in saved_sets:
-                item = Gtk.MenuItem(label=saved.name)
-                item.set_use_underline(False)
-                item.connect(
-                    "activate",
-                    lambda *_, entry=saved: self.on_delete_set(
-                        entry.id, entry.name
-                    ),
-                )
-                delete_menu.append(item)
-            delete_item = Gtk.MenuItem(label="Delete Set")
-            delete_item.set_use_underline(False)
-            delete_item.set_submenu(delete_menu)
-            self.sets_menu.append(delete_item)
-        self.sets_menu.show_all()
-
-    # ---- startup reconciliation --------------------------------------
 
     def _start_reconciliation(self) -> None:
         if not self.tmux_path:
@@ -1901,15 +1853,15 @@ def build_menu_bar(app: AtermApplication) -> Gtk.MenuBar:
     file_menu = Gtk.Menu()
     file_item.set_submenu(file_menu)
 
-    save_item = item("Save Session As…", app.on_save_set)
+    save_item = item("Save Layout As…", app.on_save_set)
     file_menu.append(save_item)
 
-    load_item = Gtk.MenuItem(label="Load Session")
+    load_item = Gtk.MenuItem(label="Load Layout")
     load_menu = Gtk.Menu()
     load_item.set_submenu(load_menu)
     file_menu.append(load_item)
 
-    delete_item = Gtk.MenuItem(label="Delete Session…")
+    delete_item = Gtk.MenuItem(label="Delete Layout…")
     delete_menu = Gtk.Menu()
     delete_item.set_submenu(delete_menu)
     file_menu.append(delete_item)
@@ -1924,7 +1876,7 @@ def build_menu_bar(app: AtermApplication) -> Gtk.MenuBar:
             saved = []
         if not saved:
             for menu in (load_menu, delete_menu):
-                empty = Gtk.MenuItem(label="No saved sessions")
+                empty = Gtk.MenuItem(label="No saved layouts")
                 empty.set_sensitive(False)
                 menu.append(empty)
         else:

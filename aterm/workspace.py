@@ -342,7 +342,7 @@ class Workspace(Gtk.Stack):
     def reset(self) -> None:
         """Destroy every tab and notebook without touching any tmux session.
 
-        Used when explicitly replacing the hierarchy with a saved set. VTE
+        Used when explicitly replacing the hierarchy with a saved layout. VTE
         destruction only detaches the client; the session keeps running.
         """
         for project_id in list(self._projects):
