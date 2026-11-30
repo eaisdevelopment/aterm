@@ -19,7 +19,9 @@ FR-016.
 - Terminal output uses VTE's bounded scrollback: the application sets 5,000 lines rather than
   relying on a toolkit default. tmux keeps its own session history, 10,000 lines since decision
   D1, reachable through copy-mode (Ctrl+B then `[`); the two numbers describe different buffers
-  and neither is unbounded. No unbounded output copy is kept.
+  and neither is unbounded. The limit applies to panes created after it is set: a pane that
+  already existed when ATerm started applying the option keeps the 2,000 lines it was created
+  with, and only new panes get 10,000. No unbounded output copy is kept.
 - On a user-initiated tab/project switch — a click in the navigator, Enter on a row, an opened
   file, a new terminal — explicitly focus the active terminal (`GLib.idle_add(term.grab_focus)`);
   GTK does not move focus into the newly shown page. Browsing the project tree with the arrow
