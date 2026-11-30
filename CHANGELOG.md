@@ -48,8 +48,12 @@ All notable changes to ATerm are recorded here. The format follows
 
 - **The dedicated tmux server now carries ATerm's own options** (decision D1): `escape-time 10`
   so an agent receives Escape when it is pressed instead of 500 ms later, `status off` because the
-  app draws its own tabs, and `history-limit 10000`. Applied globally at startup, so sessions that
-  already exist pick them up on the next launch. `mouse` stays off on purpose: with mouse mode on
+  app draws its own tabs, and `history-limit 10000`. `escape-time` and `status` apply to the whole
+  server and reach sessions that already exist at the next launch; `history-limit` does not work
+  that way, because tmux applies it only to panes created after it is set. A pane that already
+  existed keeps the default 2,000 lines for as long as it lives, so a terminal opened before the
+  upgrade reaches 10,000 only after it is recreated, while every terminal opened from 0.2.0
+  onwards starts there. `mouse` stays off on purpose: with mouse mode on
   tmux takes the drag, VTE never forms a selection, and Ctrl+C would interrupt the agent instead of
   copying; tmux's `set-clipboard external` cannot cover for that because this VTE build does not
   honour OSC 52. A tmux-buffer-to-clipboard bridge is the prerequisite and is recorded as such.
