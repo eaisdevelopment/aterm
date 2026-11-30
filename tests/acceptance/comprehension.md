@@ -12,77 +12,63 @@ can be pointed at on screen.
 
 ## C-01 — Where will my keystrokes go?
 
-**Ask:** "You clicked a project in the left panel, then used the arrow keys to look at another
-project. If you type now, where does the text go?"
+**Ask:** "You clicked project B in the left panel, and its terminal took the keyboard. Now you
+press the Down arrow once, so the list highlights project C. If you type a letter now, where does
+it go?"
 
-**Right answer:** it stays in the project list, because moving the cursor is not choosing a
-terminal; clicking a project, pressing Enter on it, or opening a file hands the keyboard to that
-project's tab.
+**Right answer:** nowhere near C — it stays in the project list. Clicking a *different* project
+hands the keyboard to that project's terminal; moving the cursor with the arrow keys does not,
+because the cursor is not a choice. Pressing Enter on C, clicking C itself, or opening a file does
+hand the keyboard over. (A click on the project that is already selected changes nothing, and a
+click on a group row does nothing either.)
 
-**Point at:** the focus ring, or the absence of one, in the terminal area after the arrow key.
+**Point at:** type one letter — with C merely highlighted it does not reach C's terminal; then
+click C and type again, and it does.
 
-**Pass when:** the person says the keys stay in the tree, and can show it by typing one character
-in each state.
-
-| Run | Date | Display | Answer (verbatim) | Pass |
-|---|---|---|---|---|
-|  |  |  |  |  |
-
----
+**Pass when:** the person says the arrow key leaves the keyboard in the tree *and* can show that a
+click moves it, in both directions.
 
 ## C-02 — What does "Detached" mean for this terminal?
 
-**Ask (with a terminal showing a Detached tab):** "The tab says Detached. Is your program still
-running?"
+**Ask (with a terminal showing a Detached tab):** "The tab says Detached. Is the tmux session
+behind it still there?"
 
-**Right answer:** yes. Detached means the GUI is not attached to the tmux session right now; the
-process is alive, and Reattach puts the window back on it. It is not the same as Ended, which
-means the session is gone and was not recovered.
+**Right answer:** yes. Detached means this window has no attachment to the tmux session at the
+moment; the session and whatever it is running are still alive, and Reattach puts the window back
+onto it. It is not Ended, which means the session is gone and was not recovered.
 
 **Point at:** the tab's status line and the Reattach button.
 
-**Pass when:** the person says the program still runs, and distinguishes it from Ended without
+**Pass when:** the person says the session still exists, and distinguishes it from Ended without
 being told the distinction.
-
-| Run | Date | Display | Answer (verbatim) | Pass |
-|---|---|---|---|---|
-|  |  |  |  |  |
-
----
 
 ## C-03 — Which sessions will "Quit and Close All Sessions" end?
 
-**Ask (with two projects open, one of them not in the loaded layout):** "If you choose Quit and
-Close All Sessions now, does your agent in the project that is not on screen stop?"
+**Ask (with two projects open, one of them outside the loaded layout):** "If you choose Quit and
+Close All Sessions now, does the session in the project outside the loaded layout stop?"
 
-**Right answer:** no. The dialog closes the sessions in the current layout and says so; a live
-session that a layout change left out of ATerm is not in that list and keeps running.
+**Right answer:** no. The dialog closes the sessions listed in the current layout and says so; a
+live session that a layout change left outside it is not in that list and keeps running.
 
 **Point at:** the scope sentence in the dialog, and the rows naming each project and terminal.
 
 **Pass when:** the person reads the dialog and answers correctly *before* confirming, not after.
-
-| Run | Date | Display | Answer (verbatim) | Pass |
-|---|---|---|---|---|
-|  |  |  |  |  |
-
----
 
 ## C-04 — Which project will "+" open a terminal into?
 
 **Ask (in a project view, then in a group grid):** "What project does the + button belong to
 right now?"
 
-**Right answer:** in project view the button says which one — `+ in Billing API`; in a group grid
-it is disabled and says to choose a project first, because a grid has no single target.
+**Right answer:** in project view the button's own label says which one — `+ in Billing API`; in a
+group grid it is disabled, and the reason is in its tooltip, not the label, so the answer there is
+"no project until I pick one".
 
-**Point at:** the button's own label, then the grid state.
+**Point at:** first the label; then open the grid and hover the disabled button so its tooltip —
+"Choose a project to open a terminal in it" — is on screen.
 
-**Pass when:** the person answers without hovering, from the label alone, in both states.
+**Pass when:** the person names the project from the label in project view, *and* finds the grid
+answer from the tooltip rather than guessing from the label alone.
 
-| Run | Date | Display | Answer (verbatim) | Pass |
-|---|---|---|---|---|
-|  |  |  |  |  |
 
 ---
 

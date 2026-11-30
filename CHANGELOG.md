@@ -80,8 +80,10 @@ All notable changes to ATerm are recorded here. The format follows
 - **A tmux timeout at startup no longer leaves projects silently empty.** Every configured terminal
   now gets an *unverified* tab with a Retry, instead of no tab and no way back short of a restart.
 - **Loading a layout says how many running terminals it will hide**, and **Quit and Close All
-  Sessions states its scope**: the terminals in the current layout, not every session on the
-  server.
+  Sessions gained a sentence describing its scope** — the terminals in the current layout, not
+  every session on the server. The sentence was true of the list but not of the dialog: its
+  headline still said "This ends every ATerm tmux session" until 0.2.1 (STB-14) replaced it, and
+  only then did the dialog name each project and terminal with its own processes.
 - **Renaming a terminal no longer moves the user's place.** Every metadata save rebuilt the
   navigator, collapsed groups other than the selected one's, re-sent the selection — which re-rooted
   the file tree and left a group grid — so the most common naming action reset the layout around
@@ -106,8 +108,10 @@ All notable changes to ATerm are recorded here. The format follows
   load path now runs the same Save / Discard / Cancel guard as quit and close, covering viewers in
   background projects too, and cancelling (or a save that fails) leaves the buffers and the stored
   layout untouched.
-- **The previous configuration is kept as `config.json.bak`** before each save, so a bad write
-  cannot leave the hierarchy unrecoverable.
+- **The previous configuration is copied to `config.json.bak` before each save.** The copy is
+  best-effort: if it cannot be written the save still goes ahead, and nothing reports the missing
+  backup. It protects the common case of a bad write, not every case, and the newer
+  `config.json.pre-v2` (see Added) is the copy a rollback to v0.1.0 relies on.
 - **A maximized window remembers its normal size**, so restoring and unmaximizing no longer
   leaves a window the size of the display.
 - **A failed discard-and-reload no longer arms a silent discard.** The pending flag is cleared on
