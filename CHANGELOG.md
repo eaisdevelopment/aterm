@@ -38,6 +38,9 @@ All notable changes to ATerm are recorded here. The format follows
 
 ### Changed
 
+- **Documented resource use and the Wayland placement limitation.** A single measured observation
+  (12 terminals: 100.9 MiB RSS, 131.7 MiB peak, ~3.3 % of a core) is recorded without inventing a
+  budget, and the report and README state that Wayland restores window size but not position.
 - **Terminal creation no longer writes state from a worker.** The identity and association are
   persisted on the GTK thread before the session is attempted, keeping persist-before-create
   intact while the worker is limited to tmux calls; a failed session removes the entry on the

@@ -250,6 +250,27 @@ Owner-approved 2026-11-30 (`specs/006-tab-menu/`).
   being created; and the startup reconciliation orchestration and the Save/Discard and
   Overwrite/Reload mappings gained tests instead of being stubbed.
 
+## Resource use (measured 2026-11-30)
+
+A single observation of the running application, recorded as data rather than a budget. No
+profiling, no synthetic workload, no performance claim.
+
+- Build: process started 2026-11-30 12:46:21, which predates the Phase 0 and P2 commits; the
+  figures describe that build under normal use.
+- Workload: 12 configured terminals, 12 live tmux sessions, 9 threads, 49 open descriptors.
+- Memory: VmRSS 100.9 MiB; VmHWM (peak) 131.7 MiB.
+- CPU: 4 min 56 s consumed over 2 h 32 min of uptime, about 3.3 % of one core averaged.
+
+Method: `ps -o lstart,etime,time,rss`, `/proc/<pid>/status` and the desktop session's own
+terminal count. Repeating it on a later build is a one-command exercise; no harness was added.
+
+## Platform limitation: window placement on Wayland
+
+Window size and maximized state are saved and restored on both display servers. Position is
+saved and restored only on X11: a Wayland client cannot place its own window, the compositor
+does, so `x`/`y` are stored as null there. Switching ATerm to XWayland to gain placement was
+rejected because it would make native Wayland the untested path for the terminal and clipboard.
+
 ## Constitution compliance summary
 
 - **I. Scope:** editing and saving were added by owner approval and supersede §1.2's "code

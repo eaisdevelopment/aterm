@@ -72,6 +72,9 @@ the evidence, and only then touch structure.
   a real keyboard and mouse on Wayland. Constitution amended to v2.2.0 so native-path synthetic
   input is admissible, with the mechanism named per row.
 - **P1-3 F3 sign-off and P1-4 E9 visual check: done** (owner, 2026-11-30).
+- **P3-1 resource measurement: done.** One observation recorded in the verification report:
+  12 terminals, 100.9 MiB RSS (131.7 MiB peak), 3.3 % of one core over 2.5 h, with the method.
+- **P3-2 Wayland placement: documented** in the report and README as a platform limitation.
 - **P2-3 creation worker: done.** `register_terminal` persists the identity on the GTK thread
   before any worker exists; `create_session_for` runs in the worker and writes no state; a failed
   session removes the persisted terminal on the GTK thread. Three tests cover the ordering and

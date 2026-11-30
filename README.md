@@ -187,6 +187,8 @@ component/integration checks do not substitute for those.
 - A symlinked opened file monitors the resolved target's directory.
 - Real clipboard transfer to another application requires a focused desktop session and remains
   a manual acceptance step.
+- On Wayland the window **position** is not restored (compositors place windows); size and
+  maximized state are. Position works on X11.
 
 ## Licence
 
