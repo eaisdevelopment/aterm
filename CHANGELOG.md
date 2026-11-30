@@ -8,6 +8,10 @@ All notable changes to ATerm are recorded here. The format follows
 
 ### Fixed
 
+- **Non-regular files are refused before they are read.** Opening a FIFO blocked a read worker in
+  `open()` for ever — and two of them starve every tmux command that shares the pool — while a
+  symlink such as `x -> /dev/zero` could consume memory without end. The reader now opens with
+  `O_NONBLOCK` and `fstat`s the descriptor, so only regular files are read.
 - **Browsing the project tree no longer hands the keyboard to an agent.** Every selection change
   used to focus the project's terminal, so one arrow key in the navigator put the following keys
   into the shell — and `Down, Enter` at a permission prompt picks an answer. Focus now moves only

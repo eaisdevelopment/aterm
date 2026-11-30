@@ -53,9 +53,16 @@ def decode_text(data: bytes) -> str:
 
 
 def read_text_file(path: str) -> str:
+    """Read a text file, refusing anything that is not a regular file.
+
+    ``O_NONBLOCK`` is not decoration: ``open()`` on a FIFO with no writer
+    waits for one for ever, and the read worker would never return, starving
+    every tmux call that shares the pool. A device — directly or through a
+    symlink, as in ``x -> /dev/zero`` — is refused before a byte is read, so
+    it cannot consume memory without end (EDIT-02, SESS-03).
+    """
     try:
-        with open(path, "rb") as handle:
-            data = handle.read()
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
     except FileNotFoundError as exc:
         raise ViewerError(f"{path}: file was deleted or does not exist") from exc
     except IsADirectoryError as exc:
@@ -64,6 +71,20 @@ def read_text_file(path: str) -> str:
         raise ViewerError(f"{path}: permission denied") from exc
     except OSError as exc:
         raise ViewerError(f"{path}: {exc.strerror or exc}") from exc
+    try:
+        info = os.fstat(fd)
+        if not stat_module.S_ISREG(info.st_mode):
+            raise ViewerError(
+                f"{path}: not a regular file, so ATerm will not read it"
+            )
+        with os.fdopen(fd, "rb") as handle:
+            fd = -1
+            data = handle.read()
+    except OSError as exc:
+        raise ViewerError(f"{path}: {exc.strerror or exc}") from exc
+    finally:
+        if fd >= 0:
+            os.close(fd)
     return decode_text(data)
 
 
