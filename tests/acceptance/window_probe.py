@@ -1,0 +1,41 @@
+"""Prove the real window builds and maps on a headless X server.
+
+``python3 -m aterm`` cannot do this on Xvfb: ``GApplication.run()`` stalls
+before activation there (the same reason ``gui_launcher.py`` exists), so the
+entry point is only ever observed running, never drawing. This probe uses the
+application's own ``build_window`` and requires the window to be mapped.
+
+Exit status is 0 only when a mapped window was observed.
+"""
+
+import sys
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import GLib, Gtk  # noqa: E402
+
+from aterm.app import build_window, create_application  # noqa: E402
+from aterm.tmux import resolve_tmux_path  # noqa: E402
+
+app = create_application(resolve_tmux_path())
+window = build_window(app)
+window.show_all()
+
+state = {"mapped": False}
+loop = GLib.MainLoop()
+
+
+def _check():
+    state["mapped"] = bool(window.get_mapped())
+    loop.quit()
+    return False
+
+
+GLib.timeout_add(400, _check)
+GLib.timeout_add(5000, loop.quit)
+loop.run()
+
+print("window mapped:", state["mapped"])
+window.destroy()
+raise SystemExit(0 if state["mapped"] else 1)

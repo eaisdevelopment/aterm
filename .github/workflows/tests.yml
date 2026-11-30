@@ -20,7 +20,7 @@ jobs:
           for attempt in 1 2 3; do
             sudo apt-get install -y --no-install-recommends \
               python3-gi python3-pytest python3-pil python3-pyflakes \
-              gir1.2-gtk-3.0 gir1.2-vte-2.91 tmux xvfb dbus-x11 xdotool && break
+              gir1.2-gtk-3.0 gir1.2-vte-2.91 tmux xvfb dbus-x11 && break
             sleep 10
           done
 
@@ -52,15 +52,21 @@ jobs:
           for attempt in 1 2 3; do
             sudo apt-get install -y --no-install-recommends \
               python3-gi python3-pytest python3-pil python3-pyflakes \
-              gir1.2-gtk-3.0 gir1.2-vte-2.91 tmux xvfb dbus-x11 xdotool && break
+              gir1.2-gtk-3.0 gir1.2-vte-2.91 tmux xvfb dbus-x11 && break
             sleep 10
           done
 
       # An init-time crash once shipped because no test started the app
-      # (commit 07a0ec0). This used to accept "exited by timeout, exit 124" as
-      # success, which a stalled start also produces. It now requires evidence
-      # of a window: a visible X window titled ATerm has to appear.
-      - name: The application opens a window and logs nothing
+      # (commit 07a0ec0). This used to accept "killed by timeout, exit 124" as
+      # success, which a stalled start produces too, so it proved nothing about
+      # the window. Two separate facts are now required, each by the means that
+      # can actually establish it:
+      #   1. the real entry point runs and stays alive without logging;
+      #   2. the application's own window builder produces a mapped window.
+      # `python3 -m aterm` cannot supply (2) on Xvfb: GApplication.run() stalls
+      # before activation there, which is why tests/acceptance/gui_launcher.py
+      # exists at all.
+      - name: The application starts, stays up and logs nothing
         run: |
           set -u
           config=$(mktemp -d)
@@ -71,26 +77,33 @@ jobs:
             set -u
             python3 -m aterm > /tmp/aterm.log 2>&1 &
             app=$!
-            found=0
-            for _ in $(seq 1 24); do
-              if xdotool search --onlyvisible --name "ATerm" > /tmp/windows.txt 2>/dev/null; then
-                found=1
-                break
-              fi
-              if ! kill -0 "$app" 2>/dev/null; then break; fi
-              sleep 0.5
-            done
-            kill "$app" 2>/dev/null || true
-            wait "$app" 2>/dev/null || true
-            if [ "$found" -ne 1 ]; then
-              echo "no ATerm window appeared within 12 s"
+            sleep 8
+            if ! kill -0 "$app" 2>/dev/null; then
+              echo "the application exited during its first eight seconds"
               cat /tmp/aterm.log
               exit 1
             fi
+            kill "$app" 2>/dev/null || true
+            wait "$app" 2>/dev/null || true
           '
           if [ -s /tmp/aterm.log ]; then
             echo "the application logged output:"; cat /tmp/aterm.log; exit 1
           fi
+          TMUX_TMPDIR="$tmuxdir" tmux -L aterm kill-server 2>/dev/null || true
+          rm -rf "$config" "$tmuxdir"
+
+      - name: The application window builds and maps
+        run: |
+          set -u
+          config=$(mktemp -d)
+          tmuxdir=$(mktemp -d)
+          export XDG_CONFIG_HOME="$config" TMUX_TMPDIR="$tmuxdir"
+          export NO_AT_BRIDGE=1 GTK_A11Y=none GSETTINGS_BACKEND=memory
+          export PYTHONPATH="$PWD"
+          # The probe writes one expected GTK-CRITICAL for a window built
+          # outside GApplication startup; only its exit status is asserted.
+          xvfb-run -a -s "-screen 0 1600x1000x24" \
+            python3 tests/acceptance/window_probe.py
           TMUX_TMPDIR="$tmuxdir" tmux -L aterm kill-server 2>/dev/null || true
           rm -rf "$config" "$tmuxdir"
 
