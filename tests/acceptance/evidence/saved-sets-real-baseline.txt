@@ -1,6 +1,6 @@
 aterm_t_r1 created=1795795246 attached=0
 aterm_t_r2 created=1795795246 attached=0
 aterm_t_r3 created=1795795246 attached=0
-aterm_t_r1 pane=1283691 cmd=sleep cwd=/media/dev/14tb/Nextcloud/Code/AI/ATerm
-aterm_t_r2 pane=1283696 cmd=tail cwd=/media/dev/14tb/Nextcloud/Code/AI/ATerm
-aterm_t_r3 pane=1283709 cmd=sleep cwd=/media/dev/14tb/Nextcloud/Code/AI/ATerm/tests/projects/alfa
+aterm_t_r1 pane=1283691 cmd=sleep cwd=<repo>
+aterm_t_r2 pane=1283696 cmd=tail cwd=<repo>
+aterm_t_r3 pane=1283709 cmd=sleep cwd=<repo>/tests/projects/alfa

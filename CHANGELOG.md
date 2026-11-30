@@ -1,0 +1,66 @@
+# Changelog
+
+All notable changes to ATerm are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
+[semantic versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0] — 2026-11-30
+
+First public release. Everything below was verified on Ubuntu 24.04 with GTK 3.24, VTE 0.76 and
+tmux 3.4; see `docs/verification-report.md` for what is proven, what is assumed, and what is
+still outstanding.
+
+### Added
+
+- **Projects, groups and terminals.** A single window listing groups and their projects
+  (existing local directories), each project with independent terminal tabs.
+- **Sessions that outlive the GUI.** Terminals run in a dedicated `tmux -L aterm` server. The GUI
+  attaches to sessions and never owns them: closing the window, a crash or `SIGKILL` leaves the
+  sessions and their processes running, and the next launch reattaches to the same processes
+  rather than starting new shells. Sessions are named from stable terminal ids, and identity is
+  written to the config before the session is created.
+- **Durable configuration.** `~/.config/aterm/config.json`, written atomically on change (never
+  on exit), validated on load, and preserved untouched when unreadable or invalid.
+- **File tree.** Lazy, on-demand listing per directory; directories expand on a single click and
+  are re-read on every expansion; **Refresh Files** and re-activating the selected project pick
+  up files created by an agent without restarting.
+- **Text viewer.** Opens a file in a read-only-or-editable tab with a GIO monitor that reloads it
+  when something else changes the file, coalesces duplicate notifications, and preserves scroll
+  position.
+- **Editing and saving** (`specs/003-file-editing/`). The viewer edits and saves in place:
+  Ctrl+S saves, Ctrl+Shift+S saves elsewhere, saves are atomic and keep the file's permission
+  bits, unchanged content is not written, files that did not decode as UTF-8 refuse to save,
+  and a file changing under pending edits prompts Overwrite / Reload / Cancel instead of
+  choosing silently. Dirty tabs show `●` and ask before closing.
+- **Saved sets** (`specs/002-saved-sets/`). Named layouts of groups, projects, terminal names and
+  identities can be saved, loaded and deleted. Loading replaces the metadata, reattaches live
+  sessions, and shows missing ones as ended — it never recreates a session.
+- **Terminal grid** (`specs/005-terminal-grid/`). A clickable icon on a group row tiles every
+  terminal of that group in the workspace, choosing the split that keeps cells largest
+  (4 → 2×2, 6 → 3×2), reflowing on resize and on terminal open/close, and stretching a short
+  last row rather than leaving a hole. Cells are the live terminals, moved — not duplicated —
+  so processes and scrollback survive.
+- **Desktop integration.** `bin/install-desktop` installs `io.github.aterm.Aterm.desktop` (named
+  after the app id, which is how Wayland matches windows to entries) plus the icon set in
+  `packaging/icons/` at 16–512 px, and refreshes the desktop database and icon cache.
+
+### Documentation
+
+- `docs/specification/ATerm_MVP_Specification.md` — the ratified specification.
+- `specs/001-aterm-mvp/` … `specs/005-terminal-grid/` — decisions, plans and task lists per
+  feature.
+- `docs/verification-report.md` — verified versus assumed, per acceptance table.
+- `tests/acceptance/results.md` — the per-row acceptance record.
+
+### Known limitations
+
+- Constitution V asks for **physical** keyboard and mouse evidence for the clipboard rows;
+  D1–D7 were run on X11/Xvfb with injected input and a separate clipboard client. That remains
+  open rather than claimed.
+- The F3 usability review is done (its findings were fixed) but the owner sign-off is outstanding.
+- A terminal reopened in the grid after leaving it was once reported blank in a Wayland session;
+  it has not been reproduced, and the repaint nudge added for it is a mitigation, not a
+  confirmed fix. See E9 in `tests/acceptance/results.md`.
+- No license has been chosen for the repository yet.
+
+[0.1.0]: https://github.com/eaisdevelopment/aterm/releases/tag/v0.1.0
