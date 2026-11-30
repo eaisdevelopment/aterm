@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from aterm.config import serialize_config, validate_config_data
+from aterm.atomicfile import write_atomic  # noqa: E402
 from aterm.model import AppState, new_id
 
 SET_NAME_MAX = 200
@@ -108,26 +109,12 @@ def _write(path: Path, name: str, state: AppState) -> None:
     except OSError as exc:
         raise SetError(f"cannot create {directory}: {exc}") from exc
 
-    temporary: Path | None = None
     try:
-        fd, name_tmp = tempfile.mkstemp(
-            prefix=".set.", suffix=".tmp", dir=str(directory)
+        payload = (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode(
+            "utf-8"
         )
-        temporary = Path(name_tmp)
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(data, handle, ensure_ascii=False, indent=2)
-            handle.write("\n")
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.chmod(temporary, 0o600)
-        os.replace(temporary, path)
-        _fsync_directory(directory)
-    except Exception as exc:
-        if temporary is not None:
-            try:
-                temporary.unlink()
-            except OSError:
-                pass
+        write_atomic(path, payload, mode=0o600, prefix=".set.")
+    except OSError as exc:
         raise SetError(f"could not write set {path.name}: {exc}") from exc
 
 

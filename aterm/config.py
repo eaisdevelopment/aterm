@@ -13,6 +13,7 @@ import tempfile
 import threading
 from pathlib import Path
 
+from aterm.atomicfile import fsync_directory, write_atomic  # noqa: E402
 from aterm.model import (
     AppState,
     Group,
@@ -253,27 +254,14 @@ def _keep_previous(path: Path) -> None:
     """Copy the current file to ``*.bak`` before it is replaced."""
     if not path.exists():
         return
-    backup = path.with_name(path.name + ".bak")
     try:
         data = path.read_bytes()
     except OSError:
         return
-    temporary = None
     try:
-        fd, name = tempfile.mkstemp(prefix=".config-bak.", dir=str(path.parent))
-        temporary = Path(name)
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(data)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.chmod(temporary, 0o600)
-        os.replace(temporary, backup)
+        write_atomic(path.with_name(path.name + ".bak"), data, prefix=".config-bak.")
     except OSError:
-        if temporary is not None:
-            try:
-                temporary.unlink()
-            except OSError:
-                pass
+        pass
 
 
 def save_config(path: str | os.PathLike, state: AppState) -> None:
@@ -304,26 +292,10 @@ def save_config(path: str | os.PathLike, state: AppState) -> None:
             ) from exc
 
         _keep_previous(path)
-        tmp_path: Path | None = None
         try:
-            fd, tmp_name = tempfile.mkstemp(
-                prefix=".config.", suffix=".tmp", dir=str(path.parent)
-            )
-            tmp_path = Path(tmp_name)
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                json.dump(data, handle, ensure_ascii=False, indent=2)
-                handle.write("\n")
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.chmod(tmp_path, 0o600)
-            os.replace(tmp_path, path)
-            _fsync_directory(path.parent)
-        except Exception as exc:
-            if tmp_path is not None:
-                try:
-                    tmp_path.unlink()
-                except OSError:
-                    pass
-            raise ConfigError(
-                path, f"could not write configuration: {exc}"
-            ) from exc
+            payload = (
+                json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+            ).encode("utf-8")
+            write_atomic(path, payload, mode=0o600, prefix=".config.")
+        except OSError as exc:
+            raise ConfigError(path, f"cannot write configuration: {exc}") from exc

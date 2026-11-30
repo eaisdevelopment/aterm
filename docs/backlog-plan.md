@@ -62,5 +62,9 @@ the evidence, and only then touch structure.
 
 - **Phase 0: done** 2026-11-30 (config backup, geometry normal size, discard-flag leak), each with
   a failing test first.
-- **Phase 1 / Phase 2:** approved by the owner on 2026-11-30 (CI; physical D1–D7 run scheduled;
-  all three scoped Phase 2 fixes). Not started at the time of writing.
+- **P1-1 CI: done.** `.github/workflows/tests.yml` is green on GitHub (suite under Xvfb with a
+  skip check, plus a launch smoke test).
+- **P2-1 viewer ordering: done.** Disk content is recorded only when the viewer accepted it.
+- **P2-2 shared atomic write: done.** `aterm/atomicfile.py` now backs config (including the
+  `config.json.bak` backup), saved sets and viewer saves.
+- **P2-3 creation worker: not started** — the next item.

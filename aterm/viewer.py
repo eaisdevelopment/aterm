@@ -16,6 +16,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
+from aterm.atomicfile import write_atomic  # noqa: E402
 from aterm.gutter import LineNumberGutter  # noqa: E402
 
 DEBOUNCE_MS = 120
@@ -77,26 +78,14 @@ def disk_signature(path: str) -> tuple[int, int] | None:
 
 def write_text_atomic(path: str, text: str, mode: int | None = None) -> None:
     """Write ``text`` to ``path`` without ever exposing a partial file."""
-    directory = os.path.dirname(os.path.abspath(path)) or "."
     try:
-        descriptor, temporary = tempfile.mkstemp(
-            prefix=".aterm-edit.", suffix=".tmp", dir=directory
+        write_atomic(
+            path,
+            text.encode("utf-8"),
+            mode=0o600 if mode is None else mode,
+            prefix=".aterm-edit.",
         )
     except OSError as exc:
-        raise SaveError(f"{path}: {exc.strerror or exc}") from exc
-    try:
-        with os.fdopen(descriptor, "wb") as handle:
-            handle.write(text.encode("utf-8"))
-            handle.flush()
-            os.fsync(handle.fileno())
-        if mode is not None:
-            os.chmod(temporary, mode)
-        os.replace(temporary, path)
-    except OSError as exc:
-        try:
-            os.unlink(temporary)
-        except OSError:
-            pass
         raise SaveError(f"{path}: {exc.strerror or exc}") from exc
 
 
