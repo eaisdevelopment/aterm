@@ -16,9 +16,13 @@ jobs:
       - name: Install GTK, VTE, tmux and Xvfb
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            python3-gi python3-pytest gir1.2-gtk-3.0 gir1.2-vte-2.91 \
-            tmux xvfb dbus-x11
+          # Mirror fetches occasionally fail; retry before giving up.
+          for attempt in 1 2 3; do
+            sudo apt-get install -y --no-install-recommends \
+              python3-gi python3-pytest python3-pil gir1.2-gtk-3.0 \
+              gir1.2-vte-2.91 tmux xvfb dbus-x11 && break
+            sleep 10
+          done
 
       # The suite runs on the real display path; a display regression would
       # otherwise switch the gated tests off and the run would still look green,
@@ -44,9 +48,13 @@ jobs:
       - name: Install GTK, VTE, tmux and Xvfb
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            python3-gi python3-pytest gir1.2-gtk-3.0 gir1.2-vte-2.91 \
-            tmux xvfb dbus-x11
+          # Mirror fetches occasionally fail; retry before giving up.
+          for attempt in 1 2 3; do
+            sudo apt-get install -y --no-install-recommends \
+              python3-gi python3-pytest python3-pil gir1.2-gtk-3.0 \
+              gir1.2-vte-2.91 tmux xvfb dbus-x11 && break
+            sleep 10
+          done
 
       # An init-time crash once shipped because no test started the app
       # (commit 07a0ec0). Start it, let it run ten seconds, and require both
