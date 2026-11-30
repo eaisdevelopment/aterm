@@ -1,6 +1,6 @@
 """One atomic file-replacement primitive, shared by every store.
 
-Config, saved sets and viewer saves all need the same sequence: write a
+Config, saved layouts and viewer saves all need the same sequence: write a
 temporary file in the target's directory, flush it to disk, set the mode, then
 replace the target and fsync the directory. Keeping one implementation means
 the durability rules cannot drift apart.

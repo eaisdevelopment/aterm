@@ -285,7 +285,7 @@ class AtermApplication(Gtk.Application):
         if project is not None:
             self.file_tree.set_root(project.path)
 
-    # ---- saved sets ----------------------------------------------------
+    # ---- saved layouts ------------------------------------------------
 
     def save_current_set(self, name: str) -> bool:
         try:
@@ -296,7 +296,7 @@ class AtermApplication(Gtk.Application):
         return True
 
     def load_named_set(self, set_id: str) -> bool:
-        """Replace the hierarchy with a saved set; never touch tmux."""
+        """Replace the hierarchy with a saved layout; never touch tmux."""
         if self._creating or self._closing:
             dialogs.show_error(
                 self.window,
@@ -353,8 +353,8 @@ class AtermApplication(Gtk.Application):
         )
         if existing is not None and not dialogs.confirm(
             self.window,
-            f'Overwrite set "{name}"?',
-            "A saved set with this name already exists. Overwriting replaces "
+            f'Overwrite layout "{name}"?',
+            "A saved layout with this name already exists. Overwriting replaces "
             "its saved layout; live sessions are not affected.",
             "Overwrite",
         ):
@@ -404,7 +404,7 @@ class AtermApplication(Gtk.Application):
             )
         if not dialogs.confirm(
             self.window,
-            f'Load set "{name}"?',
+            f'Load layout "{name}"?',
             detail,
             "Load Layout",
         ):
@@ -414,7 +414,7 @@ class AtermApplication(Gtk.Application):
     def on_delete_set(self, set_id: str, name: str) -> None:
         if not dialogs.confirm(
             self.window,
-            f'Delete set "{name}"?',
+            f'Delete layout "{name}"?',
             "This removes the saved layout only. Projects, files, and tmux "
             "sessions are not affected.",
             "Delete Layout",

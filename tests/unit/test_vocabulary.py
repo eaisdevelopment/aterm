@@ -27,6 +27,12 @@ FORBIDDEN = (
     "Cannot save set",
     "Cannot load set",
     "Cannot delete set",
+    # Caught by acodex on PR #7: the confirmations and one error still said Set.
+    "Overwrite set",
+    "Load set",
+    "Delete set",
+    "Save set",
+    "saved set",
 )
 
 
