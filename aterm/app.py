@@ -577,7 +577,6 @@ class AtermApplication(Gtk.Application):
             lambda: self._check_session_state(
                 project, terminal, tab, None
             ),
-            "Session state could not be verified at startup.",
         )
         self.workspace.add_terminal(
             project,

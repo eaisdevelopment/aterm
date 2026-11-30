@@ -299,6 +299,7 @@ class TerminalTab:
         self._status_label.set_text(
             message or "Session detached. The process is still running."
         )
+        self._reattach_button.set_label("Reattach")
         self._reattach_button.set_visible(True)
         self.widget.set_visible_child_name("status")
 
@@ -314,6 +315,9 @@ class TerminalTab:
             message
             or "Session state could not be verified. The session may still be running."
         )
+        # Nothing is reattached here: the button re-checks the session, so it
+        # must not promise a reattach (STB-07 review).
+        self._reattach_button.set_label("Retry")
         self._reattach_button.set_visible(True)
         self.widget.set_visible_child_name("status")
 
@@ -329,6 +333,10 @@ class TerminalTab:
 
     def reattach_visible(self) -> bool:
         return self._reattach_button.get_visible()
+
+    def action_label(self) -> str:
+        """The status button's label: Reattach when detached, Retry when unknown."""
+        return self._reattach_button.get_label()
 
     def click_reattach(self) -> None:
         if self._reattach_callback is not None:

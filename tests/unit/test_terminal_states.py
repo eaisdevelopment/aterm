@@ -165,3 +165,36 @@ def test_a_show_all_keeps_the_reattach_button_on_a_detached_tab():
         assert tab.reattach_visible() is True
     finally:
         tab.destroy()
+
+
+def test_the_unknown_tab_offers_retry_not_reattach():
+    """The button re-checks the session; nothing is reattached (STB-07 review)."""
+    tab = _tab()
+    try:
+        tab.show_unknown(lambda: None)
+
+        assert tab.action_label() == "Retry"
+    finally:
+        tab.destroy()
+
+
+def test_the_detached_tab_offers_reattach():
+    tab = _tab()
+    try:
+        tab.show_detached(lambda: None)
+
+        assert tab.action_label() == "Reattach"
+    finally:
+        tab.destroy()
+
+
+def test_the_unknown_status_does_not_claim_it_happened_at_startup():
+    """The same wording has to be true for a startup check and a failed creation."""
+    tab = _tab()
+    try:
+        tab.show_unknown(lambda: None)
+
+        assert "startup" not in tab.status_text().lower()
+        assert "may still be running" in tab.status_text().lower()
+    finally:
+        tab.destroy()
