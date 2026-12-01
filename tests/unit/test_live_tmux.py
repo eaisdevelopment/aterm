@@ -211,7 +211,7 @@ def test_an_awkward_directory_starts_exactly_there(live_server, tmp_path, name):
 
     live_server.new_session(session, str(directory))
 
-    shown = live_server.run("display", "-p", "-t", session + ":", "#{pane_start_path}")
+    shown = live_server.run("display", "-p", "-t", "=" + session + ":", "#{pane_start_path}")
     assert shown.stdout.strip() == str(directory)
     assert not (tmp_path / "PWNED").exists()
     live_server.run("kill-session", "-t", "=" + session)

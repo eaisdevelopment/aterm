@@ -1429,6 +1429,9 @@ class AtermApplication(Gtk.Application):
                 pane_start_path=lambda session_name: run_metadata(
                     pane_start_path_argv(self.tmux_path, session_name)
                 ).stdout.strip(),
+                kill_session=lambda session_name: run_metadata(
+                    kill_session_argv(self.tmux_path, session_name)
+                ),
                 directory=directory,
             )
             return terminal

@@ -39,7 +39,7 @@ def test_the_read_back_is_asked_for_the_session_it_just_created():
         "display-message",
         "-p",
         "-t",
-        "aterm_t_1:",
+        "=aterm_t_1:",
         "#{pane_start_path}",
     ]
 
@@ -70,3 +70,34 @@ def test_a_matching_read_back_leaves_creation_alone(tmp_path):
         has_session=lambda name: True,
         pane_start_path=lambda name: str(tmp_path),
     )
+
+
+def test_an_exact_target_is_used_for_the_read_back():
+    """Without "=", aterm_t_1 prefix-matches aterm_t_10 and reads its pane."""
+    argv = pane_start_path_argv("/usr/bin/tmux", "aterm_t_1")
+
+    assert argv[argv.index("-t") + 1] == "=aterm_t_1:"
+
+
+def test_a_mismatch_ends_the_session_it_cannot_track(tmp_path):
+    """The record is removed, so the session must not be left running."""
+    killed = []
+
+    def create(session_name, directory):
+        return CommandResult(0, "", "")
+
+    def kill(session_name):
+        killed.append(session_name)
+        return CommandResult(0, "", "")
+
+    with pytest.raises(TerminalCreationError):
+        create_session_for(
+            _terminal(),
+            _project(tmp_path),
+            create_session=create,
+            has_session=lambda name: True,
+            pane_start_path=lambda name: str(tmp_path / "elsewhere"),
+            kill_session=kill,
+        )
+
+    assert killed == ["aterm_t_1"]

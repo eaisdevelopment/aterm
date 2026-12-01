@@ -322,7 +322,7 @@ def pane_start_path_argv(tmux_path: str, session_name: str) -> list[str]:
         "display-message",
         "-p",
         "-t",
-        session_name + ":",
+        "=" + session_name + ":",
         "#{pane_start_path}",
     ]
 

@@ -146,6 +146,7 @@ def create_session_for(
     has_session: Callable[[str], bool],
     directory: str | None = None,
     pane_start_path: Callable[[str], str] | None = None,
+    kill_session: Callable[[str], CommandResult] | None = None,
 ) -> None:
     """Create and verify the session. Runs in a worker; writes no state."""
     result = create_session(terminal.session_name, directory or project.path)
@@ -166,6 +167,13 @@ def create_session_for(
         expected = os.path.realpath(directory or project.path)
         actual = pane_start_path(terminal.session_name)
         if actual and os.path.realpath(actual) != expected:
+            # The identity is about to be removed, so a session left behind
+            # would be live and untracked. End it before reporting (SEC-11).
+            if kill_session is not None:
+                try:
+                    kill_session(terminal.session_name)
+                except Exception:  # noqa: BLE001 - reported by the probe path
+                    pass
             raise TerminalCreationError(
                 f"tmux session {terminal.session_name} started in {actual!r} "
                 f"but ATerm asked for {expected!r}"
