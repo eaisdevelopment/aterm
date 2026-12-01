@@ -6,12 +6,14 @@ the file tree and workspace. All lookups use stable ids, never names or paths.
 
 from __future__ import annotations
 
+import os
+
 from typing import Callable
 
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gtk, Pango  # noqa: E402
+from gi.repository import GLib, Gtk, Pango  # noqa: E402
 
 from aterm.model import AppState  # noqa: E402
 
@@ -19,6 +21,7 @@ COL_KIND = 0
 COL_ID = 1
 COL_NAME = 2
 COL_ICON = 3
+COL_PATH = 4
 
 GRID_ICON = "view-grid-symbolic"
 
@@ -57,9 +60,12 @@ class Navigator(Gtk.ScrolledWindow):
         self._selected_project_id: str | None = None
         self._suppress_selection = False
 
-        self.store = Gtk.TreeStore(str, str, str, str)
+        self.store = Gtk.TreeStore(str, str, str, str, str)
         self.view = Gtk.TreeView(model=self.store)
         self.view.set_headers_visible(False)
+        # The absolute path of every project, shown on hover: two projects can
+        # share a name, never a path (UX-13).
+        self.view.set_tooltip_column(COL_PATH)
 
         renderer = Gtk.CellRendererText()
         renderer.set_property("ellipsize", Pango.EllipsizeMode.END)
@@ -105,13 +111,31 @@ class Navigator(Gtk.ScrolledWindow):
         self._suppress_selection = True
         try:
             self.store.clear()
+            counts: dict[str, int] = {}
+            for group in state.groups:
+                for project in group.projects:
+                    counts[project.name] = counts.get(project.name, 0) + 1
             for group in state.groups:
                 group_iter = self.store.append(
-                    None, [KIND_GROUP, group.id, group.name, GRID_ICON]
+                    None, [KIND_GROUP, group.id, group.name, GRID_ICON, ""]
                 )
                 for project in group.projects:
+                    label = project.name
+                    if counts[project.name] > 1:
+                        # Same basename, different directory: say which one.
+                        label = f"{project.name} — {os.path.basename(os.path.dirname(os.path.normpath(project.path))) or project.path}"
                     self.store.append(
-                        group_iter, [KIND_PROJECT, project.id, project.name, ""]
+                        group_iter,
+                        [
+                            KIND_PROJECT,
+                            project.id,
+                            label,
+                            "",
+                            # The tooltip column is Pango markup: a path with
+                            # "&" or "<" is invalid markup, warns, and shows
+                            # nothing, so it is escaped on the way in (UX-13).
+                            GLib.markup_escape_text(project.path),
+                        ],
                     )
         finally:
             self._suppress_selection = False
@@ -152,6 +176,19 @@ class Navigator(Gtk.ScrolledWindow):
             self.store.get_value(model_iter, COL_KIND),
             self.store.get_value(model_iter, COL_ID),
         )
+
+    def project_labels(self) -> list[str]:
+        """The name shown for each project row, in tree order."""
+        labels = []
+        model_iter = self.store.iter_children(None)
+        while model_iter is not None:
+            child = self.store.iter_children(model_iter)
+            while child is not None:
+                if self.store.get_value(child, COL_KIND) == KIND_PROJECT:
+                    labels.append(self.store.get_value(child, COL_NAME))
+                child = self.store.iter_next(child)
+            model_iter = self.store.iter_next(model_iter)
+        return labels
 
     def selected_project_id(self) -> str | None:
         return self._selected_project_id

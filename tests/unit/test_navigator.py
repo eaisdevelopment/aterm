@@ -153,3 +153,30 @@ def test_reloading_keeps_expanded_groups_open():
 
     restored = _group_iter(nav, 1)
     assert nav.view.row_expanded(nav.store.get_path(restored))
+
+
+def test_a_path_with_markup_characters_is_escaped_for_the_tooltip(tmp_path):
+    """The tooltip column is Pango markup: an unescaped & is invalid and warns."""
+    import gi as _gi
+
+    _gi.require_version("Pango", "1.0")
+    from gi.repository import Pango
+
+    from aterm.model import Group, Project
+
+    directory = tmp_path / "R&D <lab>"
+    directory.mkdir()
+    project = Project(id="p_1", name="One", path=str(directory))
+    state = AppState(groups=[Group(id="g_1", name="G", projects=[project])])
+    seen = []
+    nav = Navigator(on_project_selected=lambda project_id, focus: seen.append(project_id))
+    nav.load(state)
+
+    group_iter = nav.store.get_iter_first()
+    project_iter = nav.store.iter_children(group_iter)
+    column = nav.store.get_value(project_iter, 4)
+
+    assert column is not None and column != str(directory)
+    # It must parse as Pango markup, which the raw path does not.
+    ok, _attrs, _text, _accel = Pango.parse_markup(column, -1, "\0")
+    assert ok is True
