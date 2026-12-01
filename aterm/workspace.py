@@ -98,26 +98,23 @@ class Workspace(Gtk.Stack):
     def exit_grid(self, reveal: bool = True) -> None:
         """Put every terminal back into its own tab.
 
-        ``reveal=False`` is for a caller that is about to show a page of its
-        own: the widgets are put back, but this does not choose the page.
+        ``set_cells([])`` first: it detaches the live widgets from the cell
+        boxes, so the boxes can go without destroying the tabs inside them
+        (STB-02). Only then is each widget packed back into its page.
         """
+        self._grid.set_cells([])
         for workspace in self._projects.values():
             for entry in workspace.tabs.values():
                 widget = entry.tab.widget
-                parent = widget.get_parent()
-                if parent is not None and parent is not entry.page:
-                    parent.remove(widget)
                 if widget.get_parent() is None:
                     entry.page.pack_start(widget, True, True, 0)
                     entry.page.show_all()
                     widget.queue_draw()
-        self._grid.set_cells([])
         self._grid_group = None
         if reveal:
             self.show_project(self._visible_project_id)
         # Whoever left the grid - its own button, a project switch or a file
-        # opened over it - the app has to re-sync controls that depend on it
-        # (STB-05 audit).
+        # opened over it - the app has to re-sync controls that depend on it.
         if self._on_grid_exit is not None:
             self._on_grid_exit()
 

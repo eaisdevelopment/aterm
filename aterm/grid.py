@@ -115,7 +115,18 @@ class TerminalGrid(Gtk.Box):
     # ---- content -------------------------------------------------------
 
     def set_cells(self, cells: list[tuple[str, Gtk.Widget]]) -> None:
-        """Show ``cells`` as (title, widget) pairs, detaching them anywhere."""
+        """Show ``cells`` as (title, widget) pairs, detaching them anywhere.
+
+        The live widgets are taken out of their old cell boxes *before* the
+        boxes are removed: a removed box loses its last reference, GTK disposes
+        it, and disposing a container destroys its children - which would
+        destroy the tab's stack and the VTE inside it, killing the attach
+        client on every reflow (STB-02).
+        """
+        for _title, widget, _frame in self.cells:
+            parent = widget.get_parent()
+            if parent is not None:
+                parent.remove(widget)
         for child in list(self.area.get_children()):
             self.area.remove(child)
         self.cells = []

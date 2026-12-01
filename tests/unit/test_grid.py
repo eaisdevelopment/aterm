@@ -261,3 +261,23 @@ def test_a_short_last_row_spans_the_remaining_columns():
         columns, _rows = grid_shape(count, 1000, 700)
         widths = cell_widths(count, columns)
         assert sum(widths) == columns * (-(-count // columns))
+
+
+@needs_display
+def test_replacing_cells_does_not_destroy_the_widgets_they_showed():
+    """STB-02: removing a cell box disposed it, and GTK destroys its children.
+
+    The box held the tab's own widget (the TerminalTab stack, and the VTE
+    inside it), so every reflow killed the attach client: the session lived on
+    but its terminal was destroyed.
+    """
+    grid = TerminalGrid()
+    first = Gtk.Label(label="first")
+    destroyed = []
+    first.connect("destroy", lambda *_: destroyed.append(True))
+    grid.set_cells([("A", first)])
+
+    grid.set_cells([("B", Gtk.Label(label="second"))])
+
+    assert destroyed == [], "a live widget must survive being shown in other cells"
+    assert first.get_parent() is None, "it should be detached, not parented to a dead box"
