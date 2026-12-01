@@ -27,7 +27,10 @@ Keep configuration/model/tmux logic separate from widget code. Do not add abstra
 ## Build, Test, and Development Commands
 
 - Run: `python3 -m aterm` (repo root) or `bin/aterm` (any cwd).
-- Test: `python3 -m pytest -q`.
+- Test: `python3 -m pytest -q`. Any isolated run or destructive manual test goes through
+  `dbus-run-session --` with a private `XDG_CONFIG_HOME` and `TMUX_TMPDIR`: the app's
+  `GtkApplication` id is fixed, so without a bus of its own a second run only activates the
+  first instance.
 - No build or install: use `/usr/bin/python3`; PEP 668 and the missing `python3.12-venv` rule out pip/venv workflows.
 - Isolate destructive tests with `XDG_CONFIG_HOME` and `TMUX_TMPDIR` set before launch.
 

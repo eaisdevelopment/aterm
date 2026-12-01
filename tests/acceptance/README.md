@@ -21,8 +21,13 @@ bin/aterm            # or: python3 -m aterm
 # isolated destructive run (set before the process starts)
 export XDG_CONFIG_HOME=$(mktemp -d)
 export TMUX_TMPDIR=$(mktemp -d)
-bin/aterm
+dbus-run-session -- bin/aterm
 ```
+
+`dbus-run-session` is required, not optional: ATerm is a `GtkApplication` with a fixed id, so
+without a bus of its own the run either joins your desktop instance (and your existing window comes
+forward instead of the isolated one) or, with no bus at all, waits on activation and never opens a
+window. The private bus is what makes the isolated run a separate application instance.
 
 Clean up an isolated run **with the same `TMUX_TMPDIR` set**:
 

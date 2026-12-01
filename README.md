@@ -188,26 +188,91 @@ EOF
 Both routes are covered by tests (`tests/unit/test_config.py`), including that the result passes
 v0.1.0's strict loader.
 
+## If the tmux server is lost
+
+The dedicated server (`tmux -L aterm`) holds every session. If it dies — a reboot, `tmux
+kill-server`, an out-of-memory kill — the shells and the agents running in them are gone with it.
+There is nothing to kill, and nothing to restore.
+
+What ATerm does on the next start: it finds no server, so every configured terminal is shown as
+**Ended**, with "Session ended. It was not recovered." It does not create a replacement session and
+does not run the command the old one was running; a shell that comes back is a *new* shell, and
+claiming otherwise would be a lie about your agent's state. The terminal entries stay in the
+configuration until you close them, so nothing disappears from the layout on its own.
+
+What you can do: close the ended tabs, then open fresh terminals in the projects that need them.
+Project files, the layout and the configuration are untouched by a server loss.
+
+## Security model
+
+Everything here runs as **you**, on your machine, with your privileges — the model is "the same
+user's processes", not "a sandbox".
+
+- **The tmux server is a local Unix socket** in `TMUX_TMPDIR` (by default under `/tmp`). Any process
+  running as your user can list and attach to its sessions, and can send keys to them. Session
+  names are identity, not a permission: they stop ATerm from targeting the wrong session, and they
+  are not a boundary against another program of yours.
+- **Sessions inherit your environment.** A terminal started by ATerm runs with the environment ATerm
+  had, so it sees the same variables — including anything you exported for one purpose and forgot.
+- **ATerm never executes project content.** It starts tmux and your shell; folder names, file names
+  and file contents are never passed to a shell or expanded as tmux formats (`#` is escaped at the
+  argv boundary for exactly that reason).
+- **Project files are written only by an explicit save** from an open viewer, atomically, with the
+  permission bits preserved. Nothing else in a project is written by ATerm.
+- **No network, no daemon, no database.** ATerm opens no sockets other than the local tmux one and
+  starts no service. Clipboard and desktop integration go through the session's own services.
+- **A layout is metadata.** Loading one never starts, stops or restarts a session; a live terminal a
+  layout omits keeps running and is named in the dialog before the load happens.
+
+## Adding a git worktree as a project
+
+A `git worktree` is an ordinary directory, so ATerm does not need to know about git: add it as a
+project like any other directory, and its terminals open there.
+
+```sh
+git worktree add ../aterm-fix-branch fix/branch
+```
+
+then **Add Project**, choose `../aterm-fix-branch`, and open terminals in it. Two cautions, both
+learned the hard way in this repository:
+
+- **Two agents, two worktrees, one repository.** Work in a worktree rather than the shared checkout
+  when something else may be editing it; worktrees of the same repository share the object store,
+  so branches stay consistent while working files do not collide.
+- **A worktree can vanish.** If it is removed with `git worktree remove` while ATerm has terminals
+  open there, those shells keep running in a deleted directory; ATerm will show the project as
+  missing on the next start. Close the terminals first.
+
+This recipe is **pending owner review**; it is listed here as the plan requires rather than presented
+as approved guidance.
+
 ## Tests
 
 ```sh
 python3 -m pytest -q
 ```
 
-Current result: **326 tests, all pass**. Earlier runs on this host lost two or three viewer-monitor
-tests to `inotify_add_watch` returning `ENOSPC`, because Nextcloud held 523,315 of the 524,288
-per-user watches; raising `fs.inotify.max_user_watches` to 2,097,152 cleared them. Headless:
-**149 passed, 114 skipped**.
+Current result on this machine: **455 passed, 0 skipped** on the live display, and **229 passed,
+226 skipped** with no display at all (every skip says "no display available"). The viewer-monitor
+tests once failed with `inotify_add_watch` returning `ENOSPC` when another application had used up
+the per-user watch quota; if they fail again, check the quota (`fs.inotify.max_user_watches` against
+the usage in `/proc/*/fdinfo`) before assuming a code fault.
 
-Destructive manual testing should use private directories:
+Destructive manual testing should use private directories **and its own session bus**:
 
 ```sh
 export XDG_CONFIG_HOME=$(mktemp -d)
 export TMUX_TMPDIR=$(mktemp -d)
-bin/aterm
+dbus-run-session -- bin/aterm
 # cleanup, with the same TMUX_TMPDIR still set:
 tmux -L aterm kill-server
 ```
+
+`dbus-run-session` is not decoration. ATerm is a `GtkApplication` with the fixed id
+`io.github.aterm.Aterm`, so a run without a bus of its own either registers on your desktop's bus
+and is taken for a second instance of the app you already have open — your existing window comes
+forward and the isolated run never starts — or, with no reachable bus at all, waits on
+`GApplication` activation and never opens a window. A private bus gives the run its own instance.
 
 ## Layout
 
