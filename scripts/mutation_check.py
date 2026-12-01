@@ -46,7 +46,18 @@ MUTATIONS = [
     ),
 ]
 
+# An empty "original" appends the replacement instead of replacing text. Used
+# for a rule whose violation is the presence of a new construct - a pane target
+# without the colon - rather than the alteration of an existing line.
 MUTATIONS += [
+    (
+        "aterm/tmux.py",
+        "",
+        '\n\ndef _probe_argv(tmux_path, session_name):\n'
+        '    return [tmux_path, "-L", TMUX_SERVER, "-t", session_name,'
+        ' "#{pane_pid}"]\n',
+        "pane targets carry the trailing colon",
+    ),
     (
         "aterm/tmux.py",
         '"list-panes",',
@@ -86,10 +97,14 @@ def main() -> int:
     for path, original, replacement, label in MUTATIONS:
         target = ROOT / path
         text = target.read_text(encoding="utf-8")
-        if original not in text:
+        if original == "":
+            mutated = text + replacement
+        elif original in text:
+            mutated = text.replace(original, replacement, 1)
+        else:
             print(f"SKIP {path}: the anchor for {label or 'the guard'} is gone")
             continue
-        target.write_text(text.replace(original, replacement, 1), encoding="utf-8")
+        target.write_text(mutated, encoding="utf-8")
         try:
             result = run_guard()
         finally:
