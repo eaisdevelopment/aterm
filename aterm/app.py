@@ -67,6 +67,7 @@ from aterm.terminal import (  # noqa: E402
 from aterm.tmux import (  # noqa: E402
     AsyncRunner,
     create_session_argv,
+    create_session_command,
     descendant_commands,
     discover_sessions,
     ensure_server_options,
@@ -142,6 +143,7 @@ class AtermApplication(Gtk.Application):
         self._creating = False
         self._creating_terminals: set[str] = set()
         self._closing = False
+        self._server_seen = False
         self._lifecycle_generation = 0
         # One lifecycle operation at a time. _creating, _closing and
         # _bulk_pending each answer their own question; this answers "is
@@ -689,6 +691,7 @@ class AtermApplication(Gtk.Application):
             self._reconcile(discovery)
             return False
         if discovery.server_present:
+            self._server_seen = True
             self._run_background(
                 lambda: ensure_server_options(self.tmux_path),
                 self._finish_safety,
@@ -1730,7 +1733,12 @@ class AtermApplication(Gtk.Application):
                 terminal,
                 project,
                 create_session=lambda session_name, target: run_metadata(
-                    create_session_argv(self.tmux_path, session_name, target)
+                    create_session_command(
+                        self.tmux_path,
+                        session_name,
+                        target,
+                        use_scope=not self._server_seen,
+                    )
                 ),
                 has_session=lambda session_name: run_metadata(
                     has_session_argv(self.tmux_path, session_name)
@@ -1778,6 +1786,7 @@ class AtermApplication(Gtk.Application):
             outcome = exc
 
         if isinstance(outcome, Terminal):
+            self._server_seen = True
             live = self._live_terminal(outcome)
             if live is not None:
                 self._attach_terminal(*live)

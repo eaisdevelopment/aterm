@@ -94,6 +94,95 @@ def escape_format(value: str) -> str:
     return value.replace("#", "##")
 
 
+SCOPE_UNIT = "aterm-tmux"
+
+
+_SCOPE_AVAILABLE: bool | None = None
+
+
+def reset_scope_cache() -> None:
+    """Forget a cached probe result; the tests use it, nothing else does."""
+    global _SCOPE_AVAILABLE
+    _SCOPE_AVAILABLE = None
+
+
+def _probe_scope() -> bool:
+    """Ask the user manager to run a no-op in a scope. Cached for the process.
+
+    Checking for the binary and the runtime directory is not enough: this
+    machine has both and still answers "Failed to connect to bus: No medium
+    found", because no user bus is reachable from the calling session. Only
+    actually asking proves it, and a fallback that fires when the scope would
+    have failed is the behaviour the item asks for.
+    """
+    global _SCOPE_AVAILABLE
+    if os.environ.get("ATERM_NO_SCOPE"):
+        # The opt-out is a property of this run, not of the machine, so it is
+        # checked before the cache rather than after it.
+        return False
+    if _SCOPE_AVAILABLE is not None:
+        return _SCOPE_AVAILABLE
+    if shutil.which("systemd-run") is None:
+        _SCOPE_AVAILABLE = False
+        return False
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    if not runtime or not os.path.isdir(os.path.join(runtime, "systemd")):
+        _SCOPE_AVAILABLE = False
+        return False
+    try:
+        probe = subprocess.run(
+            ["systemd-run", "--user", "--scope", "--collect", "true"],
+            capture_output=True,
+            timeout=10,
+        )
+        _SCOPE_AVAILABLE = probe.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        _SCOPE_AVAILABLE = False
+    return _SCOPE_AVAILABLE
+
+
+def systemd_run_available() -> bool:
+    """True when a user manager can actually host the server in a scope."""
+    return _probe_scope()
+
+
+def scope_argv(argv: list[str], unit: str | None = None) -> list[str]:
+    """Run a command inside a transient user scope named for ATerm.
+
+    ``--collect`` makes the unit disappear when it ends; ATerm never starts,
+    stops or otherwise manages it (STB-15). The unit name is fixed because one
+    dedicated server is one scope.
+    """
+    # A fixed unit name collides with a scope left by an earlier run ("Unit
+    # aterm-tmux.scope was already loaded"), so each start gets its own suffix;
+    # the prefix stays so the log tells you what it belongs to.
+    name = unit or f"{SCOPE_UNIT}-{os.urandom(3).hex()}"
+    return [
+        "systemd-run",
+        "--user",
+        "--scope",
+        "--collect",
+        f"--unit={name}",
+        *argv,
+    ]
+
+
+def create_session_command(
+    tmux_path: str, session_name: str, directory: str, *, use_scope: bool
+) -> list[str]:
+    """The creation argv, wrapped in a scope only when one can be had.
+
+    ``use_scope`` is the caller's knowledge that no server exists yet, so this
+    invocation is the one that starts it. A missing systemd-run or a missing
+    user manager falls back to the plain argv silently: the session matters
+    more than the scope.
+    """
+    argv = create_session_argv(tmux_path, session_name, directory)
+    if use_scope and systemd_run_available():
+        return scope_argv(argv)
+    return argv
+
+
 def create_session_argv(tmux_path: str, session_name: str, directory: str) -> list[str]:
     _validate_session_name(session_name)
     _validate_directory(directory)
