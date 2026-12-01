@@ -26,8 +26,13 @@ Keep configuration/model/tmux logic separate from widget code. Do not add abstra
 
 ## Build, Test, and Development Commands
 
-- Run: `python3 -m aterm` (repo root) or `bin/aterm` (any cwd).
-- Test: `python3 -m pytest -q`.
+- Run: `python3 -m aterm` from the repository root, or `bin/aterm` **by path** from anywhere
+  (`/path/to/aterm/bin/aterm`) - a bare `bin/aterm` is a relative path and fails outside the
+  checkout, which is how acodex reproduced an exit 127 against an earlier wording.
+- Test: `python3 -m pytest -q`. Any isolated or destructive manual run goes through
+  `dbus-run-session --` with a private `XDG_CONFIG_HOME` and `TMUX_TMPDIR`: the app's
+  `GtkApplication` id is fixed, so without a bus of its own a second run only activates the
+  first instance - it does not test anything, and under Xvfb it can stall before a window exists.
 - No build or install: use `/usr/bin/python3`; PEP 668 and the missing `python3.12-venv` rule out pip/venv workflows.
 - Isolate destructive tests with `XDG_CONFIG_HOME` and `TMUX_TMPDIR` set before launch.
 

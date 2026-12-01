@@ -20,6 +20,10 @@ Ubuntu 24.04 (or a comparable desktop) with:
 sudo apt install python3 python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91 tmux
 ```
 
+`bin/setup --dev` installs the same packages plus test tooling, and **needs `sudo`**: it calls
+`apt-get install`, which cannot run unprivileged. If those five packages are already present,
+nothing has to be installed and the recipe works as written without running it.
+
 Verified versions: Python 3.12.3, PyGObject 3.48.2, GTK 3.24.41, VTE 0.76.0, GLib 2.80.0,
 tmux 3.4.
 
@@ -32,8 +36,9 @@ pip installs and `python3.12-venv` is absent on the target machine.
 # from the repository root
 python3 -m aterm
 
-# or from any directory
-bin/aterm
+# or from any directory, by path - "bin/aterm" alone is a relative path and
+# exits 127 anywhere but the checkout (reported by acodex on DOC-01)
+/path/to/aterm/bin/aterm
 ```
 
 Configuration is written atomically to `$XDG_CONFIG_HOME/aterm/config.json`
@@ -175,7 +180,27 @@ beside the original, once, and never touches it again. To roll back to v0.1.0:
 3. Start v0.1.0.
 
 `config.json.bak` is **not** a downgrade route: it is the rolling previous save, so the next save
-replaces it.
+replaces it. It *is* a recovery route when the current file is damaged, with one caveat: it holds
+whatever the configuration looked like **before the most recent successful save**, so any change
+you made after that save is not in it. It is best-effort, not a backup schedule.
+
+### Recovering a damaged config.json by hand
+
+If ATerm reports "Cannot read configuration" and quits, or refuses to start, the file is damaged
+(non-UTF-8, invalid JSON, or failing validation). ATerm never rewrites a file it could not read,
+so the damaged file is still there:
+
+1. Quit ATerm. Do not delete anything yet.
+2. Keep a copy of the damaged file, so the failure can be inspected later:
+   `cp ~/.config/aterm/config.json ~/.config/aterm/config.json.damaged`
+3. Copy the previous save over it: `cp ~/.config/aterm/config.json.bak ~/.config/aterm/config.json`
+4. Start ATerm again. It opens the previous layout; terminals whose sessions are gone show Ended,
+   and project directories and files were never touched.
+
+If `config.json.bak` is missing, there are fewer than two successful saves on this machine, since
+`.bak` is written by copying the file that is about to be replaced: the first save has nothing to
+copy and creates none. With one save behind you the previous state is not recoverable, so move the
+damaged file aside and start from an empty layout.
 
 If your profile was already rewritten by 0.2.0 before this copy existed, no `config.json.pre-v2`
 will appear; make one by removing the root `"version"` key from a copy of `config.json`:
@@ -193,26 +218,119 @@ EOF
 Both routes are covered by tests (`tests/unit/test_config.py`), including that the result passes
 v0.1.0's strict loader.
 
+## If the tmux server is lost
+
+The server (`tmux -L aterm`) is killed by a reboot, a `tmux kill-server`, or the
+server's own crash. What happens next is deliberate and worth stating plainly,
+because every other terminal app behaves differently:
+
+- **Nothing is relaunched.** ATerm never starts a replacement shell or agent on
+  your behalf. On the next launch every configured terminal is checked, finds no
+  session, and is shown as **Ended** with "Session ended. It was not recovered."
+- **Nothing else is lost.** The project list, the saved layouts and your files
+  are untouched; those terminals keep their names, so they are where you left
+  them, ready to be replaced by a fresh one.
+- **A terminal that ended is not "recovered" by clicking it.** Its tab offers
+  Close; the session it described does not exist any more. Open a new terminal in
+  the project instead, and the layout you have still describes the shape you had.
+
+If the server is lost *while* ATerm runs, the affected tabs move to Ended with
+**"Attachment client exited (exit 1). The session has ended."** — that is what the running window
+prints when its attach client dies with the server, not "Session ended. It was not recovered.",
+which is what the same terminal shows on the *next* launch, when there is no session to find.
+Measured on 2026-12-01 by killing `tmux -L aterm` under a running ATerm on a private `TMUX_TMPDIR`:
+discovery then reports no server and no error, and the state check classifies each terminal as
+ended. Nothing is relaunched, and the rest of the window keeps working. That classification is
+pinned by `tests/unit/test_server_loss.py`, which also keeps it apart from the case where the
+server is *unreachable*: discovery reports an error there, and the tab is Unknown with Retry
+rather than Ended, because an unreachable server proves nothing about the session.
+
+The creation path asks a different question and answers it differently: if `new-session` times
+out and the exact `has-session` probe cannot reach the server either, the terminal is kept as
+Unknown with Retry (STB-07), not shown as ended. An uncertain creation is not evidence that a
+session died.
+
+## Security model
+
+ATerm runs everything as you, in your session:
+
+- **One tmux server, yours.** Every call addresses `tmux -L aterm` with
+  `-f /dev/null`. ATerm never reads your `~/.tmux.conf`, never addresses your
+  default tmux server, and never runs `kill-server`.
+- **It only kills what it created.** Sessions are named from stable internal IDs
+  and addressed exactly (`-t =name`), so a kill cannot reach a session whose name
+  merely starts with the same characters. A session on the dedicated server that
+  ATerm has no record of is treated as someone else's: it is not attached,
+  renamed, or killed.
+- **Shells run as you, with your environment.** A terminal is a normal login of
+  your shell in a project directory. Whatever an agent does inside it — including
+  running commands — happens with your privileges; ATerm is not a sandbox and does
+  not claim to be one.
+- **Project content is trusted input.** File names, file contents and terminal
+  output are displayed, not executed. The one place a name could have become a
+  command was tmux's format expansion in `-c`; it is escaped, and a folder named
+  `#(…)` is tested to open as an ordinary directory.
+- **No network, no service.** ATerm opens no socket and starts no daemon. Its
+  state is a JSON file and a log-free process; the only listening thing it ever
+  touches is your own tmux server's socket.
+
+## Adding a git worktree as a project
+
+*(Pending the owner's approval; the recipe below is the proposal.)*
+
+A worktree is an ordinary directory, so a project can point at it:
+
+```sh
+git -C ~/code/myapp worktree add ~/code/myapp-feature-a feature-a
+```
+
+Add `~/code/myapp-feature-a` as a project in the usual way. Two things to decide
+deliberately, which is why this is a proposal rather than a documented feature:
+
+- **Duplicates by path are allowed today.** Adding two projects that point at the
+  same directory (a checkout and its worktree, or the same path twice) is not
+  refused, and both appear in the navigator with the same display name. The plan
+  item that fixes this is UX-13 (refuse a duplicate path and disambiguate
+  same-name projects); until it lands, add the worktree under a name you can tell
+  apart, or avoid both at once.
+- **Removing the project never touches the directory**, so a worktree is not
+  deleted by removing its project; `git worktree remove` remains your command.
+
 ## Tests
 
 ```sh
 python3 -m pytest -q
 ```
 
-Current result: **326 tests, all pass**. Earlier runs on this host lost two or three viewer-monitor
-tests to `inotify_add_watch` returning `ENOSPC`, because Nextcloud held 523,315 of the 524,288
-per-user watches; raising `fs.inotify.max_user_watches` to 2,097,152 cleared them. Headless:
-**149 passed, 114 skipped**.
+Current result on this host: **453 passed, 0 failed**. The viewer-monitor tests can fail with
+`inotify_add_watch` returning `ENOSPC` when another process has filled the per-user watch quota;
+count the usage in `/proc/<pid>/fdinfo` before calling it a code failure, and raise
+`fs.inotify.max_user_watches` (2,097,152 here) or close the process holding the watches.
 
-Destructive manual testing should use private directories:
+There is deliberately no quoted headless count. An earlier line here claimed "149 passed,
+114 skipped"; acodex could not reproduce it — the run died with exit 133 inside
+`test_creation_live.py` — so the number was withdrawn rather than repeated. Use the CI job, which
+runs the suite under Xvfb, as the reference for a display-less run.
+
+Destructive manual testing should use private directories, and should run under
+`dbus-run-session`. ATerm registers a `GtkApplication`, which needs a session bus to activate;
+without one the process can stall before it builds a window, so "it did not start" is not a
+finding about ATerm:
 
 ```sh
 export XDG_CONFIG_HOME=$(mktemp -d)
 export TMUX_TMPDIR=$(mktemp -d)
-bin/aterm
+# run from the repository root, or give the launcher's absolute path
+dbus-run-session -- bin/aterm
 # cleanup, with the same TMUX_TMPDIR still set:
 tmux -L aterm kill-server
 ```
+
+Run once as written, that recipe writes about 3 KB to stderr — all of it from the session bus and
+the services it activates (`dbus-daemon`, the portal, the a11y registry), none of it from ATerm. If
+you want a quiet log, add the variables CI uses: `env NO_AT_BRIDGE=1 GTK_A11Y=none
+GSETTINGS_BACKEND=memory`. A non-empty log is therefore not evidence that ATerm misbehaved; the
+application's own rule is that it prints nothing.
 
 ## Layout
 
