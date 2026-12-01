@@ -73,6 +73,7 @@ evidence. Confirm under D-13(b).
 |---|---|---|
 | BL-A1 | SEC-04: bracketed-paste and paste-confirmation hardening | Deferred past 1.0. bash 5.2 and the agents already use bracketed paste. A gate cannot cover middle-click PRIMARY paste, and any prompt would have to be off by default. Revisit only after a real incident. |
 | BL-A2 | SEC-03: per-group or per-project tmux servers | Deferred, because it changes spec §2's single-socket rule. The documentation half is DOC-01. Related CRIT-01 work: the server-level scope (STB-15) is in the plan, and per-session scopes are BL-D9. |
+| BL-A3 | Navigator type-ahead does not select a project: typing "wor" with Billing API selected leaves Billing API selected (acodex, X11, 2026-12-01; reproduces on main 97aa2b2). Keys stay in the tree, so UI-01 holds. | Pre-existing defect, found while testing STB-02; not a 0.2.2 blocker. First check whether the tree sets a search column (Gtk.TreeView.set_search_column) and whether _select_allowed rejects the row the search lands on. |
 
 ## Parked decisions
 
