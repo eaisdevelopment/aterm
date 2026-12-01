@@ -32,6 +32,26 @@ Claude's transcript contained six `0x07` bytes, all OSC terminators (OSC 0,
 8 or 7501). Codex's transcript contained 128, all OSC 0 title terminators.
 VTE emitted no `bell` signal for either agent during these observations.
 
+## Opt-in notifications with another window focused
+
+The same CLI versions ran on X11 with separate scratch profiles, real ATerm
+tabs, and another X11 window focused. The server used `focus-events off`,
+as in the initial run. `script -I/-O` captured input and output, and the
+mapped VTE's `bell` signal was counted separately.
+
+| Agent and settings | Standalone BEL after reply | VTE `bell` |
+|---|---:|---:|
+| Claude Code 2.1.333, `"preferredNotifChannel": "terminal_bell"` in `settings.json` | Unverified. `/config` showed **Local notifications — Terminal bell**, but the weekly usage limit stopped the request before a reply. | Unverified |
+| Codex CLI 0.172.0, `tui.notifications = true`, `tui.notification_method = "bel"`, `tui.notification_condition = "unfocused"` | 0. The input capture contained no focus-out report. | 0 |
+| Codex CLI 0.172.0, the same settings with `tui.notification_condition = "always"` | 1. There were also 32 OSC 0 terminators in the measured output interval. | 1, while ATerm was inactive |
+
+The two Codex trials completed the requested reply and recorded the next ten
+seconds. The documented Claude completion notification can take about 60
+seconds of idle time. The original seven-second Claude observations apply to
+their measured intervals. [Claude notification setting](https://code.claude.com/docs/en/settings-reference#preferrednotifchannel) ·
+[Claude notification timing](https://code.claude.com/docs/en/hooks#notification) ·
+[Codex configuration reference](https://developers.openai.com/codex/config-reference)
+
 ## Known BEL through an ATerm terminal
 
 A shell in a third attached pane ran `printf '\aRSH02_CONTROL\n'`. A
@@ -114,11 +134,10 @@ the window the client will enter.
 
 D-04 can go to the owner now, with each source decided separately.
 
-- **Bell badges and jump-to-next.** Defer these as an agent-return signal.
-  Both agents were silent in the tested settings, while ordinary terminal
-  actions produced BELs. A literal **Bell** source could be reconsidered
-  after verifying an opt-in standalone BEL from a supported agent and
-  checking its usefulness against the background noise.
+- **Bell badges and jump-to-next.** A literal **Bell** source is technically
+  viable with opt-in Codex notifications under the measured setup. The owner
+  can decide whether that use is worth the ordinary terminal bell noise.
+  Claude completion with its bell setting still needs verification.
 - **Manual Marked flag.** The owner can choose this independently. If
   approved, decide whether viewing clears it or it stays until explicitly
   cleared.
