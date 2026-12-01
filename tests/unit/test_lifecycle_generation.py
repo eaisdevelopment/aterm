@@ -141,3 +141,74 @@ def test_a_second_lifecycle_mutation_is_refused_with_a_reason(tmp_path, monkeypa
     assert messages, "the refusal must say why"
     app._end_lifecycle()
     assert app._begin_lifecycle("load") is True
+
+
+def test_a_close_finishing_after_a_layout_load_is_dropped(tmp_path, monkeypatch):
+    """ARC-50: the completion must not prune a terminal of the new layout.
+
+    A close of p_1/t_1 is in flight; a layout load replaces the world; the
+    close then completes. Removed by id alone, it would delete the entry from
+    a layout that never asked for a close. The generation is what stops it.
+    """
+    from aterm.tmux import CommandResult
+
+    app, project = _app(tmp_path)
+    terminal = project.terminals[0]
+    pending = []
+    monkeypatch.setattr(
+        app, "_run_background",
+        lambda work, done, *args: pending.append((done, args)),
+    )
+    monkeypatch.setattr(app, "_query_processes", lambda session_name: [])
+
+    app.close_terminal(project, terminal)
+    done, args = pending[-1]
+    stale = app._lifecycle_generation
+    # The completion has not arrived yet; the slot must be free for the load
+    # to be admitted, which is exactly the race this test describes.
+    app._end_lifecycle()
+
+    other = save_set(
+        app.config_path,
+        "Other",
+        AppState(groups=[Group(id="g_9", name="New", projects=[
+            Project(id="p_9", name="New", path="/tmp/nine")
+        ])]),
+    )
+    assert app.load_named_set(other.id) is True
+    assert app._lifecycle_generation > stale
+
+    done(_Future(value=CommandResult(0, "", "")), *args)
+
+    assert [p.id for g in app.state.groups for p in g.projects] == ["p_9"]
+
+
+def test_a_bulk_kill_finishing_after_a_layout_load_is_dropped(tmp_path, monkeypatch):
+    app, project = _app(tmp_path)
+    terminal = project.terminals[0]
+    pending = []
+    monkeypatch.setattr(
+        app, "_run_background",
+        lambda work, done, *args: pending.append((done, args)),
+    )
+    monkeypatch.setattr(app, "_collect_session_processes", lambda terminals: {})
+
+    app.on_quit_and_close_sessions()
+    done, args = pending[-1]
+    stale = app._lifecycle_generation
+    app._end_lifecycle()
+
+    other = save_set(
+        app.config_path,
+        "Other",
+        AppState(groups=[Group(id="g_9", name="New", projects=[
+            Project(id="p_9", name="New", path="/tmp/nine")
+        ])]),
+    )
+    assert app.load_named_set(other.id) is True
+
+    # The kill completion, carrying the generation it was started under.
+    app._after_kill_sessions(_Future(value=({"aterm_t_1"}, [])), stale)
+
+    assert [p.id for g in app.state.groups for p in g.projects] == ["p_9"]
+    assert app._lifecycle_op is None

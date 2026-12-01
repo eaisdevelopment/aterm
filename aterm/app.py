@@ -128,6 +128,7 @@ class AtermApplication(Gtk.Application):
         )
         self.workspace = Workspace()
         self.workspace.set_on_grid_exit(self._sync_add_terminal_button)
+        self.workspace.set_on_reset(self._bump_generation)
         self.file_tree = FileTree(
             self.on_open_file, submit=self.file_runner.submit_callable
         )
@@ -387,7 +388,6 @@ class AtermApplication(Gtk.Application):
             self._end_lifecycle("loading a layout")
             return False
 
-        self._lifecycle_generation += 1
         self.workspace.reset()
         self._pending_viewers.clear()
         self.state = state
@@ -566,6 +566,10 @@ class AtermApplication(Gtk.Application):
         ):
             return
         self.delete_named_set(set_id)
+
+    def _bump_generation(self) -> None:
+        """Invalidate every completion that belongs to the previous world."""
+        self._lifecycle_generation += 1
 
     def _begin_lifecycle(self, what: str) -> bool:
         """Claim the single lifecycle slot, or refuse with a visible reason."""
@@ -1376,7 +1380,7 @@ class AtermApplication(Gtk.Application):
             found[name] = sorted(set(commands))
         return found
 
-    def _finish_close_all_sessions(self, future, terminals) -> bool:
+    def _finish_close_all_sessions(self, future, terminals, generation: int | None = None) -> bool:
         if self._closing:
             self._end_lifecycle()
             return False
@@ -1425,7 +1429,7 @@ class AtermApplication(Gtk.Application):
             return False
         # The kills are subprocesses: run them off the GTK main thread.
         self._run_background(
-            lambda: self._kill_sessions(terminals), self._after_kill_sessions
+            lambda: self._kill_sessions(terminals), self._after_kill_sessions, generation
         )
         return False
 
@@ -1451,9 +1455,11 @@ class AtermApplication(Gtk.Application):
                 failures.append(terminal.session_name)
         return closed, failures
 
-    def _after_kill_sessions(self, future, *_args) -> bool:
+    def _after_kill_sessions(self, future, generation: int | None = None) -> bool:
         self._end_lifecycle()
         if self._closing:
+            return False
+        if generation is not None and generation != self._lifecycle_generation:
             return False
         try:
             closed, failures = future.result()
@@ -2030,6 +2036,7 @@ class AtermApplication(Gtk.Application):
     def close_terminal(self, project: Project, terminal: Terminal) -> None:
         if not self._begin_lifecycle("closing a terminal"):
             return
+        generation = self._lifecycle_generation
         live_terminal = self._live_terminal(terminal)
         if live_terminal is None:
             self._end_lifecycle("closing a terminal")
@@ -2050,7 +2057,7 @@ class AtermApplication(Gtk.Application):
             return
         live = not (tab is not None and tab.state() == "ended")
         if not live or not self.tmux_path:
-            self._confirm_and_close(project, terminal, live, [], tab)
+            self._confirm_and_close(project, terminal, live, [], tab, generation)
             return
         self._run_background(
             lambda: self._query_processes(terminal.session_name),
@@ -2059,6 +2066,7 @@ class AtermApplication(Gtk.Application):
             terminal,
             live,
             tab,
+            generation,
         )
 
     def _query_many_processes(self, session_names) -> dict[str, list[str]]:
@@ -2136,7 +2144,8 @@ class AtermApplication(Gtk.Application):
         return False
 
     def _finish_process_query(
-        self, future, project: Project, terminal: Terminal, live: bool, tab
+        self, future, project: Project, terminal: Terminal, live: bool, tab,
+        generation: int | None = None,
     ) -> bool:
         self._end_lifecycle()
         if self._closing:
@@ -2153,11 +2162,12 @@ class AtermApplication(Gtk.Application):
             processes = future.result()
         except Exception:  # noqa: BLE001 - a process list is best effort
             processes = []
-        self._confirm_and_close(project, terminal, live, processes, tab)
+        self._confirm_and_close(project, terminal, live, processes, tab, generation)
         return False
 
     def _confirm_and_close(
-        self, project: Project, terminal: Terminal, live: bool, processes, tab
+        self, project: Project, terminal: Terminal, live: bool, processes, tab,
+        generation: int | None = None,
     ) -> None:
         self._end_lifecycle()
         if self._closing:
@@ -2195,11 +2205,18 @@ class AtermApplication(Gtk.Application):
             self._finish_close,
             project,
             terminal,
+            generation,
         )
 
-    def _finish_close(self, future, project: Project, terminal: Terminal) -> bool:
+    def _finish_close(
+        self, future, project: Project, terminal: Terminal, generation: int | None = None
+    ) -> bool:
         self._end_lifecycle()
         if self._closing:
+            return False
+        if generation is not None and generation != self._lifecycle_generation:
+            # The layout was replaced while this close was in flight; the
+            # terminal it names belongs to a world that no longer exists.
             return False
         live_terminal = self._live_terminal(terminal)
         if live_terminal is None:
