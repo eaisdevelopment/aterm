@@ -256,6 +256,41 @@ Owner-approved 2026-11-30 (`specs/006-tab-menu/`).
   being created; and the startup reconciliation orchestration and the Save/Discard and
   Overwrite/Reload mappings gained tests instead of being stubbed.
 
+## Large-file viewer measurement, run 2 (PRF-07, 2026-12-01)
+
+Measured at **commit `5e8f61e`** on the owner's Wayland session, with the instrumented script in
+`tests/acceptance/viewer_measure.py`. Host INOTIFY state, which the monitor tests depend on
+(QLT-53): `fs.inotify.max_user_watches` is 2,097,152 and the quota is **not** exhausted — the
+three viewer-reload tests pass, and the full suite is 429 passed, 0 failed.
+
+**The keystroke cost is not in the viewer's Python code.** Splitting one keystroke at each size:
+
+| MiB | `insert` only | `text()` (one whole-buffer read) | `_record_snapshot` | `_refresh_dirty` | main-loop pump after the insert | keystroke total |
+|---|---|---|---|---|---|---|
+| 1 | — | 0.00 s | 0.00 s | 0.00 s | — | 1.17 s |
+| 10 | 0.011 s | 0.021 s | 0.015 s | 0.013 s | **5.10 s** | 7.81 s |
+| 50 | 0.067 s | 0.070 s | 0.070 s | 0.072 s | **27.42 s** | 53.78 s |
+
+Every Python step is tens of milliseconds at 50 MiB; the time goes into GTK re-laying out and
+redrawing the whole `Gtk.TextView` once the buffer changes. **Correction to run 1's hypothesis:**
+that report named "the whole-buffer undo snapshot and dirty check" as the likely cause. The split
+above refutes it — those two account for about 0.14 s of a 53.78 s keystroke. A byte-bounded undo
+stack (D-14 a2) would not fix typing latency; PRF-01's problem is the editor widget, not the
+snapshot.
+
+Peak RSS (`VmHWM`, the whole measurement process):
+
+| MiB | peak RSS |
+|---|---|
+| 1 | 55,896 kB after 20 typing pauses |
+| 10 | 150,132 kB after 20 typing pauses |
+| 50 | 494,500 kB after one keystroke |
+
+**Not measured, and said so rather than filled in:** twenty typing pauses at 50 MiB. Each pause
+costs about 27 s of GTK relayout there, so the row would take roughly nine minutes of wall clock;
+the single-keystroke peak is recorded instead. If the owner needs the 20-pause figure at 50 MiB, it
+is one command away and belongs in this table when it exists.
+
 ## Resource use (measured 2026-11-30)
 
 A single observation of the running application, recorded as data rather than a budget. No

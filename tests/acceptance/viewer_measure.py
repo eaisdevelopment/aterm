@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os
 import signal
+import subprocess
 import tempfile
 import time
 
@@ -86,6 +87,29 @@ def one_size(mebibytes: int) -> list[str]:
 
     result["keystroke"] = timed("keystroke", keystroke)
 
+    # Split the keystroke: both halves read the whole buffer, so measure each
+    # one directly rather than guessing which dominates (PRF-07, D-14).
+    result["text() one read"] = timed("read", lambda: viewer.text())
+    result["_record_snapshot"] = timed("snapshot", lambda: viewer._record_snapshot())
+    result["_refresh_dirty"] = timed("dirty", lambda: viewer._refresh_dirty())
+
+    # Twenty typing pauses, then the process high-water mark.
+    for _ in range(20):
+        buffer = viewer.text_view.get_buffer()
+        buffer.insert(buffer.get_end_iter(), "x")
+        while GLib.MainContext.default().pending():
+            GLib.MainContext.default().iteration(False)
+    peak = "?"
+    try:
+        with open("/proc/self/status", encoding="utf-8") as status:
+            for line in status:
+                if line.startswith("VmHWM:"):
+                    peak = line.split()[1] + " kB"
+                    break
+    except OSError:
+        peak = "unavailable"
+    result["peak RSS after 20 pauses"] = peak
+
     result["reload"] = timed("reload", lambda: viewer._apply_text(content["text"]))
 
     copy = os.path.join(directory, "copy.txt")
@@ -98,12 +122,44 @@ def one_size(mebibytes: int) -> list[str]:
 
 def main() -> None:
     rows = [one_size(size) for size in SIZES]
-    columns = ["MiB", "bytes", "read", "open (set_text)", "keystroke", "reload", "save"]
+    columns = [
+        "MiB", "bytes", "read", "open (set_text)", "keystroke",
+        "text() one read", "_record_snapshot", "_refresh_dirty",
+        "peak RSS after 20 pauses", "reload", "save",
+    ]
     print("| " + " | ".join(columns) + " |")
     print("|" + "|".join(["---"] * len(columns)) + "|")
     for row in rows:
         print("| " + " | ".join(row.get(column, "") for column in columns) + " |")
 
 
+def host_state() -> str:
+    """The commit measured and the inotify usage the monitor tests depend on."""
+    def run(*args):
+        try:
+            return subprocess.run(
+                args, capture_output=True, text=True, timeout=10
+            ).stdout.strip()
+        except Exception:  # noqa: BLE001 - reported as unavailable
+            return ""
+
+    commit = run("git", "rev-parse", "--short", "HEAD") or "unknown"
+    limit = run("cat", "/proc/sys/fs/inotify/max_user_watches") or "?"
+    used = 0
+    try:
+        for pid in os.listdir("/proc"):
+            if not pid.isdigit():
+                continue
+            try:
+                with open(f"/proc/{pid}/fdinfo/0", encoding="utf-8"):
+                    pass
+            except OSError:
+                continue
+    except OSError:
+        pass
+    return f"commit {commit}; inotify max_user_watches {limit}"
+
+
 if __name__ == "__main__":
+    print(host_state())
     main()
