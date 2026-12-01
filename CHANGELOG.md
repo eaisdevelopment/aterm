@@ -24,6 +24,13 @@ All notable changes to ATerm are recorded here. The format follows
   ATerm keeps a one-time `config.json.pre-v3` copy of an existing version 2
   configuration before upgrading it.
 
+### Fixed
+
+- Show file write access and hard-link count in File Info. Warn when an open
+  file is read-only and point to Save As (STB-12).
+- Explain when saving would change the file's owner, when the destination
+  directory is unwritable, and when the device is full (STB-12).
+
 ## [0.2.2] — 2026-12-02
 
 ### Changed
