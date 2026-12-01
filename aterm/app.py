@@ -636,7 +636,7 @@ class AtermApplication(Gtk.Application):
         )
         tab.show_unknown(
             lambda: self._check_session_state(
-                project, terminal, tab, None
+                project, terminal, tab, None, retry=True
             ),
         )
         self.workspace.add_terminal(
@@ -1667,7 +1667,12 @@ class AtermApplication(Gtk.Application):
         self._check_session_state(project, terminal, tab, note)
 
     def _check_session_state(
-        self, project: Project, terminal: Terminal, tab, note: str | None
+        self,
+        project: Project,
+        terminal: Terminal,
+        tab,
+        note: str | None,
+        retry: bool = False,
     ) -> None:
         """Query the session with pane_dead awareness before claiming a state."""
         if self._closing or not self.tmux_path:
@@ -1685,10 +1690,11 @@ class AtermApplication(Gtk.Application):
             terminal,
             tab,
             note,
+            retry,
         )
 
     def _finish_state_check(
-        self, future, project: Project, terminal: Terminal, tab, note
+        self, future, project: Project, terminal: Terminal, tab, note, retry=False
     ) -> bool:
         if self._closing:
             return False
@@ -1709,15 +1715,24 @@ class AtermApplication(Gtk.Application):
             )
             return False
         if discovery.is_live(terminal.session_name):
-            # Retry means "try again", not "show me a button to try again": the
-            # probe proved tmux answers, so attach now (STB-04 audit).
-            self._reattach(project, terminal, tab)
-            self._clear_bar_if_recovered()
+            if retry:
+                # Retry means "try again", not "show me a button to try again":
+                # the probe proved tmux answers, so attach now (STB-04 audit).
+                self._reattach(project, terminal, tab)
+            else:
+                # A client that exited while the session lives is Detached: the
+                # session is running, and one click brings it back.
+                message = f"{note}. The session is still running." if note else None
+                tab.show_detached(
+                    lambda: self._reattach(project, terminal, tab),
+                    message=message,
+                )
         else:
             reason = "Session ended. It was not recovered."
             if note:
                 reason = f"{note}. The session has ended."
             tab.show_ended(reason)
+        self._clear_bar_if_recovered()
         return False
 
     def _clear_bar_if_recovered(self) -> None:

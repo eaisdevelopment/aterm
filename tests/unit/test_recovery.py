@@ -50,6 +50,14 @@ class _UnknownTab:
         self._state = "ended"
         self.ended.append(reason)
 
+    def show_detached(self, on_reattach, message=None):
+        self._state = "detached"
+        self.retry = on_reattach
+
+    def show_unknown(self, on_retry, message=None):
+        self._state = "unknown"
+        self.retry = on_retry
+
     def grab_focus(self):
         return None
 
@@ -109,15 +117,30 @@ def test_a_failed_discovery_leaves_the_unknown_tab_alone(tmp_path):
         app.window.destroy()
 
 
-def test_the_tab_retry_attaches_and_clears_a_bar_with_nothing_left_to_say(tmp_path):
+def test_the_tab_retry_attaches_and_clears_a_bar_with_nothing_left_to_say(
+    tmp_path, monkeypatch
+):
+    """Drive the tab's own Retry: probe, then attach in the same click."""
     app, project, terminal, tab = _app(tmp_path)
     try:
         app.show_info_bar("Could not inspect tmux sessions")
         assert app.info_bar is not None
 
-        app._finish_state_check(
-            _Done(Discovery(True, {"aterm_t_1": False})), project, terminal, tab, None
+        class _Done:
+            def __init__(self, value):
+                self._value = value
+
+            def result(self):
+                return self._value
+
+        monkeypatch.setattr(
+            app, "_run_background", lambda work, done, *args: done(_Done(work()), *args)
         )
+        monkeypatch.setattr(
+            "aterm.app.discover_sessions", lambda path: Discovery(True, {"aterm_t_1": False})
+        )
+
+        app._check_session_state(project, terminal, tab, None, retry=True)
 
         assert tab.reattached == 1, "Retry must attach, not offer another click"
         assert app.info_bar is None, "nothing is left to warn about"
