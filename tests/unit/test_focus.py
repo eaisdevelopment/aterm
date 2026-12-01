@@ -11,10 +11,11 @@ from __future__ import annotations
 import gi
 
 gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
 gi.require_version("Vte", "2.91")
 
 import pytest
-from gi.repository import GLib, Gtk
+from gi.repository import Gdk, GLib, Gtk
 
 from aterm.app import build_window, create_application
 from aterm.config import save_config
@@ -86,6 +87,7 @@ def test_keyboard_browsing_makes_no_focus_call_and_enter_makes_one(tmp_path):
     app.navigator.select_project(p2.id) if False else None  # selection change only
     model_iter = app.navigator._find_project_iter(p2.id)
     app.navigator.view.get_selection().select_iter(model_iter)
+    _pump()
 
     assert tab2.calls == 0, "browsing must not focus a terminal"
 
@@ -157,3 +159,33 @@ def test_a_background_reattach_does_not_move_the_focused_widget(tmp_path):
     app._show_unknown_terminal(p2, p2.terminals[0]) if p2.terminals else None
     _pump()
     assert app.workspace.visible_project_id() == p1.id
+
+
+def test_type_ahead_never_focuses_a_terminal(tmp_path):
+    """Typing a letter jumps to a matching project; it must not take the keyboard.
+
+    GTK's interactive search resolves a typed prefix to a row and selects it,
+    which is the same selection change a cursor move makes - but it arrives
+    with a key press in front of it, and that press must clear any stale
+    pointer flag, or a click followed by type-ahead would hand the terminal
+    the next keystroke.
+    """
+    app, _p1, p2, tab1 = _app(tmp_path)
+    tab2 = _Tab("two")
+    app.workspace.add_terminal(
+        p2, Terminal(id="t_2", name="Two"), tab2, on_close=lambda *_: None
+    )
+    view = app.navigator.view
+    tab1.calls = tab2.calls = 0
+
+    # A pointer press marks the next selection change as a choice...
+    app._on_navigator_button(view, type("Click", (), {"button": 1})())
+    # ...then the user types instead: the key press clears that mark.
+    view.emit("key-press-event", Gdk.Event.new(Gdk.EventType.KEY_PRESS))
+    # The search selects the matching row, exactly as GTK does for type-ahead.
+    model_iter = app.navigator._find_project_iter(p2.id)
+    view.get_selection().select_iter(model_iter)
+    _pump()
+
+    assert tab2.calls == 0, "type-ahead must not focus the matched project's terminal"
+    assert app.state.selected_project_id == p2.id
