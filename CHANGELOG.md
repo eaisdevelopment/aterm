@@ -33,6 +33,12 @@ All notable changes to ATerm are recorded here. The format follows
 - **Bulk close lists real targets**, refuses a set that changed while the dialog was open, keeps
   killing the rest when one session times out, and holds admission while its dialog is open
   (STB-14).
+- **A click on a project hands its terminal the keyboard, and browsing does not.** Focus is
+  deferred past the tree's own button handler, checked against what is on screen, and dropped if
+  the cursor moves again before it runs, so a click followed by an arrow key can no longer give
+  the keyboard to a project the user has already left (C-01).
+- **The disabled grid `+` says why it is disabled** in a tooltip that is reachable with the
+  keyboard, instead of leaving the control inert and unexplained (C-04).
 
 ## [0.2.0] — 2026-11-30
 
