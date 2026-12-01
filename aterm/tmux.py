@@ -94,6 +94,162 @@ def escape_format(value: str) -> str:
     return value.replace("#", "##")
 
 
+SCOPE_SLICE = "aterm.slice"
+SCOPE_UNIT = "aterm-tmux"
+
+
+_SCOPE_AVAILABLE: bool | None = None
+
+
+def reset_scope_cache() -> None:
+    """Forget a cached probe result; the tests use it, nothing else does."""
+    global _SCOPE_AVAILABLE
+    _SCOPE_AVAILABLE = None
+
+
+def _probe_scope() -> bool:
+    """Ask the user manager to run a no-op in a scope. Cached for the process.
+
+    Checking for the binary and the runtime directory is not enough: this
+    machine has both and still answers "Failed to connect to bus: No medium
+    found", because no user bus is reachable from the calling session. Only
+    actually asking proves it, and a fallback that fires when the scope would
+    have failed is the behaviour the item asks for.
+    """
+    global _SCOPE_AVAILABLE
+    if os.environ.get("ATERM_NO_SCOPE"):
+        # The opt-out is a property of this run, not of the machine, so it is
+        # checked before the cache rather than after it.
+        return False
+    if _SCOPE_AVAILABLE is not None:
+        return _SCOPE_AVAILABLE
+    if shutil.which("systemd-run") is None:
+        _SCOPE_AVAILABLE = False
+        return False
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    if not runtime or not os.path.isdir(os.path.join(runtime, "systemd")):
+        _SCOPE_AVAILABLE = False
+        return False
+    try:
+        probe = subprocess.run(
+            [
+                "systemd-run",
+                "--user",
+                "--scope",
+                "--collect",
+                f"--slice={SCOPE_SLICE}",
+                "--expand-environment=no",
+                "true",
+            ],
+            capture_output=True,
+            timeout=10,
+        )
+        _SCOPE_AVAILABLE = probe.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        _SCOPE_AVAILABLE = False
+    return _SCOPE_AVAILABLE
+
+
+def systemd_run_available() -> bool:
+    """True when a user manager can actually host the server in a scope."""
+    return _probe_scope()
+
+
+def scope_argv(argv: list[str], unit: str | None = None) -> list[str]:
+    """Run a command inside a transient user scope named for ATerm.
+
+    ``--collect`` makes the unit disappear when it ends; ATerm never starts,
+    stops or otherwise manages it (STB-15). The unit name is fixed because one
+    dedicated server is one scope.
+    """
+    # A fixed unit name collides with a scope left by an earlier run ("Unit
+    # aterm-tmux.scope was already loaded"), so each start gets its own suffix;
+    # the prefix stays so the log tells you what it belongs to.
+    name = unit or f"{SCOPE_UNIT}-{os.urandom(3).hex()}"
+    return [
+        "systemd-run",
+        "--user",
+        "--scope",
+        "--collect",
+        f"--slice={SCOPE_SLICE}",
+        # A project directory may legitimately contain "$"; without this,
+        # systemd-run expands it and the session starts somewhere else.
+        "--expand-environment=no",
+        f"--unit={name}",
+        *argv,
+    ]
+
+
+def server_presence(
+    tmux_path: str, run: Callable[..., CommandResult] | None = None
+) -> bool | None:
+    """Is a dedicated server running right now? None means "cannot tell".
+
+    The creation path needs this at the moment it creates, not a latch from
+    earlier in the session: after the last session exits, a fresh creation must
+    be scoped again (STB-15 review). A definite "no server running" is False; a
+    timeout, a refused connection or any unclear answer is None, and callers
+    treat None as "assume absent", because an unscoped server is the failure the
+    scope exists to prevent.
+    """
+    runner = run_metadata if run is None else run
+    try:
+        result = runner(list_sessions_argv(tmux_path), timeout=5.0)
+    except Exception:  # noqa: BLE001 - an unclear answer is not an answer
+        return None
+    if result.returncode == 0:
+        return True
+    if is_no_server(result.returncode, getattr(result, "stderr", "") or ""):
+        return False
+    return None
+
+
+def creation_plan(presence: bool | None, scope_available: bool) -> str:
+    """How to create a session: "plain", "scope" or "refuse" (STB-15).
+
+    A running server takes a plain creation. A definite absence is scoped when
+    a scope can be had, and plain otherwise, as before. An unclear answer is
+    the new case: one scoped attempt is allowed, because it attaches to the
+    same dedicated socket if a server is in fact there and preserves its
+    sessions, and it is never retried unscoped - an ambiguous scoped launch
+    may have started a server. With no scoping at all, an unclear answer
+    refuses: creating unscoped is the failure the scope exists to prevent.
+    """
+    if presence is True:
+        return "plain"
+    if presence is False:
+        return "scope" if scope_available else "plain"
+    return "scope" if scope_available else "refuse"
+
+
+def create_session_command(
+    tmux_path: str,
+    session_name: str,
+    directory: str,
+    *,
+    plan: str | None = None,
+    use_scope: bool | None = None,
+) -> list[str]:
+    """The creation argv, wrapped in a scope only when one can be had.
+
+    ``plan`` says how to create and is what the app uses: "plain", "scope" or
+    "refuse". ``use_scope`` remains for callers that only know whether to
+    scope, and is mapped onto the same decision.
+    """
+    if plan is None:
+        plan = "scope" if use_scope else "plain"
+    if plan == "refuse":
+        raise TmuxError(
+            "ATerm could not tell whether its tmux server is running and "
+            "cannot start one in its own scope, so it did not create a "
+            "session outside a scope."
+        )
+    argv = create_session_argv(tmux_path, session_name, directory)
+    if plan == "scope" and systemd_run_available():
+        return scope_argv(argv)
+    return argv
+
+
 def create_session_argv(tmux_path: str, session_name: str, directory: str) -> list[str]:
     _validate_session_name(session_name)
     _validate_directory(directory)
