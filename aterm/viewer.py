@@ -210,6 +210,29 @@ class ViewerTab:
         self._monitor_handler: int | None = None
 
         self.widget = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        # A file that is not writable on disk must not look editable: the tab
+        # says so for as long as it is open, and Save stays insensitive
+        # (STB-12). This is separate from the transient status line, which a
+        # later "Saved" or read error would otherwise wipe.
+        self.warning_label = Gtk.Label()
+        self.warning_label.set_xalign(0.0)
+        self.warning_label.set_line_wrap(True)
+        self.warning_label.set_margin_top(6)
+        self.warning_label.set_margin_start(8)
+        self.warning_label.set_margin_end(8)
+        # The widget is show_all()ed at the end of __init__; without this the
+        # hidden banner came back on every viewer, writable or not - the same
+        # trap the ended tab's Reattach button hit (CRIT-04).
+        self.warning_label.set_no_show_all(True)
+        self.warning_label.set_visible(False)
+        self._read_only_on_disk = self._editable and not os.access(
+            self.path, os.W_OK
+        )
+        if self._read_only_on_disk:
+            self.warning_label.set_text(
+                "This file is read-only on disk; Save is disabled. Use Save As."
+            )
+            self.warning_label.set_visible(True)
         self.status_label = Gtk.Label()
         self.status_label.set_xalign(0.0)
         self.status_label.set_line_wrap(True)
@@ -260,6 +283,7 @@ class ViewerTab:
 
         if self._editable:
             self.widget.pack_start(self.toolbar, False, False, 0)
+        self.widget.pack_start(self.warning_label, False, False, 0)
         self.widget.pack_start(self.status_label, False, False, 0)
         self.widget.pack_start(self.view_box, True, True, 0)
         self.widget.show_all()
@@ -309,6 +333,12 @@ class ViewerTab:
         if self.gutter_scroller is not None:
             self.gutter_scroller.set_visible(bool(show))
 
+    def warning_text(self) -> str:
+        return self.warning_label.get_text()
+
+    def warning_visible(self) -> bool:
+        return bool(self.warning_label.get_visible())
+
     def is_dirty(self) -> bool:
         return self._dirty
 
@@ -317,7 +347,7 @@ class ViewerTab:
         if dirty == self._dirty:
             return
         self._dirty = dirty
-        self.save_button.set_sensitive(dirty)
+        self.save_button.set_sensitive(dirty and not self._read_only_on_disk)
         if self._on_dirty_changed is not None:
             self._on_dirty_changed(dirty)
 
@@ -470,16 +500,18 @@ class ViewerTab:
         try:
             write_text_atomic(target, text, mode)
         except OSError as exc:
-            if exc.errno in (
-                errno.EACCES,
-                errno.EPERM,
-                errno.EROFS,
-                errno.ENOSPC,
-            ):
+            if exc.errno in (errno.EACCES, errno.EPERM, errno.EROFS):
                 raise SaveError(
                     f"{self.path}: the directory "
                     f"{os.path.dirname(target)} is not writable "
                     f"({exc.strerror or exc})"
+                ) from exc
+            if exc.errno == errno.ENOSPC:
+                # A full device is not an unwritable directory: saying so
+                # sends the user to permissions when the disk is the problem.
+                raise SaveError(
+                    f"{self.path}: no space left on the device holding "
+                    f"{os.path.dirname(target)}"
                 ) from exc
             raise
         self._saved_text = text

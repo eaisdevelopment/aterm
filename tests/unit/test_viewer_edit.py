@@ -315,3 +315,85 @@ def test_the_undo_stack_is_bounded(tmp_path):
         assert len(tab._undo_stack) == ViewerTab.UNDO_LIMIT
     finally:
         tab.destroy()
+
+
+def test_a_full_disk_is_reported_as_no_space_not_as_an_unwritable_directory(
+    tmp_path, monkeypatch
+):
+    """ENOSPC means the device is full, not that the directory forbids writes."""
+    import errno
+
+    from aterm import viewer as viewer_module
+
+    path = tmp_path / "notes.txt"
+    path.write_text("start\n", encoding="utf-8")
+    tab = ViewerTab(str(path), "start\n")
+    try:
+        buffer = tab.text_view.get_buffer()
+        buffer.insert(buffer.get_end_iter(), "more\n")
+
+        def full_device(target, text, mode):
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        monkeypatch.setattr(viewer_module, "write_text_atomic", full_device)
+
+        with pytest.raises(SaveError) as info:
+            tab.save()
+
+        message = str(info.value)
+        assert "no space left" in message.lower()
+        assert "not writable" not in message
+    finally:
+        tab.destroy()
+
+
+def test_an_unwritable_directory_still_says_so(tmp_path, monkeypatch):
+    import errno
+
+    from aterm import viewer as viewer_module
+
+    path = tmp_path / "notes.txt"
+    path.write_text("start\n", encoding="utf-8")
+    tab = ViewerTab(str(path), "start\n")
+    try:
+        buffer = tab.text_view.get_buffer()
+        buffer.insert(buffer.get_end_iter(), "more\n")
+
+        def refused(target, text, mode):
+            raise OSError(errno.EACCES, "Permission denied")
+
+        monkeypatch.setattr(viewer_module, "write_text_atomic", refused)
+
+        with pytest.raises(SaveError) as info:
+            tab.save()
+
+        assert "not writable" in str(info.value)
+    finally:
+        tab.destroy()
+
+
+def test_a_file_that_is_read_only_on_disk_says_so_on_its_tab(tmp_path):
+    """STB-12: the viewer must not look editable when the file is not."""
+    path = tmp_path / "locked.txt"
+    path.write_text("locked\n", encoding="utf-8")
+    path.chmod(0o444)
+    tab = ViewerTab(str(path), "locked\n")
+    try:
+        assert tab.warning_text() == (
+            "This file is read-only on disk; Save is disabled. Use Save As."
+        )
+        assert tab.warning_visible() is True
+        assert tab.save_button.get_sensitive() is False
+    finally:
+        path.chmod(0o644)
+        tab.destroy()
+
+
+def test_a_writable_file_has_no_warning(tmp_path):
+    path = tmp_path / "notes.txt"
+    path.write_text("hello\n", encoding="utf-8")
+    tab = ViewerTab(str(path), "hello\n")
+    try:
+        assert tab.warning_visible() is False
+    finally:
+        tab.destroy()

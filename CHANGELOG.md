@@ -6,6 +6,16 @@ All notable changes to ATerm are recorded here. The format follows
 
 ## [0.2.1] — in progress
 
+### Fixed
+
+- **A full disk is reported as a full disk.** ENOSPC was mapped to "the directory … is not
+  writable", which sends the user to permissions when the device is the problem; it now says so
+  in its own words. Only EACCES, EPERM and EROFS mean an unwritable directory.
+- **A file that is read-only on disk says so on its tab.** The viewer shows a persistent line
+  ("This file is read-only on disk; Save is disabled. Use Save As.") and keeps Save insensitive,
+  instead of looking editable and refusing only after the user typed. It is a separate label from
+  the transient status line, so a later message cannot wipe it.
+
 ### Added
 
 - **`config.json.pre-v2`**: the first rewrite of a version-less configuration keeps one copy of the
