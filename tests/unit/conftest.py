@@ -1,10 +1,10 @@
-"""Shared fixtures: every test runs against a private config and tmux server.
+"""Shared fixtures for the unit tests.
 
-QLT-01. A test that touches the owner's `~/.config/aterm` or the real
-`aterm` tmux server is a test that can corrupt a working setup or pass
-because of state it did not create. These fixtures make the private
-environment the default for anything that asks for it, and the live-tmux
-fixture skips visibly (QLT-02) when tmux is not installed.
+The session-wide isolation lives one directory up, in `tests/conftest.py`,
+which pytest loads before this module and which sets a private `TMUX_TMPDIR`
+and `XDG_CONFIG_HOME` at import time. `isolated_env` below still exists for a
+test that wants its own directory; the session root is the floor, not the
+ceiling.
 """
 
 from __future__ import annotations
