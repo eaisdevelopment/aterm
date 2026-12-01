@@ -12,6 +12,7 @@ from aterm.viewer import (
     SaveConflictError,
     SaveError,
     SaveRefusedError,
+    ViewerError,
     ViewerTab,
 )
 
@@ -315,3 +316,39 @@ def test_the_undo_stack_is_bounded(tmp_path):
         assert len(tab._undo_stack) == ViewerTab.UNDO_LIMIT
     finally:
         tab.destroy()
+
+
+def test_a_file_above_the_cap_is_not_opened(tmp_path, monkeypatch):
+    import aterm.viewer as viewer
+
+    path = tmp_path / "big.txt"
+    path.write_text("x" * 64, encoding="utf-8")
+    monkeypatch.setattr(viewer, "MAX_FILE_BYTES", 16)
+
+    with pytest.raises(ViewerError) as info:
+        viewer.read_text_file(str(path))
+
+    assert "MiB limit" in str(info.value)
+
+
+def test_a_file_above_the_edit_cap_opens_read_only(tmp_path, monkeypatch):
+    """D-14: one constant decides where editing stops; above it, show only."""
+    import aterm.viewer as viewer
+
+    path = tmp_path / "medium.txt"
+    path.write_text("x" * 64, encoding="utf-8")
+    monkeypatch.setattr(viewer, "EDIT_CAP_BYTES", 16)
+    tab = ViewerTab(str(path), "x" * 64)
+    try:
+        assert tab.is_editable() is False
+        assert "Read-only" in tab.status_label.get_text()
+        with pytest.raises(SaveRefusedError):
+            tab.save()
+    finally:
+        tab.destroy()
+
+
+def test_the_edit_cap_cannot_exceed_the_open_cap():
+    import aterm.viewer as viewer
+
+    assert viewer.EDIT_CAP_BYTES <= viewer.MAX_FILE_BYTES

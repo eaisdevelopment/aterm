@@ -81,6 +81,11 @@ def read_text_file(path: str) -> str:
         raise ViewerError(f"{path}: {exc.strerror or exc}") from exc
     try:
         info = os.fstat(fd)
+        if info.st_size > MAX_FILE_BYTES:
+            raise ViewerError(
+                f"{path}: {info.st_size:,} bytes is above the "
+                f"{MAX_FILE_BYTES // (1024 * 1024)} MiB limit ATerm will open"
+            )
         if not stat_module.S_ISREG(info.st_mode):
             raise ViewerError(
                 f"{path}: not a regular file, so ATerm will not read it"
@@ -189,6 +194,15 @@ class Debouncer:
             self._source = None
 
 
+# D-14 is with the owner: read-only above 1 MiB (recommended), read-only above
+# 5 MiB, or editable up to 16 MiB. The mechanism is the same for all three, so
+# the answer is one line: set EDIT_CAP_BYTES to 1 << 20 or 5 << 20. A file
+# between the edit cap and MAX_FILE_BYTES opens read-only; above the cap it is
+# not opened at all.
+MAX_FILE_BYTES = 16 * 1024 * 1024
+EDIT_CAP_BYTES = MAX_FILE_BYTES  # D-14 pending: 1 << 20, 5 << 20, or this
+
+
 class ViewerTab:
     """A read-only text tab that reloads by path when the file changes."""
 
@@ -207,7 +221,19 @@ class ViewerTab:
         self._watch_path = os.path.realpath(self.path)
         self._content = content.encode("utf-8") if content is not None else b""
         self._saved_text = content if content is not None else ""
-        self._editable = content is not None
+        size = None
+        try:
+            size = os.path.getsize(self.path)
+        except OSError:
+            size = None
+        too_big_to_edit = size is not None and size > EDIT_CAP_BYTES
+        self._editable = content is not None and not too_big_to_edit
+        if content is not None and too_big_to_edit and status is None:
+            status = (
+                f"Read-only: {size:,} bytes is above the "
+                f"{EDIT_CAP_BYTES // (1024 * 1024)} MiB edit limit. "
+                "The file is shown, not edited."
+            )
         self._dirty = False
         self._applying = False
         # Spec 003 FR-1 promises undo/redo, and this GTK build offers no
