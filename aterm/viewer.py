@@ -210,11 +210,13 @@ class Debouncer:
             self._source = None
 
 
-# D-14 decided by the owner 2026-12-01: editable up to the cap; EDIT_CAP_BYTES
-# stays equal to MAX_FILE_BYTES; PRF-01 (0.3.0) addresses the first-keystroke-
-# after-pause relayout. MAX_FILE_BYTES itself is defined with the undo budget
-# above, so the two cannot drift apart.
-EDIT_CAP_BYTES = MAX_FILE_BYTES
+# D-14, revised by the owner 2026-12-01: a large file is still shown, but only
+# text up to 1 MiB is editable. Editing has its own named limit rather than
+# inheriting the open cap, so raising what ATerm will open can never silently
+# raise what it will edit. Above this limit the viewer is read-only in every
+# respect: the banner says so, Save is disabled, and no undo snapshots are
+# taken. PRF-01 (0.3.0) addresses the first-keystroke-after-pause relayout.
+EDIT_CAP_BYTES = 1 * 1024 * 1024
 
 
 class ViewerTab:
@@ -241,13 +243,9 @@ class ViewerTab:
         except OSError:
             size = None
         too_big_to_edit = size is not None and size > EDIT_CAP_BYTES
+        # Provisional, so the widget tree can be built; _apply_editability
+        # below is the authority and recomputes from the content itself.
         self._editable = content is not None and not too_big_to_edit
-        if content is not None and too_big_to_edit and status is None:
-            status = (
-                f"Read-only: {size:,} bytes is above the "
-                f"{EDIT_CAP_BYTES // (1024 * 1024)} MiB edit limit. "
-                "The file is shown, not edited."
-            )
         self._dirty = False
         self._applying = False
         # Spec 003 FR-1 promises undo/redo, and this GTK build offers no
@@ -279,6 +277,12 @@ class ViewerTab:
         self.status_label.set_margin_top(6)
         self.status_label.set_margin_start(8)
         self.status_label.set_margin_end(8)
+        # A window-level show_all() re-shows any child that was hidden with
+        # hide(), which resurrected a stale banner ("above the 1 MiB edit
+        # limit") after a reload had shrunk the file. Visibility belongs to
+        # _set_status alone, and the text is cleared when it hides so a future
+        # show_all() has nothing stale to resurrect (#51).
+        self.status_label.set_no_show_all(True)
 
         self.save_button = Gtk.Button(label="Save")
         self.save_button.set_tooltip_text("Save this file (Ctrl+S)")
@@ -290,6 +294,20 @@ class ViewerTab:
         self.toolbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
         self.toolbar.pack_start(self.save_button, False, False, 0)
         self.toolbar.set_halign(Gtk.Align.START)
+        # show_all() re-shows children that were hidden, so a read-only viewer
+        # would get its Save button back the moment anything walked the widget
+        # tree. no-show-all leaves visibility to _set_editable, which is the
+        # only thing that knows whether this buffer may be written.
+        #
+        # The catch, found in audit: no-show-all also stops show_all()
+        # descending into the toolbar, so Save is never shown by it. The button
+        # is therefore shown explicitly when the viewer is editable, and the
+        # window-level show_all() can neither hide nor resurrect it.
+        self.toolbar.set_no_show_all(True)
+        if self._editable:
+            # Only an editable viewer may show Save, and no-show-all means
+            # show_all() will never do it for us (PR 51 audit).
+            self.save_button.show()
 
         self.text_view = Gtk.TextView()
         self.text_view.set_editable(self._editable)
@@ -332,8 +350,10 @@ class ViewerTab:
         self.view_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
         self.view_box.pack_start(self.scrolled, True, True, 0)
 
-        if self._editable:
-            self.widget.pack_start(self.toolbar, False, False, 0)
+        # Packed unconditionally: a viewer that starts read-only can become
+        # editable later (a reload below the cap), and a widget that was never
+        # packed cannot be shown then (D-14).
+        self.widget.pack_start(self.toolbar, False, False, 0)
         self.widget.pack_start(self.status_label, False, False, 0)
         self.widget.pack_start(self.watch_warning, False, False, 0)
         self.widget.pack_start(self.view_box, True, True, 0)
@@ -344,6 +364,8 @@ class ViewerTab:
             self._set_status(status)
         else:
             self.status_label.hide()
+
+        self._apply_editability(content)
 
         self._debouncer = Debouncer(debounce_ms, self._reload)
         self._start_monitor()
@@ -386,6 +408,42 @@ class ViewerTab:
 
     def is_dirty(self) -> bool:
         return self._dirty
+
+    def _set_editable(self, editable: bool) -> None:
+        """Apply an editability decision to every control that reflects it."""
+        self._editable = editable
+        self.text_view.set_editable(editable)
+        self.text_view.set_cursor_visible(editable)
+        self.toolbar.set_visible(editable)
+        # See the note at construction: no-show-all means the button inside is
+        # never shown by show_all(), so its visibility is set here, both ways.
+        self.save_button.set_visible(editable)
+        if not editable:
+            self._undo_stack.clear()
+            self._redo_stack.clear()
+            self._undo_sizes.clear()
+        self.save_button.set_sensitive(editable and self._dirty)
+
+    def _apply_editability(self, text: str | None) -> None:
+        """Decide from the content whether this buffer may be edited (D-14).
+
+        The decision follows the encoded size of the text the viewer now holds,
+        not the size on disk when the viewer was opened, so a reload that grows
+        a file past the cap turns it read-only and one that shrinks it turns
+        editing back on. A file that did not decode stays read-only.
+        """
+        if text is None:
+            self._set_editable(False)
+            return
+        size = len(text.encode("utf-8"))
+        over = size > EDIT_CAP_BYTES
+        self._set_editable(not over)
+        if over:
+            self._set_status(
+                f"Read-only: {size:,} bytes is above the "
+                f"{EDIT_CAP_BYTES // (1024 * 1024)} MiB edit limit. "
+                "The file is shown, not edited."
+            )
 
     def _refresh_dirty(self) -> None:
         dirty = self._editable and self.text() != self._saved_text
@@ -800,12 +858,17 @@ class ViewerTab:
         if upper > page:
             adjustment.set_value(min(value, upper - page))
         self._set_status(None)
+        # The size of the document changed with the reload, so the cap has to be
+        # re-evaluated; doing it after the reset lets a read-only banner stand
+        # instead of being hidden by it (D-14).
+        self._apply_editability(text)
 
     def _set_status(self, message: str | None) -> None:
         if message:
             self.status_label.set_text(message)
             self.status_label.show()
         else:
+            self.status_label.set_text("")
             self.status_label.hide()
 
     def grab_focus(self) -> None:

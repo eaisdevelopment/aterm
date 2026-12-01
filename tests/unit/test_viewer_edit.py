@@ -9,6 +9,7 @@ import pytest
 from gi.repository import Gtk
 
 from aterm.viewer import (
+    EDIT_CAP_BYTES,
     SaveConflictError,
     SaveError,
     SaveRefusedError,
@@ -251,6 +252,14 @@ def test_a_hard_linked_file_is_not_replaced(tmp_path):
         assert other.read_text(encoding="utf-8") == "shared\n"
     finally:
         tab.destroy()
+
+
+def _pump(milliseconds=200):
+    from gi.repository import GLib
+
+    loop = GLib.MainLoop()
+    GLib.timeout_add(milliseconds, loop.quit)
+    loop.run()
 
 
 def _editing_tab(tmp_path, text="start\n"):
@@ -547,5 +556,203 @@ def test_the_undo_budget_is_measured_in_bytes_not_characters(tmp_path, monkeypat
         total = sum(len(snapshot.encode("utf-8")) for snapshot in tab._undo_stack)
         assert total <= 4096, f"{total} bytes of snapshots kept"
         assert tab._undo_stack, "one snapshot must survive the trim"
+    finally:
+        tab.destroy()
+
+
+def test_the_edit_cap_is_one_mebibyte_on_its_own():
+    """D-14 revision: editing has its own limit, no longer tied to the open cap."""
+    import aterm.viewer as viewer
+
+    assert viewer.EDIT_CAP_BYTES == 1024 * 1024
+    assert viewer.EDIT_CAP_BYTES != viewer.MAX_FILE_BYTES
+
+
+def test_a_file_over_the_edit_cap_is_read_only_in_every_respect(tmp_path):
+    """Banner, disabled Save, and no undo snapshots above the edit cap."""
+    path = tmp_path / "big.txt"
+    path.write_text("x" * (1024 * 1024 + 1), encoding="utf-8")
+    tab = ViewerTab(str(path), "x" * (1024 * 1024 + 1))
+    try:
+        assert tab.is_editable() is False
+        assert "Read-only" in tab.status_label.get_text()
+        assert "MiB edit limit" in tab.status_label.get_text()
+        assert tab.save_button.get_sensitive() is False
+        assert tab._undo_stack == [] and tab._redo_stack == []
+        tab._record_snapshot()
+        assert tab._undo_stack == [], "a read-only viewer must not snapshot"
+        with pytest.raises(SaveRefusedError):
+            tab.save()
+    finally:
+        tab.destroy()
+
+
+def test_a_file_under_the_edit_cap_is_editable(tmp_path):
+    path = tmp_path / "half.txt"
+    path.write_text("y" * (512 * 1024), encoding="utf-8")
+    tab = ViewerTab(str(path), "y" * (512 * 1024))
+    try:
+        assert tab.is_editable() is True
+    finally:
+        tab.destroy()
+
+
+def _sized_tab(tmp_path, size, content=None):
+    path = tmp_path / "big.txt"
+    path.write_text(content if content is not None else "x" * size, encoding="utf-8")
+    return path, ViewerTab(str(path), path.read_text(encoding="utf-8"))
+
+
+def test_exactly_one_mebibyte_is_editable(tmp_path):
+    """The cap is inclusive: 1 MiB edits, 1 MiB + 1 does not (D-14)."""
+    from aterm.viewer import EDIT_CAP_BYTES
+
+    path, tab = _sized_tab(tmp_path, EDIT_CAP_BYTES)
+    try:
+        assert tab.is_editable() is True
+    finally:
+        tab.destroy()
+
+
+def test_a_reload_that_grows_past_the_cap_turns_the_viewer_read_only(tmp_path):
+    """Editability follows the content, not the size when the file was opened."""
+    tab = ViewerTab(str(tmp_path / "notes.txt"), "small")
+    path = tmp_path / "notes.txt"
+    path.write_text("small", encoding="utf-8")
+    try:
+        assert tab.is_editable() is True
+        assert tab.undo() is False
+
+        big = "x" * (2 * 1024 * 1024)
+        path.write_text(big, encoding="utf-8")
+        assert tab.apply_external_text(big) is True
+
+        assert tab.is_editable() is False
+        assert tab.save_button.get_sensitive() is False
+        assert "Read-only" in tab.status_label.get_text()
+        assert "2 MiB edit limit" not in tab.status_label.get_text()
+        assert tab._undo_stack == [] and tab._redo_stack == []
+    finally:
+        tab.destroy()
+
+
+def test_a_reload_that_shrinks_below_the_cap_restores_editing(tmp_path):
+    from aterm.viewer import EDIT_CAP_BYTES
+
+    path = tmp_path / "notes.txt"
+    big = "x" * (2 * 1024 * 1024)
+    path.write_text(big, encoding="utf-8")
+    tab = ViewerTab(str(path), big)
+    try:
+        assert tab.is_editable() is False
+        assert "Read-only" in tab.status_label.get_text()
+
+        small = "y" * (EDIT_CAP_BYTES // 2)
+        path.write_text(small, encoding="utf-8")
+        assert tab.apply_external_text(small) is True
+
+        assert tab.is_editable() is True
+        assert tab.status_label.get_visible() is False
+    finally:
+        tab.destroy()
+
+
+def test_a_show_all_does_not_bring_back_the_toolbar_of_a_read_only_viewer(tmp_path):
+    """The same GTK trap as the reattach button: show_all() re-shows children.
+
+    A read-only viewer hides its toolbar; anything that calls show_all() on the
+    widget tree afterwards - the workspace, a test, a future container - would
+    put Save back on screen for a buffer that refuses to save.
+    """
+    path = tmp_path / "big.txt"
+    text = "x" * (EDIT_CAP_BYTES + 10)
+    path.write_text(text, encoding="utf-8")
+    tab = ViewerTab(str(path), text)
+    try:
+        assert tab.is_editable() is False
+        assert tab.toolbar.get_visible() is False
+
+        tab.widget.show_all()
+
+        assert tab.toolbar.get_visible() is False, "Save reappeared on a read-only viewer"
+        assert tab.save_button.get_visible() is False
+        assert tab.save_button.get_mapped() is False
+    finally:
+        tab.destroy()
+
+
+def test_a_show_all_keeps_the_toolbar_of_an_editable_viewer(tmp_path):
+    path = tmp_path / "small.txt"
+    path.write_text("hello\n", encoding="utf-8")
+    tab = ViewerTab(str(path), "hello\n")
+    window = Gtk.Window()
+    try:
+        window.add(tab.widget)
+        window.show_all()
+        _pump(200)
+
+        assert tab.toolbar.get_visible() is True
+        # Visibility alone is not enough: no-show-all stops show_all() from
+        # descending into the toolbar, so the button has to be shown and
+        # mapped in its own right (PR 51 audit).
+        assert tab.save_button.get_visible() is True
+        assert tab.save_button.get_mapped() is True
+    finally:
+        window.destroy()
+        tab.destroy()
+
+
+def test_the_read_only_banner_survives_a_reload_that_stays_above_the_cap(tmp_path):
+    """A reload resets the status line; the banner has to be re-applied (D-14)."""
+    path = tmp_path / "big.txt"
+    big = "x" * (2 * 1024 * 1024)
+    path.write_text(big, encoding="utf-8")
+    tab = ViewerTab(str(path), big)
+    try:
+        assert "Read-only" in tab.status_label.get_text()
+
+        still_big = "y" * (3 * 1024 * 1024)
+        path.write_text(still_big, encoding="utf-8")
+        assert tab.apply_external_text(still_big) is True
+
+        assert tab.is_editable() is False
+        assert tab.status_label.get_visible() is True
+        assert "Read-only" in tab.status_label.get_text()
+        assert "3,145,728 bytes" in tab.status_label.get_text()
+    finally:
+        tab.destroy()
+
+
+def test_a_shrunk_reload_banner_is_not_resurrected_by_show_all(tmp_path, monkeypatch):
+    """#51: a stale banner came back after show_all(); the label owns visibility."""
+    import aterm.viewer as viewer
+
+    path = tmp_path / "medium.txt"
+    path.write_text("x" * 64, encoding="utf-8")
+    monkeypatch.setattr(viewer, "EDIT_CAP_BYTES", 16)
+    tab = ViewerTab(str(path), "x" * 64)
+    try:
+        assert tab.status_label.get_visible() is True
+        assert "edit limit" in tab.status_label.get_text()
+
+        # The file shrinks under the viewer and is reloaded: it fits now.
+        path.write_text("small\n", encoding="utf-8")
+        tab.reload()
+        # The reload is asynchronous: let its result be applied.
+        from gi.repository import GLib
+
+        loop = GLib.MainLoop()
+        GLib.timeout_add(400, loop.quit)
+        loop.run()
+
+        assert tab.status_label.get_visible() is False
+        assert tab.is_editable() is True
+
+        tab.widget.show_all()
+
+        assert tab.status_label.get_visible() is False, (
+            "show_all() must not resurrect the stale edit-limit banner"
+        )
+        assert tab.save_button.get_visible() is True
     finally:
         tab.destroy()

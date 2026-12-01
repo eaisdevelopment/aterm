@@ -548,6 +548,40 @@ rather than reasoned.
 - **Still not run 2.** This repeats run 1's host, as 1b-1d did; the audit reserved "run 2" for a
   different machine, and this section does not claim it.
 
+## Edit cap and undo budget (D-14, revised 2026-12-01)
+
+The owner revised D-14 after the first implementation: ATerm still opens text files up to
+`MAX_FILE_BYTES` (16 MiB), but **only text up to `EDIT_CAP_BYTES` (1 MiB) is editable**.
+
+**Why 1 MiB and not 16.** Run 1e measured a keystroke at 10 MiB at 2.57 s with few long lines and
+5.05 s with many short ones, against 0.27-0.54 s at 1 MiB. A buffer that takes seconds to echo a
+key cannot be called editable, so the cap sits where typing stays usable and the 16 MiB limit stays
+what it always was: what ATerm will open and display. The figure is from run 1e (section above),
+not from a second machine; run 2 remains unclaimed.
+
+- Above the edit cap the viewer is read-only in every respect: the status banner names the file's
+  size and the limit, `Save` is disabled, and `_record_snapshot` returns early so the undo and
+  redo stacks stay empty. `save()` refuses even when called directly. Covered by
+  `test_a_file_over_the_edit_cap_is_read_only_in_every_respect`.
+- `EDIT_CAP_BYTES` is its own constant, no longer derived from `MAX_FILE_BYTES`, so raising what
+  ATerm will open cannot raise what it will edit; the two are asserted different in
+  `test_the_edit_cap_is_one_mebibyte_on_its_own`.
+- The cap is re-evaluated from the content on every reload, not from the size the file had when
+  it was opened: a reload that grows a file past 1 MiB turns the viewer read-only and clears the
+  undo and redo stacks, and one that shrinks it turns editing back on. A viewer that starts
+  read-only also keeps its toolbar packed, so it can become editable later; a widget that was
+  never packed cannot be shown. Covered by
+  `test_a_reload_that_grows_past_the_cap_turns_the_viewer_read_only` and
+  `test_exactly_one_mebibyte_is_editable`.
+- `UNDO_BYTES_LIMIT` (one file's worth, 16 MiB) is unchanged. Because editing stops at 1 MiB,
+  that bound is now a guard rather than a limit anyone will meet: no editable buffer can produce
+  a snapshot large enough to trip it. It stays because a later change to the edit cap must not
+  make undo unbounded.
+
+What this does **not** claim: that a 1 MiB buffer is comfortable to edit. The run 1d measurement
+above shows a keystroke costing seconds at 10 MiB, which is the editor widget's cost and
+independent of this cap; PRF-01 (0.3.0) addresses it.
+
 ## Constitution compliance summary
 
 - **I. Scope:** editing and saving were added by owner approval and supersede §1.2's "code
