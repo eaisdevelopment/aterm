@@ -35,5 +35,9 @@ pr_mergeable() {
 # Print the PR's CI conclusions, de-duplicated: "SUCCESS" means all green.
 pr_ci() {
   gh pr view "$1" -R "$OPS_REPO" --json statusCheckRollup \
-    --jq '[.statusCheckRollup[]? | (.conclusion // .state // "PENDING")] | unique | join(",")'
+    --jq '[.statusCheckRollup[]?
+        | {name: (.name // .context // "?"),
+           at: (.completedAt // .startedAt // ""),
+           result: (if ((.conclusion // "") == "") then ((.state // "") | if . == "" then "PENDING" else . end) else .conclusion end)}]
+      | group_by(.name) | map(max_by(.at).result) | unique | join(",")'
 }
