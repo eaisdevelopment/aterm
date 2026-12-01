@@ -65,3 +65,63 @@ GTK's urgency hint stayed false, and the window title and tab label stayed the
 same. VTE had `audible-bell` enabled. The control measured VTE's signal, and
 physical sound was unverified. The Claude Code and Codex measurements above
 were on X11.
+
+## BELs by origin in a replayed hour
+
+On 2026-12-01, four real tmux panes stayed attached to ATerm on X11 while an
+unrelated project stayed selected. The four VTE widgets remained unmapped.
+The workload was six scripted ten-minute work blocks, replayed back-to-back
+with `tmux send-keys` in 59 seconds of wall time. The counts below are per
+replayed workload hour.
+They depend on the chosen mix of actions and do not estimate an observed
+human work rate.
+
+Bash 5.2.21 ran without startup files, with `INPUTRC=/dev/null`. less 590
+ran with the default options. Vim 9.1 ran with
+`-Nu NONE -i NONE -n -N`. Each origin had a raw `tmux pipe-pane` capture and
+a separate VTE `bell` counter. The replay gave Vim's escape-key timeout time to
+finish between actions.
+
+| Origin | Actions in the replayed hour | Standalone BELs per replayed hour | VTE signals |
+|---|---|---:|---:|
+| Bash Readline | 6 matching completions and 8 no-match Tab attempts | 8 | 8 |
+| less | 6 sequences of `g`, `j`, and `G`, then 8 Space presses at EOF | 8 | 8 |
+| Vim | 6 insert–undo cycles and 10 extra Esc presses in Normal mode | 10 | 10 |
+| Failing commands | 6 `false` runs, 3 reads of a missing file and 3 unknown commands. All returned nonzero. | 0 | 0 |
+
+less rang once when `g` was pressed at the beginning of the file and seven
+times on Space at EOF. Each Readline miss and each extra Normal-mode Esc
+rang once.
+No replayed action produced a BEL used as an OSC terminator.
+
+## tmux 3.4 bell flag across attach
+
+A separate private server ran with `monitor-bell on` and `bell-action any`.
+With zero clients attached, the pane emitted a known BEL. The probe read
+`#{window_bell_flag}` before and after a real PTY client attached.
+`#{session_attached}` confirmed the attach.
+
+| Window relationship | Before detached BEL | After detached BEL | After attach | After selecting the bell window |
+|---|---:|---:|---:|---:|
+| Only window, already current | 0 | 1 | 0 | Already current |
+| Bell in another window, attach to the current window | 0 | 1 | 1 | 0 |
+| Bell in another window, attach directly to that window | 0 | 1 | 0 | Already selected by attach |
+
+Read the flag before attaching if a design relies on seeing pending bells in
+the window the client will enter.
+
+## D-04 decision
+
+D-04 can go to the owner now, with each source decided separately.
+
+- **Bell badges and jump-to-next.** Defer these as an agent-return signal.
+  Both agents were silent in the tested settings, while ordinary terminal
+  actions produced BELs. A literal **Bell** source could be reconsidered
+  after verifying an opt-in standalone BEL from a supported agent and
+  checking its usefulness against the background noise.
+- **Manual Marked flag.** The owner can choose this independently. If
+  approved, decide whether viewing clears it or it stays until explicitly
+  cleared.
+- **Desktop alerts.** Keep this as a later decision if the Bell source ships.
+- **Unseen-output activity marker.** Keep it excluded. These observations
+  provide no basis for inferring agent state from terminal output.
