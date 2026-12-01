@@ -6,6 +6,8 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Vte", "2.91")
 
 import pytest
+
+from monitor_probe import REASON, host_delivers_monitor_events
 from gi.repository import GLib, Gtk
 
 from aterm.app import create_application
@@ -25,6 +27,11 @@ def _pump(milliseconds=600):
 
 
 pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
+
+# QLT-53: the reload tests need the host to deliver file-monitor events.
+monitor_gate = pytest.mark.skipif(
+    not host_delivers_monitor_events(), reason=REASON
+)
 
 
 def _app(tmp_path):
@@ -63,6 +70,7 @@ def test_opening_a_file_creates_a_viewer_and_deduplicates(tmp_path):
     assert app.workspace.notebook_for(project.id).get_n_pages() == 1
 
 
+@monitor_gate
 def test_viewer_reloads_after_an_external_change(tmp_path):
     app, project = _app(tmp_path)
     path = os.path.join(project.path, "readme.txt")

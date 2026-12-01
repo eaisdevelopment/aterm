@@ -368,6 +368,28 @@ reaches the tree. The claim "an arrow key changes the selection" therefore rests
 documented behaviour, not on a captured key event; the claim "a selection change without a press
 does not focus the terminal" is directly tested.
 
+## Auto-reload when the watch quota is full (QLT-53, 2026-11-30)
+
+`aterm/watchcap.py` asks the kernel, on a descriptor of its own, whether a watch can be placed on
+the viewer's directory: `inotify_init1`, one `inotify_add_watch`, record `errno`, `rm_watch`,
+close. It touches nothing in the project and leaves no watch behind, and it runs at monitor start
+and on every restart, so reopening the file re-asks the question.
+
+When the answer is `ENOSPC` - the per-user quota `fs.inotify.max_user_watches` is used up - the
+viewer shows a **persistent** line above the text, separate from the transient status label:
+
+> Auto-reload is unavailable: the system's file-watch limit (fs.inotify.max_user_watches) is
+> reached. Reopen the file to see changes.
+
+Saving, editing and the dirty marker are unchanged; the file simply stops following the disk, and
+now says so instead of failing silently. There is no polling, no stat timer and no extra watch.
+
+Covered by tests: the line appears when the check reports the quota and survives a save and an
+edit; re-running the check after a watch becomes available clears it; twenty consecutive checks
+leave no descriptor behind. `tests/unit/monitor_probe.py` gates the three reload tests on **the
+same check**, so the test gate and the application cannot disagree, and its skip reason names
+`ENOSPC` and `fs.inotify.max_user_watches`.
+
 ## Host limitation: the inotify watch quota is used up on this machine (2026-11-30)
 
 Three suite tests that assert the viewer reloads after an external change

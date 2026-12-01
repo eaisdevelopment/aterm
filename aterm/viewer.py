@@ -17,6 +17,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from aterm.atomicfile import write_atomic  # noqa: E402
+from aterm import watchcap  # noqa: E402
 from aterm.gutter import LineNumberGutter  # noqa: E402
 
 DEBOUNCE_MS = 120
@@ -254,12 +255,24 @@ class ViewerTab:
 
         self.gutter: LineNumberGutter | None = None
         self.gutter_scroller: Gtk.ScrolledWindow | None = None
+        # A persistent line, separate from the transient status label: if the
+        # monitor cannot attach, the viewer must say so and keep saying so,
+        # because nothing will ever update it (QLT-53).
+        self.watch_warning = Gtk.Label()
+        self.watch_warning.set_xalign(0.0)
+        self.watch_warning.set_line_wrap(True)
+        self.watch_warning.set_margin_start(8)
+        self.watch_warning.set_margin_end(8)
+        self.watch_warning.set_margin_bottom(6)
+        self.watch_warning.hide()
+
         self.view_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
         self.view_box.pack_start(self.scrolled, True, True, 0)
 
         if self._editable:
             self.widget.pack_start(self.toolbar, False, False, 0)
         self.widget.pack_start(self.status_label, False, False, 0)
+        self.widget.pack_start(self.watch_warning, False, False, 0)
         self.widget.pack_start(self.view_box, True, True, 0)
         self.widget.show_all()
         if not self._editable:
@@ -504,6 +517,7 @@ class ViewerTab:
         self._restart_monitor()
 
     def _start_monitor(self) -> None:
+        self._report_watch_capability()
         parent = Gio.File.new_for_path(os.path.dirname(self._watch_path))
         self._monitor = parent.monitor_directory(
             Gio.FileMonitorFlags.WATCH_MOVES, None
@@ -511,6 +525,20 @@ class ViewerTab:
         self._monitor_handler = self._monitor.connect(
             "changed", self._on_monitor_changed
         )
+
+    def _report_watch_capability(self) -> None:
+        """Ask the kernel whether a watch can be placed, and tell the user.
+
+        Re-run on every restart, so reopening a file after space was freed
+        clears the line without a timer or a second watch (QLT-53).
+        """
+        directory = os.path.dirname(self._watch_path) or "."
+        ok, message = watchcap.can_watch(directory)
+        if ok:
+            self.watch_warning.hide()
+            return
+        self.watch_warning.set_text(message or "")
+        self.watch_warning.show()
 
     def _restart_monitor(self) -> None:
         if self._monitor is not None:
