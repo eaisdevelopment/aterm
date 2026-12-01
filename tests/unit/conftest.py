@@ -1,20 +1,62 @@
 """Shared fixtures: every test runs against a private config and tmux server.
 
-QLT-01. A test that touches the owner's `~/.config/aterm` or the real
-`aterm` tmux server is a test that can corrupt a working setup or pass
-because of state it did not create. These fixtures make the private
-environment the default for anything that asks for it, and the live-tmux
-fixture skips visibly (QLT-02) when tmux is not installed.
+QLT-01 and fix/QLT-test-isolation. A test that touches the owner's
+`~/.config/aterm` or the real `aterm` tmux server is a test that can corrupt a
+working setup, or kill a running session, or pass because of state it did not
+create. On 2026-12-01 an unisolated `pytest` run ended the owner's real server
+and every terminal in it, so isolation is no longer opt-in: this module
+replaces `TMUX_TMPDIR` and `XDG_CONFIG_HOME` at import time, before any test
+is collected, and however pytest was launched.
+
+The `isolated_env` fixture still exists for tests that want a per-test
+directory; the session-wide directories below are the floor, not the ceiling.
 """
 
 from __future__ import annotations
 
+import atexit
 import os
 import shutil
+import tempfile
 
 import pytest
 
 from aterm.tmux import TMUX_SERVER, create_session_argv, resolve_tmux_path
+
+
+def _isolate_the_session() -> str:
+    """Give this pytest process its own tmux socket and config home.
+
+    Runs at import time, not in a fixture: a fixture is too late for anything
+    that touches tmux during collection, and an autouse fixture can be
+    deselected. ``ATERM_TEST_ISOLATED`` marks a session that already did this,
+    so a nested pytest (a test that spawns one) does not nest directories.
+    """
+    existing = os.environ.get("ATERM_TEST_ISOLATED")
+    if existing and os.path.isdir(existing):
+        return existing
+    root = tempfile.mkdtemp(prefix="aterm-test-session-")
+    os.makedirs(os.path.join(root, "tmux"), exist_ok=True)
+    os.makedirs(os.path.join(root, "config"), exist_ok=True)
+    os.environ["TMUX_TMPDIR"] = os.path.join(root, "tmux")
+    os.environ["XDG_CONFIG_HOME"] = os.path.join(root, "config")
+    # An inherited TMUX would make tmux talk to whatever server started us.
+    os.environ.pop("TMUX", None)
+    os.environ["ATERM_TEST_ISOLATED"] = root
+    atexit.register(shutil.rmtree, root, True)
+    return root
+
+
+SESSION_ROOT = _isolate_the_session()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _session_isolation_guard():
+    """Fail loudly if something unsets the isolation mid-session."""
+    assert os.environ.get("ATERM_TEST_ISOLATED") == SESSION_ROOT
+    assert os.environ["TMUX_TMPDIR"].startswith(SESSION_ROOT)
+    assert os.environ["XDG_CONFIG_HOME"].startswith(SESSION_ROOT)
+    yield
 
 
 @pytest.fixture
