@@ -12,6 +12,7 @@ from aterm.viewer import (
     SaveConflictError,
     SaveError,
     SaveRefusedError,
+    ViewerError,
     ViewerTab,
 )
 
@@ -336,6 +337,36 @@ def test_an_external_reload_clears_the_undo_history(tmp_path):
         tab.destroy()
 
 
+def test_a_file_above_the_cap_is_not_opened(tmp_path, monkeypatch):
+    import aterm.viewer as viewer
+
+    path = tmp_path / "big.txt"
+    path.write_text("x" * 64, encoding="utf-8")
+    monkeypatch.setattr(viewer, "MAX_FILE_BYTES", 16)
+
+    with pytest.raises(ViewerError) as info:
+        viewer.read_text_file(str(path))
+
+    assert "MiB limit" in str(info.value)
+
+
+def test_a_file_above_the_edit_cap_opens_read_only(tmp_path, monkeypatch):
+    """D-14: one constant decides where editing stops; above it, show only."""
+    import aterm.viewer as viewer
+
+    path = tmp_path / "medium.txt"
+    path.write_text("x" * 64, encoding="utf-8")
+    monkeypatch.setattr(viewer, "EDIT_CAP_BYTES", 16)
+    tab = ViewerTab(str(path), "x" * 64)
+    try:
+        assert tab.is_editable() is False
+        assert "Read-only" in tab.status_label.get_text()
+        with pytest.raises(SaveRefusedError):
+            tab.save()
+    finally:
+        tab.destroy()
+
+
 def test_an_unavailable_watch_is_reported_persistently(tmp_path, monkeypatch):
     """QLT-53: when no watch can be placed, the viewer must say so and keep saying it."""
     from aterm import watchcap
@@ -412,3 +443,109 @@ def test_the_capability_check_leaves_no_watch_behind(tmp_path):
     after = len(os.listdir("/proc/self/fd"))
 
     assert after <= before + 1, "the check leaked descriptors"
+
+
+
+def test_the_edit_cap_cannot_exceed_the_open_cap():
+    import aterm.viewer as viewer
+
+    assert viewer.EDIT_CAP_BYTES <= viewer.MAX_FILE_BYTES
+
+
+class _FakeStream:
+    """A GInputStream that returns short reads, as a FUSE mount may."""
+
+    def __init__(self, chunks):
+        self._chunks = list(chunks)
+        self.closed = False
+
+    def read_bytes_async(self, count, priority, cancellable, callback):
+        payload = self._chunks.pop(0) if self._chunks else b""
+        stream = self
+
+        class _Bytes:
+            def __init__(self, data):
+                self._data = data
+
+            def get_data(self):
+                return self._data
+
+        class _Result:
+            def __init__(self, wrapped):
+                self._wrapped = wrapped
+
+            def result(self):
+                return self._wrapped
+
+        callback(stream, _Result(_Bytes(payload)))
+
+    def read_bytes_finish(self, result):
+        return result.result()
+
+    def close(self, cancellable=None):
+        self.closed = True
+
+
+def test_a_short_read_stream_is_accumulated_until_eof(tmp_path):
+    """GInputStream may return fewer bytes than asked; the file must be whole."""
+    path = tmp_path / "notes.txt"
+    body = "one two three\n" * 40
+    path.write_text(body, encoding="utf-8")
+    tab = ViewerTab(str(path), body)
+    try:
+        chunks = [body[index : index + 7].encode("utf-8") for index in range(0, len(body), 7)]
+        stream = _FakeStream(chunks)
+        tab._read_stream = stream
+        tab._read_chunks = []
+        tab._read_total = 0
+
+        tab._request_chunk()
+
+        assert tab.text() == body, "a short read must not truncate the file"
+        assert stream.closed is True
+    finally:
+        tab.destroy()
+
+
+def test_an_oversize_stream_is_refused_at_cap_plus_one(tmp_path):
+    from aterm.viewer import MAX_FILE_BYTES
+
+    path = tmp_path / "big.txt"
+    path.write_text("x", encoding="utf-8")
+    tab = ViewerTab(str(path), "x")
+    try:
+        tab._read_stream = _FakeStream([b"x" * (1024 * 1024)] * (MAX_FILE_BYTES // (1024 * 1024) + 4))
+        tab._read_chunks = []
+        tab._read_total = 0
+
+        tab._request_chunk()
+
+        assert "too large" in (tab.status_label.get_text() or "").lower()
+    finally:
+        tab.destroy()
+
+
+def test_the_undo_budget_is_measured_in_bytes_not_characters(tmp_path, monkeypatch):
+    """STB-06 a2: a byte budget must count encoded bytes.
+
+    A character budget lets a multibyte file keep twice the memory it was
+    promised: acodex measured 13.18 MiB of snapshots against an 8 MiB limit.
+    """
+    import aterm.viewer as viewer_module
+
+    monkeypatch.setattr(viewer_module, "UNDO_BYTES_LIMIT", 4096)
+    text = "ü" * 1000  # 1000 characters, 2000 bytes
+    path = tmp_path / "wide.txt"
+    path.write_text(text, encoding="utf-8")
+    tab = ViewerTab(str(path), text)
+    try:
+        tab.UNDO_COALESCE_SECONDS = 0.0
+        buffer = tab.text_view.get_buffer()
+        for _ in range(10):
+            buffer.insert(buffer.get_end_iter(), "ü" * 100)
+
+        total = sum(len(snapshot.encode("utf-8")) for snapshot in tab._undo_stack)
+        assert total <= 4096, f"{total} bytes of snapshots kept"
+        assert tab._undo_stack, "one snapshot must survive the trim"
+    finally:
+        tab.destroy()

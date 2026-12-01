@@ -28,6 +28,13 @@ class ViewerError(Exception):
     """A file cannot be shown as text."""
 
 
+# One number for the cap: D-14(a1) was decided by the owner 2026-12-01, so this
+# line is the answer, not a placeholder (STB-06).
+# Undo keeps as many snapshots as fit in this budget, newest first; the newest
+# is always kept so undo still works on a file at the cap.
+UNDO_BYTES_LIMIT = 8 * 1024 * 1024
+
+
 class SaveError(Exception):
     """A save failed."""
 
@@ -78,14 +85,40 @@ def read_text_file(path: str) -> str:
             raise ViewerError(
                 f"{path}: not a regular file, so ATerm will not read it"
             )
-        with os.fdopen(fd, "rb") as handle:
-            fd = -1
-            data = handle.read()
+        # One size check, before any byte is read. cap + 1 below catches a file
+        # that grew between this fstat and the read, so a second check here
+        # would only duplicate the message.
+        if info.st_size > MAX_FILE_BYTES:
+            raise ViewerError(
+                f"{path}: {info.st_size:,} bytes is above the "
+                f"{MAX_FILE_BYTES // (1024 * 1024)} MiB limit ATerm will open"
+            )
+        # Exact count, no buffering: a buffered file object asks the kernel
+        # for more than the caller requested (strace saw 4,095 extra bytes on a
+        # file that grew between fstat and read), which would break the promise
+        # that the read never exceeds cap + 1 bytes. Each os.read asks for what
+        # is left of that budget and nothing more.
+        chunks: list[bytes] = []
+        remaining = MAX_FILE_BYTES + 1
+        while remaining > 0:
+            chunk = os.read(fd, remaining)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        os.close(fd)
+        fd = -1
+        data = b"".join(chunks)
     except OSError as exc:
         raise ViewerError(f"{path}: {exc.strerror or exc}") from exc
     finally:
         if fd >= 0:
             os.close(fd)
+    if len(data) > MAX_FILE_BYTES:
+        # It grew between the fstat and the read; cap + 1 is what catches it.
+        raise ViewerError(
+            f"{path}: the file is too large for ATerm (over {MAX_FILE_BYTES} bytes)"
+        )
     return decode_text(data)
 
 
@@ -171,6 +204,13 @@ class Debouncer:
             self._source = None
 
 
+# D-14 decided by the owner 2026-12-01: editable up to the cap; EDIT_CAP_BYTES
+# stays equal to MAX_FILE_BYTES; PRF-01 (0.3.0) addresses the first-keystroke-
+# after-pause relayout.
+MAX_FILE_BYTES = 16 * 1024 * 1024
+EDIT_CAP_BYTES = MAX_FILE_BYTES
+
+
 class ViewerTab:
     """A read-only text tab that reloads by path when the file changes."""
 
@@ -189,13 +229,28 @@ class ViewerTab:
         self._watch_path = os.path.realpath(self.path)
         self._content = content.encode("utf-8") if content is not None else b""
         self._saved_text = content if content is not None else ""
-        self._editable = content is not None
+        size = None
+        try:
+            size = os.path.getsize(self.path)
+        except OSError:
+            size = None
+        too_big_to_edit = size is not None and size > EDIT_CAP_BYTES
+        self._editable = content is not None and not too_big_to_edit
+        if content is not None and too_big_to_edit and status is None:
+            status = (
+                f"Read-only: {size:,} bytes is above the "
+                f"{EDIT_CAP_BYTES // (1024 * 1024)} MiB edit limit. "
+                "The file is shown, not edited."
+            )
         self._dirty = False
         self._applying = False
         # Spec 003 FR-1 promises undo/redo, and this GTK build offers no
         # TextView undo at all (no enable-undo property), so the viewer keeps
         # its own bounded stack of text snapshots (EDIT-01).
         self._undo_stack: list[str] = []
+        # Encoded size of each snapshot, kept in step with the stack so the
+        # budget can be checked without re-encoding every snapshot.
+        self._undo_sizes: list[int] = []
         self._redo_stack: list[str] = []
         self._last_snapshot_at = 0.0
         self._discard_pending = False
@@ -206,6 +261,8 @@ class ViewerTab:
         self._on_save_as_requested = on_save_as_requested
         self.reload_count = 0
         self._read_cancellable: Gio.Cancellable | None = None
+        self._read_chunks: list[bytes] = []
+        self._read_total = 0
         self._monitor: Gio.FileMonitor | None = None
         self._monitor_handler: int | None = None
 
@@ -347,8 +404,29 @@ class ViewerTab:
         ):
             self._last_snapshot_at = now
             return
-        self._undo_stack.append(self.text())
+        snapshot = self.text()
+        size = len(snapshot.encode("utf-8"))
+        if size > UNDO_BYTES_LIMIT:
+            # One snapshot larger than the whole budget cannot be kept without
+            # breaking the bound; undo is simply unavailable for such a buffer
+            # (STB-06 a2).
+            self._undo_stack.clear()
+            self._undo_sizes.clear()
+            self._redo_stack.clear()
+            self._last_snapshot_at = now
+            return
+        self._undo_stack.append(snapshot)
+        self._undo_sizes.append(size)
         del self._undo_stack[: -self.UNDO_LIMIT]
+        del self._undo_sizes[: -self.UNDO_LIMIT]
+        while (
+            len(self._undo_stack) > 1
+            and sum(self._undo_sizes) > UNDO_BYTES_LIMIT
+        ):
+            # Oldest first, and never the newest: one undo must survive on a
+            # file at the cap (STB-06 a2).
+            self._undo_stack.pop(0)
+            self._undo_sizes.pop(0)
         self._redo_stack.clear()
         self._last_snapshot_at = now
 
@@ -357,13 +435,16 @@ class ViewerTab:
         if not self._undo_stack:
             return False
         self._redo_stack.append(self.text())
+        self._undo_sizes.pop()
         self._apply_edit_text(self._undo_stack.pop())
         return True
 
     def redo(self) -> bool:
         if not self._redo_stack:
             return False
-        self._undo_stack.append(self.text())
+        text = self.text()
+        self._undo_stack.append(text)
+        self._undo_sizes.append(len(text.encode("utf-8")))
         self._apply_edit_text(self._redo_stack.pop())
         return True
 
@@ -571,29 +652,85 @@ class ViewerTab:
             self._read_cancellable.cancel()
         self._read_cancellable = Gio.Cancellable()
         gfile = Gio.File.new_for_path(self.path)
-        gfile.load_contents_async(
-            self._read_cancellable, self._on_loaded
+        # Read through a stream with a byte bound rather than
+        # load_contents_async, which loads the whole file and only then checks
+        # its size: a growing log could take the GUI's memory with it (STB-06).
+        gfile.read_async(
+            GLib.PRIORITY_DEFAULT, self._read_cancellable, self._on_stream_ready
         )
 
-    def _on_loaded(self, gfile, result) -> None:
+    def _on_stream_ready(self, gfile, result, *_args) -> None:
         try:
-            success, contents, _etag = gfile.load_contents_finish(result)
+            stream = gfile.read_finish(result)
         except GLib.Error as exc:
-            if exc.matches(
-                Gio.io_error_quark(), int(Gio.IOErrorEnum.CANCELLED)
-            ):
-                return
-            self._set_status(f"Could not read file: {exc.message}")
-            self._discard_pending = False
+            self._read_failed(exc)
             return
-        if not success:
-            self._set_status("Could not read file.")
-            self._discard_pending = False
-            return
+        self._read_stream = stream
+        self._read_chunks = []
+        self._read_total = 0
+        self._request_chunk()
 
-        if hasattr(contents, "get_data"):
-            contents = contents.get_data()
-        raw = bytes(contents)
+    def _request_chunk(self) -> None:
+        """Ask for the next slice, never more than cap+1 in total.
+
+        A GInputStream may return fewer bytes than requested - a short read is
+        legal, and common on FUSE and network mounts - so one read_bytes_async
+        is not the file. The loop stops at EOF or when the bytes already in
+        hand exceed the cap, which is what makes an oversize file refusable
+        without loading it (STB-06).
+        """
+        stream = self._read_stream
+        if stream is None:
+            return
+        remaining = MAX_FILE_BYTES + 1 - self._read_total
+        stream.read_bytes_async(
+            max(1, remaining),
+            GLib.PRIORITY_DEFAULT,
+            self._read_cancellable,
+            self._on_bytes_ready,
+        )
+
+    def _on_bytes_ready(self, stream, result, *_args) -> None:
+        try:
+            data = stream.read_bytes_finish(result)
+        except GLib.Error as exc:
+            self._close_read_stream()
+            self._read_failed(exc)
+            return
+        chunk = bytes(data.get_data())
+        self._read_chunks.append(chunk)
+        self._read_total += len(chunk)
+        if chunk and self._read_total <= MAX_FILE_BYTES:
+            self._request_chunk()
+            return
+        self._close_read_stream()
+        self._apply_loaded(b"".join(self._read_chunks))
+
+    def _close_read_stream(self) -> None:
+        stream = getattr(self, "_read_stream", None)
+        self._read_stream = None
+        if stream is not None:
+            try:
+                stream.close(None)
+            except GLib.Error:
+                pass
+
+    def _read_failed(self, exc: GLib.Error) -> None:
+        if exc.matches(Gio.io_error_quark(), int(Gio.IOErrorEnum.CANCELLED)):
+            return
+        self._set_status(f"Could not read file: {exc.message}")
+        self._discard_pending = False
+
+    def _apply_loaded(self, raw: bytes) -> None:
+        """Decide what a reload means; the cap applies here too (STB-06)."""
+        if len(raw) > MAX_FILE_BYTES:
+            self._set_status(
+                f"{self.path}: the file is too large for ATerm "
+                f"({len(raw)} bytes; the limit is {MAX_FILE_BYTES}). "
+                "The buffer keeps what was open."
+            )
+            self._discard_pending = False
+            return
         if raw == self._content:
             # Nothing to apply: a pending discard request must not stay armed
             # for a later external change.

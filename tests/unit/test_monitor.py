@@ -166,12 +166,10 @@ def test_cancelled_reload_does_not_report_an_error(tmp_path):
         Gio.io_error_quark(), "cancelled", int(Gio.IOErrorEnum.CANCELLED)
     )
 
-    class _CancelledFile:
-        def load_contents_finish(self, result):
-            raise error
-
     try:
-        tab._on_loaded(_CancelledFile(), None)
+        # The reload now reads through a stream; a cancelled read reaches the
+        # same failure handler and must still stay silent.
+        tab._read_failed(error)
         assert not tab.status_label.get_visible()
         assert tab.text() == "one"
     finally:

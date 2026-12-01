@@ -462,6 +462,59 @@ it is the width of the 1 MiB row. The 10 and 50 MiB rows are stable enough to qu
 53.78 s in both runs); treat the 1 MiB figure as "about half a second to a second", not as a
 measurement precise to 0.01 s.
 
+## Large-file viewer measurement, run 1c - after STB-06 (PRF-07, 2026-12-01)
+
+Same host, same script (`tests/acceptance/viewer_measure.py`), same display as run 1b, at commit
+`620d824` (STB-06: a 16 MiB cap and a byte-bounded undo). The point of this run is what the cap
+changed, not a new speed claim.
+
+| MiB | read | open (set_text) | keystroke | text() | _record_snapshot | _refresh_dirty | peak RSS | reload | save |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | 0.00 s | 0.05 s | 0.69 s | 0.00 s | 0.00 s | 0.00 s | 55,972 kB | 0.02 s | 0.00 s |
+| 10 | 0.01 s | 0.20 s | 13.51 s | 0.02 s | 0.02 s | 0.04 s | 156,348 kB | 0.26 s | 0.03 s |
+| 20 | refused | — | — | — | — | — | — | — | — |
+
+- **The cap works, and it is cheap.** A 20 MiB file is refused on the read path with
+  `the file is too large for ATerm (20971554 bytes; the limit is 16777216)`; nothing is decoded,
+  nothing is inserted, and no viewer opens.
+- **The byte-bounded undo does not change typing cost**, which is what run 1b predicted: at
+  10 MiB the snapshot and dirty check together are 0.06 s of a 13.51 s keystroke. The time is GTK
+  relaying out and redrawing the whole TextView, not the snapshot stack.
+- **The keystroke numbers are not comparable between runs as precise figures.** Run 1 read
+  0.47 s / 5.36 s at 1 / 10 MiB; run 1b read 1.17 s / 7.81 s; this run reads 0.69 s / 13.51 s. The
+  same function measured three times in one process spread 2.4x, so these say "about a second"
+  and "ten-plus seconds", not hundredths. The conclusion stands either way: a few MiB is already
+  past what this widget can type into comfortably.
+- **Run 2 - a different host - is still not run**, and is not claimed. This section is run 1c
+  because it repeats run 1's host; naming it run 2 would overwrite the reservation the audit made
+  for another machine.
+
+## Large-file viewer measurement, run 1d - the cap at 16 MiB (PRF-07, 2026-12-01)
+
+The run the owner's decision asked for, on this host at commit `806f8c8`, with the columns the
+audit found missing: the commit, the machine's inotify state, and peak RSS per size. Same script
+(`tests/acceptance/viewer_measure.py`); the 50 MiB row was measured separately against
+`read_text_file`.
+
+| MiB | read | open (set_text) | keystroke | reload | save | peak RSS | commit | inotify |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 0.00 s | 0.04 s | 0.46 s | 0.01 s | 0.00 s | 54,592 kB | `806f8c8` | max_user_watches 2,097,152, quota free |
+| 10 | 0.01 s | 0.12 s | 4.60 s | 0.14 s | 0.01 s | 154,960 kB | `806f8c8` | max_user_watches 2,097,152, quota free |
+| 50 | **refused in 0.000 s** | — | — | — | — | — | `806f8c8` | max_user_watches 2,097,152, quota free |
+
+- **The refusal is the important number.** 52,428,800 bytes is refused in under a millisecond
+  with `/…/fifty.log: 52,428,800 bytes is above the 16 MiB limit ATerm will open`. Nothing is read,
+  decoded or inserted, so a 50 MiB log costs a stat and a string, not half a gigabyte of RSS.
+- **Memory follows the file, not the undo history.** Peak RSS is 54.6 MB at 1 MiB and 155 MB at
+  10 MiB, which is the buffer and its GTK layout, not the snapshot stack: the byte-bounded undo
+  keeps the stack under its budget at both sizes.
+- **Typing on 10 MiB remains slow, and this run does not dispute that.** 4.60 s per keystroke at
+  10 MiB against 0.46 s at 1 MiB. Across runs 1, 1b, 1c and 1d the same measurement spread 2.4x, so
+  these are "about half a second" and "a few seconds", not precise figures; the direction is
+  consistent every time. PRF-01 (0.3.0) is where that cost is addressed.
+- **This is run 1d, not run 2.** It repeats run 1's host. The audit reserved "run 2" for a
+  different machine, and this section does not claim it.
+
 ## Constitution compliance summary
 
 - **I. Scope:** editing and saving were added by owner approval and supersede §1.2's "code
