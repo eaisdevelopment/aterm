@@ -39,7 +39,7 @@ Where the owner stated no gate, the gate shown is the plan's proposal for confir
 | BL-D2 | Recent-first ranking (in memory) and pinned terminals (persisted) in the switcher | *Proposed gate:* the RSH-03 switcher-usage observation shows repeated returns to a small set. | A D-05(1) extension for ranking; a D-13 line for pinning | Former plan FP-14; Codex backlog "Recent and pinned terminals" |
 | BL-D3 | Viewer find and go-to-line in the open buffer (Ctrl+G, no replace), with a Ln/Col cursor readout | **Met:** Phase C closed in `72bb482`. | Its own spec 003 amendment and D-13 line | Former plan FP-16; Claude FEAT-12, Claude FP-14; audit EDIT-11 |
 | BL-D4 | Clickable URLs and paths, OSC 8 hyperlinks first, regex paths later | *Proposed gate:* "Open project folder" (FP-12 / FEAT-50) settles the outbound launch path. | Its own spec (number assigned when drafted) and a D-13 line | Former plan FP-17; Claude FEAT-15, Claude FP-13; audit COMP-01 (medium) |
-| BL-D5 | Image paste to agents | Only if RSH-01 shows Ctrl+Shift+V does not deliver the image to the program. | A constitution V amendment and D-12(c) | Claude FEAT-13, Claude FP-12. The Ctrl+Shift+C half stays in the plan as FP-15. |
+| BL-D5 | Image paste to agents | **Closed 2026-11-30 by RSH-01:** Ctrl+Shift+V delivered 0x16 and Claude Code read the clipboard image on X11 and native Wayland (tests/acceptance/rsh01-probes.md). Nothing to build. | None | Claude FEAT-13, Claude FP-12. The Ctrl+Shift+C half stays in the plan as FP-15. |
 | BL-D6 | Font size and zoom (font follows the desktop by default) | *Proposed gate:* an accessibility need or trial evidence. | A D-13 line (touches constitution I's "settings" clause) | Claude FEAT-17; audit UI-04 |
 | BL-D7 | Debian (`.deb`) package | *Proposed gate:* after REL-05. REL-02's pinned install stays the baseline. | A D-13 line | Claude REL-06 |
 | BL-D8 | Change a project's folder in place | None set. Remove and re-add covers it today. | A D-13 line | Claude FEAT-19; audit CRIT-11 |
@@ -73,6 +73,7 @@ evidence. Confirm under D-13(b).
 |---|---|---|
 | BL-A1 | SEC-04: bracketed-paste and paste-confirmation hardening | Deferred past 1.0. bash 5.2 and the agents already use bracketed paste. A gate cannot cover middle-click PRIMARY paste, and any prompt would have to be off by default. Revisit only after a real incident. |
 | BL-A2 | SEC-03: per-group or per-project tmux servers | Deferred, because it changes spec §2's single-socket rule. The documentation half is DOC-01. Related CRIT-01 work: the server-level scope (STB-15) is in the plan, and per-session scopes are BL-D9. |
+| BL-A3 | Navigator type-ahead does not select a project: typing "wor" with Billing API selected leaves Billing API selected (acodex, X11, 2026-12-01; reproduces on main 97aa2b2). Keys stay in the tree, so UI-01 holds. | Pre-existing defect, found while testing STB-02; not a 0.2.2 blocker. First check whether the tree sets a search column (Gtk.TreeView.set_search_column) and whether _select_allowed rejects the row the search lands on. |
 
 ## Parked decisions
 
