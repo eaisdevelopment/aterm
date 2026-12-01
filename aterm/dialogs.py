@@ -284,28 +284,36 @@ def about_details() -> dict:
     }
 
 
-def close_all_sessions_text(
-    session_names: Sequence[str], processes: Sequence[str] = ()
-) -> tuple[str, str]:
-    """Title and detail for quitting after ending every ATerm session."""
-    names = [name for name in session_names if name]
-    count = len(names)
+def close_all_sessions_text(rows) -> tuple[str, str]:
+    """Title and detail for quitting after ending every ATerm session.
+
+    ``rows`` is a sequence of ``(group, project, terminal, processes)`` where
+    ``processes`` is a list of commands or ``None`` when the lookup failed.
+    Project and terminal names replace the raw session names: the operator
+    recognises them, and the internal identity is not their business (STB-14).
+    """
+    count = len(rows)
     plural = "" if count == 1 else "s"
     title = f"Close {count} terminal session{plural} and quit?"
+    lines = []
+    for group, project, terminal, processes in rows:
+        if processes is None:
+            what = "process list unavailable"
+        elif processes:
+            what = ", ".join(processes)
+        else:
+            what = "no running processes"
+        lines.append(f"  \u2022 {group} > {project} > {terminal}: {what}")
     detail = (
-        f"This ends every ATerm tmux session and the processes running in "
-        f"it{'' if count == 1 else 's'}:\n"
-        + "\n".join(f"  • {name}" for name in names)
+        f"These {count} session{plural} and the processes running in "
+        f"{'it' if count == 1 else 'them'} will end:\n"
+        + "\n".join(lines)
         + "\n\nThis is the current layout, not every session on the server: a "
         "live session that a layout change left out of ATerm is not listed and "
-        "keeps running.\n\nSessions on other tmux servers, project files and "
-        "ATerm's configuration are not affected."
+        "keeps running.\n\nSessions on other tmux servers and project files are "
+        "not affected. ATerm's configuration loses only the entries for the "
+        "sessions ended here."
     )
-    unique = sorted({name for name in processes if name})
-    if unique:
-        detail += "\n\nRunning processes:\n" + "\n".join(
-            f"  • {name}" for name in unique
-        )
     return title, detail
 
 

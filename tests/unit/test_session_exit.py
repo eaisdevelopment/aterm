@@ -85,11 +85,16 @@ def test_about_details_name_the_licence_holder():
 
 def test_close_all_text_lists_every_session_and_process():
     title, detail = close_all_sessions_text(
-        ["aterm_t_1", "aterm_t_2"], ["bash", "claude"]
+        [
+            ("Group", "Alpha", "Alpha agent", ["bash", "claude"]),
+            ("Group", "Beta", "Beta agent", None),
+        ]
     )
     assert "2 terminal sessions" in title
-    assert "aterm_t_1" in detail and "aterm_t_2" in detail
-    assert "claude" in detail
+    # Project and terminal names, never the raw session identity (STB-14).
+    assert "Alpha agent: bash, claude" in detail
+    assert "process list unavailable" in detail
+    assert "aterm_t_" not in detail
     assert "not affected" in detail
     # PERS-02: the list is the layout, not every session on the server.
     assert "current layout" in detail
