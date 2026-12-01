@@ -20,6 +20,10 @@ Ubuntu 24.04 (or a comparable desktop) with:
 sudo apt install python3 python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91 tmux
 ```
 
+`bin/setup --dev` installs the same packages plus test tooling, and **needs `sudo`**: it calls
+`apt-get install`, which cannot run unprivileged. If those five packages are already present,
+nothing has to be installed and the recipe works as written without running it.
+
 Verified versions: Python 3.12.3, PyGObject 3.48.2, GTK 3.24.41, VTE 0.76.0, GLib 2.80.0,
 tmux 3.4.
 
