@@ -324,6 +324,33 @@ Consequences: a local red run of those three tests says nothing about the code, 
 or raising `fs.inotify.max_user_watches` restores them. They are not to be "fixed" here; CI
 (`.github/workflows/tests.yml`) exercises them on every push and fails on any skip.
 
+## Large files measured (PRF-07, run 1, 2026-12-01)
+
+Measured with `PYTHONPATH=$PWD python3 tests/acceptance/viewer_measure.py` on the owner's desktop
+session (native Wayland), Python 3.12.3, GTK 3.24.41, VTE 0.76.0. One file per size, generated from
+the same line; each step timed on the same open viewer. A timeout would be reported as `>Ns`.
+
+| MiB | bytes | read | open (set_text) | keystroke | reload | save |
+|---|---|---|---|---|---|---|
+| 1 | 1,048,629 | 0.00 s | 0.04 s | 0.47 s | 0.01 s | 0.00 s |
+| 10 | 10,485,777 | 0.01 s | 0.12 s | 5.36 s | 0.22 s | 0.02 s |
+| 50 | 52,428,828 | 0.07 s | 0.98 s | 53.78 s | 1.46 s | 0.16 s |
+
+What the numbers say:
+
+- **Reading, opening, reloading and saving are all cheap** - linear and well under two seconds even
+  at 50 MiB. The atomic save writes 52 MB in 0.16 s.
+- **A keystroke is not.** 0.47 s at 1 MiB, 5.36 s at 10 MiB, 53.78 s at 50 MiB: the cost grows with
+  the whole buffer, so typing in a large file freezes the window for as long as it takes to touch
+  every line. The likely cause is the viewer's own undo snapshot, which copies the entire buffer on
+  the first edit after a pause, and the dirty check that reads the whole buffer again. That is the
+  cost PRF-01 exists to remove and D-14(a2) already bounded at 16 MiB; this table is its baseline.
+- Until PRF-01 lands, the 16 MiB cap is the real limit: at 10 MiB a keystroke already costs five
+  seconds.
+
+Run 1 covers one machine and one display server. A second run on a different host, or after the
+undo stack is byte-bounded, belongs beside this table rather than replacing it.
+
 ## Constitution compliance summary
 
 - **I. Scope:** editing and saving were added by owner approval and supersede §1.2's "code
