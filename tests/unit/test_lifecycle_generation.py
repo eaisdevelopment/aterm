@@ -212,3 +212,21 @@ def test_a_bulk_kill_finishing_after_a_layout_load_is_dropped(tmp_path, monkeypa
 
     assert [p.id for g in app.state.groups for p in g.projects] == ["p_9"]
     assert app._lifecycle_op is None
+
+
+def test_an_unresolved_ended_close_releases_the_closing_slot(tmp_path, monkeypatch):
+    """STB-17's ended re-check takes the slot; a timeout must give it back."""
+    from aterm import dialogs as dialogs_module
+    from aterm.tmux import TmuxError
+
+    app, project = _app(tmp_path)
+    monkeypatch.setattr(
+        dialogs_module, "show_error", lambda *args, **kwargs: None
+    )
+    assert app._begin_lifecycle("closing a terminal") is True
+
+    app._finish_ended_close(
+        _Future(error=TmuxError("timed out")), project, project.terminals[0]
+    )
+
+    assert app._begin_lifecycle("closing a terminal") is True, "the slot leaked"

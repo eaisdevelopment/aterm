@@ -607,7 +607,6 @@ class AtermApplication(Gtk.Application):
             generation,
         )
 
-<<<<<<< HEAD
     def clear_info_bar(self) -> None:
         """Remove the degraded-state bar once the state is no longer degraded.
 
@@ -661,12 +660,9 @@ class AtermApplication(Gtk.Application):
         self.info_bar = bar
 
     def _finish_discovery(self, future, generation: int | None = None) -> bool:
-=======
-    def _finish_discovery(self, future, generation: int) -> bool:
->>>>>>> 2447816 (Wire the lifecycle token into every mutating path (ARC-50 audit))
         if self._closing:
             return False
-        if generation != self._lifecycle_generation:
+        if generation is not None and generation != self._lifecycle_generation:
             # The layout this discovery described has been replaced; acting on
             # it would attach or mark ended terminals of a world that is gone.
             return False
@@ -1764,14 +1760,12 @@ class AtermApplication(Gtk.Application):
     ) -> bool:
         self._end_lifecycle("creating a terminal")
         self._creating = False
-<<<<<<< HEAD
         if terminal is not None:
             self._creating_terminals.discard(terminal.id)
-=======
         # The control is re-synced first: any return below must not leave "+"
         # disabled with the "Creating a terminal…" tooltip behind (ARC-50 audit).
         self._sync_add_terminal_button()
->>>>>>> 2447816 (Wire the lifecycle token into every mutating path (ARC-50 audit))
+
         if generation is not None and generation != self._lifecycle_generation:
             # The layout this creation belonged to has been replaced; attaching,
             # deleting or reporting on it would touch a world that is gone.
@@ -2115,10 +2109,16 @@ class AtermApplication(Gtk.Application):
 
     def _finish_ended_close(self, future, project, terminal) -> bool:
         """An Ended tab is re-checked: alive means attach, gone means remove."""
+        # close_terminal claimed the slot before the re-check. Every path that
+        # ends here releases it; only the hand-on to the confirmation keeps it,
+        # because the confirmation and the kill own it from there (ARC-50).
+        held = "closing a terminal"
         if self._closing:
+            self._end_lifecycle(held)
             return False
         live_terminal = self._live_terminal(terminal)
         if live_terminal is None:
+            self._end_lifecycle(held)
             return False
         project, terminal = live_terminal
         try:
@@ -2134,10 +2134,12 @@ class AtermApplication(Gtk.Application):
                 "ATerm could not tell whether this session still exists, so the "
                 "terminal was kept. Try again.",
             )
+            self._end_lifecycle(held)
             return False
         if result.returncode == 0:
             self.workspace.remove_terminal(project.id, terminal.id)
             self._attach_terminal(project, terminal)
+            self._end_lifecycle(held)
             return False
         tab = self.workspace.tab_for(project.id, terminal.id)
         self._confirm_and_close(project, terminal, False, [], tab)
