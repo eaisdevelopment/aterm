@@ -162,3 +162,48 @@ def test_a_4_mib_file_survives_short_reads_with_every_request_within_budget(
             f"asked for {requested} bytes with {budget - read_so_far} left in the budget"
         )
         read_so_far += returned
+
+
+def test_a_reload_clears_the_byte_counts_with_the_entries(tmp_path, monkeypatch):
+    """Stale counts from before a reload must not evict the first new snapshot."""
+    monkeypatch.setattr(viewer, "UNDO_BYTES_LIMIT", 14)
+    path = tmp_path / "notes.txt"
+    path.write_text("aaaaaaaaa", encoding="utf-8")
+    tab = viewer.ViewerTab(str(path), "aaaaaaaaa")
+    try:
+        tab.UNDO_COALESCE_SECONDS = 0.0
+        buffer = tab.text_view.get_buffer()
+        buffer.insert(buffer.get_end_iter(), "bbbb")   # records a 9-byte snapshot
+        tab._apply_text("aaaaaaaaa")                   # the reload's reset path
+        buffer.insert(buffer.get_end_iter(), "cc")
+
+        assert tab.undo() is True, "the first post-reload snapshot was evicted"
+        assert tab.text() == "aaaaaaaaa"
+    finally:
+        tab.destroy()
+
+
+def test_redo_pruning_drops_the_farthest_future_not_the_next_state(
+    tmp_path, monkeypatch
+):
+    """Undo twice then redo once must land on the middle state, not the newest."""
+    monkeypatch.setattr(viewer, "UNDO_BYTES_LIMIT", 14)
+    path = tmp_path / "notes.txt"
+    path.write_text("aaa", encoding="utf-8")
+    tab = viewer.ViewerTab(str(path), "aaa")
+    try:
+        tab.UNDO_COALESCE_SECONDS = 0.0
+        buffer = tab.text_view.get_buffer()
+        buffer.insert(buffer.get_end_iter(), "bbbb")   # aaabbbb
+        buffer.insert(buffer.get_end_iter(), "cc")     # aaabbbbcc
+        assert tab.undo() is True                      # aaabbbb
+        assert tab.undo() is True                      # aaa
+        assert tab.text() == "aaa"
+
+        assert tab.redo() is True
+
+        assert tab.text() == "aaabbbb", (
+            "redo pruned its next state and jumped to a later one"
+        )
+    finally:
+        tab.destroy()

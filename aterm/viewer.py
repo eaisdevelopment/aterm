@@ -423,9 +423,7 @@ class ViewerTab:
         # never shown by show_all(), so its visibility is set here, both ways.
         self.save_button.set_visible(editable)
         if not editable:
-            self._undo_stack.clear()
-            self._redo_stack.clear()
-            self._undo_sizes.clear()
+            self._clear_history()
         self.save_button.set_sensitive(editable and self._dirty)
 
     def _apply_editability(self, text: str | None) -> None:
@@ -462,20 +460,33 @@ class ViewerTab:
     # One snapshot per pause, not per keystroke: typing a word is one undo.
     UNDO_COALESCE_SECONDS = 0.6
 
+    def _clear_history(self) -> None:
+        """Drop undo and redo together with the byte counts that describe them.
+
+        Clearing only the entries leaves their sizes behind, and those stale
+        counts then evict the first snapshot recorded after the reset - the
+        reload case acodex found on #56 (STB-06).
+        """
+        self._undo_stack.clear()
+        self._undo_sizes.clear()
+        self._redo_stack.clear()
+        self._redo_sizes.clear()
+
     def _enforce_budget(self) -> None:
         """Keep undo and redo together inside UNDO_BYTES_LIMIT.
 
-        Oldest undo goes first. If only redo is left over the budget, the
-        farthest future state is dropped - redo's last entry - because the
-        first is what redo would apply next (STB-06 audit).
+        Oldest undo goes first. If only redo is over the budget, the farthest
+        future state goes: redo is appended on undo and popped from the end, so
+        its last entry is the next redo and its first is the most distant state.
+        Dropping the last one skipped straight to a later state (acodex, #56).
         """
         while sum(self._undo_sizes) + sum(self._redo_sizes) > UNDO_BYTES_LIMIT:
             if self._undo_sizes:
                 self._undo_stack.pop(0)
                 self._undo_sizes.pop(0)
             elif self._redo_sizes:
-                self._redo_stack.pop()
-                self._redo_sizes.pop()
+                self._redo_stack.pop(0)
+                self._redo_sizes.pop(0)
             else:
                 break
 
@@ -495,10 +506,7 @@ class ViewerTab:
             # One snapshot larger than the whole budget cannot be kept without
             # breaking the bound; undo is simply unavailable for such a buffer
             # (STB-06 a2).
-            self._undo_stack.clear()
-            self._undo_sizes.clear()
-            self._redo_stack.clear()
-            self._redo_sizes.clear()
+            self._clear_history()
             self._last_snapshot_at = now
             return
         self._undo_stack.append(snapshot)
@@ -871,8 +879,7 @@ class ViewerTab:
         # the text it replaced no longer describes this document: keeping it
         # would let Ctrl+Z restore pre-reload content that an external writer
         # has already superseded (STB-11).
-        self._undo_stack.clear()
-        self._redo_stack.clear()
+        self._clear_history()
         self._last_snapshot_at = 0.0
         self._refresh_dirty()
         self.reload_count += 1
