@@ -14,7 +14,7 @@ import gi
 
 gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gdk, Gtk, Pango  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
 from aterm.grid import TerminalGrid  # noqa: E402
 from aterm.model import Project, Terminal  # noqa: E402
@@ -62,6 +62,7 @@ class Workspace(Gtk.Stack):
         self._grid = TerminalGrid(on_close=self.exit_grid)
         self._on_grid_exit = None
         self._grid_group = None
+        self._focus_source_id = None
         self.add_named(self._grid, "grid")
         self.set_visible_child_name("none")
         self.show_all()
@@ -215,6 +216,22 @@ class Workspace(Gtk.Stack):
         if reveal:
             self.show_project(project.id)
 
+    def _cancel_pending_focus(self) -> None:
+        """Drop a focus request that has not run yet.
+
+        Focus is deferred to the idle queue, so a request made by a click can
+        still be waiting when the selection moves again - by another click or
+        by an arrow key. Nothing cancels it, and it would then hand the
+        keyboard to a terminal the user has already left (C-01/UI-01 race).
+        """
+        if self._focus_source_id is None:
+            return
+        try:
+            GLib.source_remove(self._focus_source_id)
+        except Exception:  # noqa: BLE001 - already run or already removed
+            pass
+        self._focus_source_id = None
+
     def show_project(
         self, project_id: str | None, focus: bool = True
     ) -> None:
@@ -224,6 +241,9 @@ class Workspace(Gtk.Stack):
         cursor moved, but the user has not chosen a terminal, so keystrokes
         must stay in the tree (UI-01).
         """
+        # Every selection change, keyboard or pointer, supersedes a focus
+        # request still waiting in the idle queue.
+        self._cancel_pending_focus()
         # While the grid is on screen the terminals are its children, so a tab
         # shown without putting them back would be blank (UX-01).
         if self._grid_group is not None:
@@ -249,7 +269,14 @@ class Workspace(Gtk.Stack):
                 + tuple(workspace.viewers.values())
             ):
                 if entry.page is current_page:
-                    entry.tab.grab_focus()
+                    # The click that changed the selection is still inside
+                    # GtkTreeView's button-press handler, and that handler
+                    # grabs focus for the tree *after* this signal. Focusing
+                    # synchronously is therefore undone; the idle callback runs
+                    # once the event has finished (C-01).
+                    self._focus_source_id = GLib.idle_add(
+                        _focus_once, self, project_id, entry
+                    )
                     break
 
     def visible_project_id(self) -> str | None:
@@ -345,6 +372,7 @@ class Workspace(Gtk.Stack):
         Used when explicitly replacing the hierarchy with a saved layout. VTE
         destruction only detaches the client; the session keeps running.
         """
+        self._cancel_pending_focus()
         for project_id in list(self._projects):
             self.remove_project(project_id)
 
@@ -471,3 +499,30 @@ class Workspace(Gtk.Stack):
         box.pack_start(close, False, False, 0)
         box.show_all()
         return box, label
+
+
+def _focus_once(workspace, project_id, entry) -> bool:
+    """Focus a tab once, from the idle queue. False so it is not repeated.
+
+    By the time the idle runs the tab may have been closed, or the user may
+    have moved on again; focusing a widget that is no longer on screen would at
+    best do nothing and at worst touch a destroyed object and emit a GTK
+    warning, which the launch check treats as a failure (C-01 audit).
+    """
+    # What is on screen now, not what was on screen when the click happened:
+    # another project or the grid may have taken over while this waited in the
+    # idle queue, and the old notebook still reports a current page (C-01 audit).
+    workspace._focus_source_id = None
+    if workspace.visible_project_id() != project_id or workspace.grid_active():
+        return False
+    current = workspace._projects.get(project_id)
+    if current is None or entry.page.get_parent() is not current.notebook:
+        return False
+    index = current.notebook.get_current_page()
+    if index < 0 or current.notebook.get_nth_page(index) is not entry.page:
+        return False
+    try:
+        entry.tab.grab_focus()
+    except Exception:  # noqa: BLE001 - the tab is gone; nothing to focus
+        return False
+    return False

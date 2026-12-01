@@ -259,6 +259,15 @@ class AtermApplication(Gtk.Application):
         self.workspace.enter_grid(group)
         self._sync_add_terminal_button()
 
+    def _set_add_terminal_tooltip(self, text: str) -> None:
+        button = self.add_terminal_button
+        if button is None:
+            return
+        button.set_tooltip_text(text)
+        wrapper = getattr(self, "add_terminal_wrapper", None)
+        if wrapper is not None:
+            wrapper.set_tooltip_text(text)
+
     def _sync_add_terminal_button(self) -> None:
         """Keep the '+' control honest about what it would create (STB-05).
 
@@ -272,12 +281,12 @@ class AtermApplication(Gtk.Application):
             return
         if self._creating:
             button.set_sensitive(False)
-            button.set_tooltip_text("Creating a terminal…")
+            self._set_add_terminal_tooltip("Creating a terminal…")
             return
         if self.workspace.grid_active():
             button.set_sensitive(False)
             button.set_label("+")
-            button.set_tooltip_text(
+            self._set_add_terminal_tooltip(
                 "Choose a project to open a terminal in it"
             )
             return
@@ -286,11 +295,11 @@ class AtermApplication(Gtk.Application):
         if project is None:
             button.set_sensitive(False)
             button.set_label("+")
-            button.set_tooltip_text("New terminal in the selected project")
+            self._set_add_terminal_tooltip("New terminal in the selected project")
             return
         button.set_sensitive(True)
         button.set_label(f"+ in {project.name}")
-        button.set_tooltip_text(f"New terminal in {project.name}")
+        self._set_add_terminal_tooltip(f"New terminal in {project.name}")
 
     def on_project_selected(
         self, project_id: str | None, focus_terminal: bool = True
@@ -2144,10 +2153,15 @@ def build_window(app: AtermApplication) -> Gtk.ApplicationWindow:
     workspace_pane = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
     toolbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
     app.add_terminal_button = Gtk.Button(label="+")
-    app.add_terminal_button.set_tooltip_text("New terminal in the selected project")
     app.add_terminal_button.set_sensitive(False)
     app.add_terminal_button.connect("clicked", lambda *_: app.on_add_terminal())
-    toolbar.pack_start(app.add_terminal_button, False, False, 4)
+    # A tooltip on an insensitive GtkButton is not shown in GTK 3, and the
+    # button is insensitive by design in a grid. The tooltip lives on a
+    # sensitive wrapper so the reason is readable (C-04).
+    app.add_terminal_wrapper = Gtk.EventBox()
+    app.add_terminal_wrapper.set_visible_window(False)
+    app.add_terminal_wrapper.add(app.add_terminal_button)
+    toolbar.pack_start(app.add_terminal_wrapper, False, False, 4)
     workspace_pane.pack_start(toolbar, False, False, 0)
     workspace_pane.pack_start(app.workspace, True, True, 0)
 
