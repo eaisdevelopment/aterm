@@ -14,8 +14,17 @@ from __future__ import annotations
 import os
 import signal
 import subprocess
+import sys
 import tempfile
 import time
+
+# Before any ATerm or gi import. This script starts neither the app nor tmux,
+# so it needs no private TMUX_TMPDIR, but it must not read the owner's
+# configuration either (2026-12-01).
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from isolation import require_isolated_environment  # noqa: E402
+
+require_isolated_environment("viewer_measure.py", needs_tmux=False)
 
 import gi
 
