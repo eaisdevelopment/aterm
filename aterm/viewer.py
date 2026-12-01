@@ -93,10 +93,22 @@ def read_text_file(path: str) -> str:
                 f"{path}: {info.st_size:,} bytes is above the "
                 f"{MAX_FILE_BYTES // (1024 * 1024)} MiB limit ATerm will open"
             )
-        with os.fdopen(fd, "rb") as handle:
-            fd = -1
-            # cap + 1, so a file that grew since the stat is still caught.
-            data = handle.read(MAX_FILE_BYTES + 1)
+        # Exact count, no buffering: a buffered file object asks the kernel
+        # for more than the caller requested (strace saw 4,095 extra bytes on a
+        # file that grew between fstat and read), which would break the promise
+        # that the read never exceeds cap + 1 bytes. Each os.read asks for what
+        # is left of that budget and nothing more.
+        chunks: list[bytes] = []
+        remaining = MAX_FILE_BYTES + 1
+        while remaining > 0:
+            chunk = os.read(fd, remaining)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        os.close(fd)
+        fd = -1
+        data = b"".join(chunks)
     except OSError as exc:
         raise ViewerError(f"{path}: {exc.strerror or exc}") from exc
     finally:
@@ -393,8 +405,18 @@ class ViewerTab:
             self._last_snapshot_at = now
             return
         snapshot = self.text()
+        size = len(snapshot.encode("utf-8"))
+        if size > UNDO_BYTES_LIMIT:
+            # One snapshot larger than the whole budget cannot be kept without
+            # breaking the bound; undo is simply unavailable for such a buffer
+            # (STB-06 a2).
+            self._undo_stack.clear()
+            self._undo_sizes.clear()
+            self._redo_stack.clear()
+            self._last_snapshot_at = now
+            return
         self._undo_stack.append(snapshot)
-        self._undo_sizes.append(len(snapshot.encode("utf-8")))
+        self._undo_sizes.append(size)
         del self._undo_stack[: -self.UNDO_LIMIT]
         del self._undo_sizes[: -self.UNDO_LIMIT]
         while (
