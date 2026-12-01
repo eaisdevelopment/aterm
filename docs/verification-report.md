@@ -256,7 +256,7 @@ Owner-approved 2026-11-30 (`specs/006-tab-menu/`).
   being created; and the startup reconciliation orchestration and the Save/Discard and
   Overwrite/Reload mappings gained tests instead of being stubbed.
 
-## Large-file viewer measurement, run 2 (PRF-07, 2026-12-01)
+## Large-file viewer measurement, run 1b - keystroke split (PRF-07, 2026-12-01)
 
 Measured at **commit `5e8f61e`** on the owner's Wayland session, with the instrumented script in
 `tests/acceptance/viewer_measure.py`. Host INOTIFY state, which the monitor tests depend on
@@ -377,14 +377,33 @@ What the numbers say:
   at 50 MiB. The atomic save writes 52 MB in 0.16 s.
 - **A keystroke is not.** 0.47 s at 1 MiB, 5.36 s at 10 MiB, 53.78 s at 50 MiB: the cost grows with
   the whole buffer, so typing in a large file freezes the window for as long as it takes to touch
-  every line. The likely cause is the viewer's own undo snapshot, which copies the entire buffer on
-  the first edit after a pause, and the dirty check that reads the whole buffer again. That is the
-  cost PRF-01 exists to remove and D-14(a2) already bounded at 16 MiB; this table is its baseline.
-- Until PRF-01 lands, the 16 MiB cap is the real limit: at 10 MiB a keystroke already costs five
-  seconds.
+  every line. This run *hypothesised* that the viewer's own undo snapshot and dirty check were the
+  cause. **Run 1b tested that and refuted it** (see the section above): both together account for
+  about 0.14 s of a 53.78 s keystroke, and the time is GTK re-laying out and redrawing the whole
+  `Gtk.TextView`. This table is still PRF-01's baseline; its explanation was replaced, not its
+  numbers.
+- The 16 MiB cap (D-14 a1) still bounds what can be saved, and at 10 MiB a keystroke already costs
+  five seconds - but that is the editor widget's cost, not the snapshot's. Bounding the undo stack
+  does not make a large file typeable.
 
 Run 1 covers one machine and one display server. A second run on a different host, or after the
 undo stack is byte-bounded, belongs beside this table rather than replacing it.
+
+**The 1 MiB keystroke reads 0.47 s here and 1.17 s in run 1b, and the difference is noise, not a
+different method.** The `keystroke` function is byte-identical in both runs (insert one character,
+then drain the main context), so the two numbers measure the same work. Re-measured three times in
+one process against the same file on 2026-12-01:
+
+| attempt | 1 MiB keystroke |
+|---|---|
+| 1 | 1.30 s |
+| 2 | 0.63 s |
+| 3 | 0.55 s |
+
+A 2.4x spread on the same work in the same process is the first-touch cost of the render path, and
+it is the width of the 1 MiB row. The 10 and 50 MiB rows are stable enough to quote (50 MiB is
+53.78 s in both runs); treat the 1 MiB figure as "about half a second to a second", not as a
+measurement precise to 0.01 s.
 
 ## Constitution compliance summary
 
