@@ -150,6 +150,23 @@ v2.0.0 because the ratified text required the viewer to remain read-only.
 - Tabs that could not be decoded stay read-only and refuse to save with a reason.
 - Our own save does not trigger a reload loop: the buffer already equals the saved bytes.
 
+### Undo and redo in the viewer (EDIT-01, STB-11)
+
+Spec 003 FR-1 promised undo and redo; this GTK build exposes no `enable-undo` on `Gtk.TextView`,
+so the viewer keeps its own history. Shipped and covered by tests:
+
+- A stack of **100 full-text snapshots**, coalesced on a **0.6 s pause** in typing: a burst of
+  keystrokes is one undo step, a pause starts the next.
+- **Ctrl+Z** undoes and **Ctrl+Shift+Z** (or **Ctrl+Y**) redoes, in the viewer only; the terminal
+  keeps its own keys, and a read-only viewer refuses both.
+- Undo recomputes the dirty marker rather than pretending the file was saved, so returning to
+  the saved text clears `●`.
+- The history is **cleared when the buffer is replaced from disk** - an external reload and a
+  discard-and-reload - so undo can never resurrect text that the monitor had just replaced.
+
+The **physical-keyboard undo row is still to run** on the 0.2.2 tag; the automated coverage above
+is the only evidence for this feature today.
+
 Twenty-four tests cover this (13 viewer, 2 dialog texts, 2 workspace label, 7 app-level flows).
 The owner edited and saved a real project file in the running application on Wayland on
 2026-11-27, which closes the interactive check. Not covered by tests: the modal dialogs and the
