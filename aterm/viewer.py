@@ -240,6 +240,9 @@ class ViewerTab:
         # TextView undo at all (no enable-undo property), so the viewer keeps
         # its own bounded stack of text snapshots (EDIT-01).
         self._undo_stack: list[str] = []
+        # Encoded size of each snapshot, kept in step with the stack so the
+        # budget can be checked without re-encoding every snapshot.
+        self._undo_sizes: list[int] = []
         self._redo_stack: list[str] = []
         self._last_snapshot_at = 0.0
         self._discard_pending = False
@@ -395,14 +398,17 @@ class ViewerTab:
             return
         snapshot = self.text()
         self._undo_stack.append(snapshot)
+        self._undo_sizes.append(len(snapshot.encode("utf-8")))
         del self._undo_stack[: -self.UNDO_LIMIT]
+        del self._undo_sizes[: -self.UNDO_LIMIT]
         while (
             len(self._undo_stack) > 1
-            and sum(map(len, self._undo_stack)) > UNDO_BYTES_LIMIT
+            and sum(self._undo_sizes) > UNDO_BYTES_LIMIT
         ):
             # Oldest first, and never the newest: one undo must survive on a
             # file at the cap (STB-06 a2).
             self._undo_stack.pop(0)
+            self._undo_sizes.pop(0)
         self._redo_stack.clear()
         self._last_snapshot_at = now
 
@@ -411,13 +417,16 @@ class ViewerTab:
         if not self._undo_stack:
             return False
         self._redo_stack.append(self.text())
+        self._undo_sizes.pop()
         self._apply_edit_text(self._undo_stack.pop())
         return True
 
     def redo(self) -> bool:
         if not self._redo_stack:
             return False
-        self._undo_stack.append(self.text())
+        text = self.text()
+        self._undo_stack.append(text)
+        self._undo_sizes.append(len(text.encode("utf-8")))
         self._apply_edit_text(self._redo_stack.pop())
         return True
 
