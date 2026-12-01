@@ -521,6 +521,19 @@ def _focus_once(workspace, project_id, entry) -> bool:
     index = current.notebook.get_current_page()
     if index < 0 or current.notebook.get_nth_page(index) is not entry.page:
         return False
+    # A widget that is not on screen - a page hidden while the grid holds its
+    # terminals, say - cannot take the keyboard, and grabbing focus there moves
+    # the input target to nowhere (CRIT-08). Skip only when the window itself is
+    # mapped: before the window is shown nothing is mapped, and focusing is
+    # still the right thing to do.
+    widget = entry.tab.widget
+    toplevel = widget.get_toplevel()
+    if (
+        not widget.get_mapped()
+        and hasattr(toplevel, "get_mapped")
+        and toplevel.get_mapped()
+    ):
+        return False
     try:
         entry.tab.grab_focus()
     except Exception:  # noqa: BLE001 - the tab is gone; nothing to focus
