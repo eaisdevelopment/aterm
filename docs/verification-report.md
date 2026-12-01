@@ -489,6 +489,32 @@ changed, not a new speed claim.
   because it repeats run 1's host; naming it run 2 would overwrite the reservation the audit made
   for another machine.
 
+## Large-file viewer measurement, run 1d - the cap at 16 MiB (PRF-07, 2026-12-01)
+
+The run the owner's decision asked for, on this host at commit `806f8c8`, with the columns the
+audit found missing: the commit, the machine's inotify state, and peak RSS per size. Same script
+(`tests/acceptance/viewer_measure.py`); the 50 MiB row was measured separately against
+`read_text_file`.
+
+| MiB | read | open (set_text) | keystroke | reload | save | peak RSS | commit | inotify |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 0.00 s | 0.04 s | 0.46 s | 0.01 s | 0.00 s | 54,592 kB | `806f8c8` | max_user_watches 2,097,152, quota free |
+| 10 | 0.01 s | 0.12 s | 4.60 s | 0.14 s | 0.01 s | 154,960 kB | `806f8c8` | max_user_watches 2,097,152, quota free |
+| 50 | **refused in 0.000 s** | — | — | — | — | — | `806f8c8` | max_user_watches 2,097,152, quota free |
+
+- **The refusal is the important number.** 52,428,800 bytes is refused in under a millisecond
+  with `/…/fifty.log: 52,428,800 bytes is above the 16 MiB limit ATerm will open`. Nothing is read,
+  decoded or inserted, so a 50 MiB log costs a stat and a string, not half a gigabyte of RSS.
+- **Memory follows the file, not the undo history.** Peak RSS is 54.6 MB at 1 MiB and 155 MB at
+  10 MiB, which is the buffer and its GTK layout, not the snapshot stack: the byte-bounded undo
+  keeps the stack under its budget at both sizes.
+- **Typing on 10 MiB remains slow, and this run does not dispute that.** 4.60 s per keystroke at
+  10 MiB against 0.46 s at 1 MiB. Across runs 1, 1b, 1c and 1d the same measurement spread 2.4x, so
+  these are "about half a second" and "a few seconds", not precise figures; the direction is
+  consistent every time. PRF-01 (0.3.0) is where that cost is addressed.
+- **This is run 1d, not run 2.** It repeats run 1's host. The audit reserved "run 2" for a
+  different machine, and this section does not claim it.
+
 ## Constitution compliance summary
 
 - **I. Scope:** editing and saving were added by owner approval and supersede §1.2's "code
