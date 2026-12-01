@@ -281,3 +281,35 @@ def test_replacing_cells_does_not_destroy_the_widgets_they_showed():
 
     assert destroyed == [], "a live widget must survive being shown in other cells"
     assert first.get_parent() is None, "it should be detached, not parented to a dead box"
+
+
+@needs_display
+def test_reflow_with_the_same_size_does_not_touch_the_cells():
+    """A size-allocate must not detach the frame that holds the focus (STB-02)."""
+    workspace = Workspace()
+    group, project = _group_with_project()
+    for index in (1, 2):
+        workspace.add_terminal(
+            project,
+            Terminal(id=f"t_{index}", name=f"t{index}"),
+            _FakeTab(f"t{index}"),
+            on_close=lambda *_: None,
+        )
+    workspace.enter_grid(group)
+    grid = workspace._grid
+    grid.reflow(900, 600)
+
+    removed = []
+    original_remove = grid.area.remove
+
+    def counting_remove(child):
+        removed.append(child)
+        return original_remove(child)
+
+    grid.area.remove = counting_remove
+    try:
+        grid.reflow(900, 600)
+    finally:
+        grid.area.remove = original_remove
+
+    assert removed == [], "an unchanged size must not re-attach the cells"

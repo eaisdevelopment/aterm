@@ -169,11 +169,23 @@ class TerminalGrid(Gtk.Box):
         self.reflow(*self._size)
 
     def reflow(self, width: int, height: int) -> None:
-        """Lay the cells out again when the area changes shape."""
+        """Lay the cells out again when the area changes shape.
+
+        A size-allocate arrives for reasons other than a real change, and
+        removing a frame that holds the focus widget unsets the window's focus,
+        so a layout identical to the one on screen is left alone (STB-02).
+        """
+        if self.cells:
+            wanted = grid_shape(len(self.cells), width, height)
+        else:
+            wanted = (1, 1)
+        if self._shape == wanted and self._size == (width, height):
+            return
         for child in list(self.area.get_children()):
             self.area.remove(child)
         if not self.cells:
             self._shape = (1, 1)
+            self._size = (width, height)
             self.area.attach(self.placeholder, 0, 0, 1, 1)
             self.placeholder.show()
             return
@@ -191,6 +203,7 @@ class TerminalGrid(Gtk.Box):
             )
             frame.show_all()
         self._shape = (columns, rows)
+        self._size = (width, height)
 
     def shape(self) -> tuple[int, int]:
         return self._shape or (1, 1)
