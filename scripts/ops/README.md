@@ -12,6 +12,7 @@ its own PR), then use it.
 | `trial-merge.sh [--test] BRANCH...` | Merge branches onto origin/main in a throwaway worktree, report conflicts, and optionally run the suite as CI does |
 | `watch-remote.sh [MIN]` | Wait until a branch or the PR list changes on origin |
 | `new-worktree.sh BRANCH [BASE]` | Start a branch in its own worktree from origin/main; refuses a branch that already exists on origin |
+| `open-worktree.sh BRANCH` | Check out an existing remote branch in its own worktree (for rebases and fix-ups) |
 | `ship-branch.sh WT SUBJECT [BODY]` | Commit a worktree, push, and open the PR if none is open; refuses main |
 | `wait-main-ci.sh [MIN]` | Wait for the CI run on origin/main's commit; exit 0 only on success |
 | `rebase-branch.sh WT [ONTO]` | Rebase a worktree's branch onto origin/main and push with lease; aborts and lists files on conflict |
