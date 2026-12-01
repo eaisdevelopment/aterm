@@ -802,6 +802,11 @@ class AtermApplication(Gtk.Application):
             self.rename_project(project_id, name)
 
     def _on_navigator_button(self, view, event) -> bool:
+        if event.button == 1:
+            # A click chooses a project, so its terminal may take focus; the
+            # navigator clears this on any key press (UI-01).
+            self.navigator.note_pointer_selection()
+            return False
         if event.button != 3:
             return False
         kind, node_id = self.navigator.node_at(event.x, event.y)

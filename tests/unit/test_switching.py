@@ -1,71 +1,32 @@
 import gi
 
 gi.require_version("Gtk", "3.0")
-gi.require_version("Gdk", "3.0")
+
 gi.require_version("Vte", "2.91")
 
 import pytest
-from gi.repository import Gdk, Gtk
+from gi.repository import Gtk
 
 import aterm.app as app_module
 from aterm.app import build_window, create_application
 from aterm.config import save_config
 from aterm.model import AppState, Group, Project, Terminal
 
-
 def _display_available() -> bool:
     result = Gtk.init_check()
     return bool(result[0]) if isinstance(result, tuple) else bool(result)
 
-
 pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
 
+class _Click:
+    """A left-button press event, as GTK would hand it to the handler."""
 
-class _FakePointer:
-    """A seat pointer that reports a chosen button mask."""
+    def __init__(self, button: int = 1):
+        self.button = button
 
-    def __init__(self, mask):
-        self.mask = mask
-
-
-class _FakeWindow:
-    def __init__(self, pointer):
-        self._pointer = pointer
-
-    def get_device_position(self, pointer):
-        return (None, 0, 0, pointer.mask)
-
-
-class _FakeSeat:
-    def __init__(self, pointer):
-        self._pointer = pointer
-
-    def get_pointer(self):
-        return self._pointer
-
-
-class _FakeDisplay:
-    def __init__(self, pointer):
-        self._seat = _FakeSeat(pointer)
-
-    def get_default_seat(self):
-        return self._seat
-
-
-def _pointer_mask(monkeypatch, app, mask):
-    """Report a button mask at the GTK boundary, leaving the app's guard real.
-
-    A headless test cannot hold a mouse button down. Faking the pointer at the
-    Gdk call site keeps ``_pointer_is_down`` and the decision it feeds under
-    test; stubbing that method would test nothing but the stub.
-    """
-    pointer = _FakePointer(mask)
-    window = _FakeWindow(pointer)
-    display = _FakeDisplay(pointer)
-    view_type = type(app.navigator.view)
-    monkeypatch.setattr(view_type, "get_window", lambda self: window, raising=False)
-    monkeypatch.setattr(view_type, "get_display", lambda self: display, raising=False)
-
+def _press_pointer(app):
+    """Drive the app's real button-1 path, which marks the selection as a click."""
+    app._on_navigator_button(app.navigator.view, _Click(1))
 
 def _pump_until(condition, milliseconds=600):
     """Run the main loop until ``condition`` holds, or the bound expires.
@@ -88,7 +49,6 @@ def _pump_until(condition, milliseconds=600):
     GLib.timeout_add(milliseconds, loop.quit)
     loop.run()
 
-
 def _pump(milliseconds=50):
     """Let the idle queue run: terminal focus is deferred on purpose (C-01)."""
     from gi.repository import GLib
@@ -96,7 +56,6 @@ def _pump(milliseconds=50):
     loop = GLib.MainLoop()
     GLib.timeout_add(milliseconds, loop.quit)
     loop.run()
-
 
 class FakeTab:
     def __init__(self):
@@ -113,7 +72,6 @@ class FakeTab:
     def disconnect_handlers(self):
         return None
 
-
 def _app(tmp_path):
     app = create_application()
     app.config_path = tmp_path / "aterm" / "config.json"
@@ -129,7 +87,6 @@ def _app(tmp_path):
     save_config(app.config_path, app.state)
     app.navigator.load(app.state)
     return app, project1, project2
-
 
 def test_switching_projects_preserves_terminal_tabs_and_aligns_the_tree(tmp_path):
     app, project1, project2 = _app(tmp_path)
@@ -168,7 +125,6 @@ def test_switching_projects_preserves_terminal_tabs_and_aligns_the_tree(tmp_path
     assert app.workspace.notebook_for("p_2").get_n_pages() == 1
     assert tab2.focus_count >= 1
 
-
 def test_switching_projects_does_not_call_tmux(tmp_path, monkeypatch):
     app, project1, project2 = _app(tmp_path)
     calls = []
@@ -183,7 +139,6 @@ def test_switching_projects_does_not_call_tmux(tmp_path, monkeypatch):
     app.on_project_selected(None)
 
     assert calls == []
-
 
 def test_switching_away_and_back_keeps_viewer_tabs(tmp_path):
     app, project1, project2 = _app(tmp_path)
@@ -205,7 +160,6 @@ def test_switching_away_and_back_keeps_viewer_tabs(tmp_path):
     assert app.workspace.tab_for_viewer("p_1", key) is not None
     app.on_project_selected("p_1")
     assert app.workspace.tab_for_viewer("p_1", key) is not None
-
 
 def _focus_counts(app, project1, project2):
     tab1 = FakeTab()
@@ -233,7 +187,6 @@ def _focus_counts(app, project1, project2):
     tab2.focus_count = 0
     return app.navigator.view, tab1, tab2
 
-
 def _move_cursor_to(app, project_id):
     """Change the selection the way an Up/Down cursor move does.
 
@@ -247,14 +200,12 @@ def _move_cursor_to(app, project_id):
     model_iter = navigator._find_project_iter(project_id)
     navigator.view.get_selection().select_iter(model_iter)
 
-
 def test_browsing_the_tree_with_arrow_keys_keeps_focus_out_of_the_terminal(
     tmp_path, monkeypatch
 ):
     app, project1, project2 = _app(tmp_path)
     _view, _tab1, tab2 = _focus_counts(app, project1, project2)
-    # A cursor move: no mouse button is held when the selection changes.
-    _pointer_mask(monkeypatch, app, Gdk.ModifierType(0))
+    # A cursor move: no press reaches the handler before the selection changes.
 
     # Down moves the cursor to the next project; with an agent waiting at a
     # permission prompt, the following Enter would answer it (UI-01).
@@ -266,20 +217,18 @@ def test_browsing_the_tree_with_arrow_keys_keeps_focus_out_of_the_terminal(
     assert app.state.selected_project_id == "p_2"
     assert tab2.focus_count == 0
 
-
 def test_clicking_a_project_hands_its_terminal_the_keyboard(tmp_path, monkeypatch):
     """C-01: a click chooses a project, so its terminal takes the keyboard.
 
-    The app decides from the pointer's button mask, because GTK changes the
-    selection inside its own handler and a flag set by ours arrives too late.
-    A headless test cannot hold a real button down, so the mask is injected
-    here - the guard and the assertion are unchanged - and the real pointer is
-    proven separately by the xdotool acceptance run under X11.
+    The press reaches the app's own button-1 handler, which marks the selection
+    as a choice; the focus itself is taken from the idle queue so the tree's
+    class handler, which grabs focus back after selection-changed, cannot undo
+    it. The real pointer is proven separately by the xdotool run under X11.
     """
     app, project1, project2 = _app(tmp_path)
     _view, _tab1, tab2 = _focus_counts(app, project1, project2)
-    # A click: the button is down when GTK changes the selection.
-    _pointer_mask(monkeypatch, app, Gdk.ModifierType.BUTTON1_MASK)
+    # A click: the handler marks the next selection change as a choice.
+    _press_pointer(app)
 
     # GTK selects the row on the press; the focus is taken from the idle queue
     # so the tree's own handler, which grabs focus back, cannot undo it.
@@ -288,7 +237,6 @@ def test_clicking_a_project_hands_its_terminal_the_keyboard(tmp_path, monkeypatc
     assert app.state.selected_project_id == "p_2"
     _pump_until(lambda: tab2.focus_count >= 1)
     assert tab2.focus_count >= 1
-
 
 def test_renaming_a_terminal_does_not_move_the_file_tree_or_the_grid(
     tmp_path, monkeypatch
@@ -319,7 +267,6 @@ def test_renaming_a_terminal_does_not_move_the_file_tree_or_the_grid(
     assert roots == []
     assert exited == []
 
-
 def test_a_click_outrun_by_another_switch_does_not_steal_focus(tmp_path, monkeypatch):
     """C-01 audit: the deferred focus must check what is on screen now.
 
@@ -329,7 +276,7 @@ def test_a_click_outrun_by_another_switch_does_not_steal_focus(tmp_path, monkeyp
     """
     app, project1, project2 = _app(tmp_path)
     _view, _tab1, tab2 = _focus_counts(app, project1, project2)
-    _pointer_mask(monkeypatch, app, Gdk.ModifierType.BUTTON1_MASK)
+    _press_pointer(app)
 
     _move_cursor_to(app, "p_2")  # a click selects p_2; its focus is deferred
     app.workspace.show_project("p_1")  # the user moves on before the idle runs
@@ -337,11 +284,10 @@ def test_a_click_outrun_by_another_switch_does_not_steal_focus(tmp_path, monkeyp
 
     assert tab2.focus_count == 0
 
-
 def test_a_click_outrun_by_the_grid_does_not_steal_focus(tmp_path, monkeypatch):
     app, project1, project2 = _app(tmp_path)
     _view, _tab1, tab2 = _focus_counts(app, project1, project2)
-    _pointer_mask(monkeypatch, app, Gdk.ModifierType.BUTTON1_MASK)
+    _press_pointer(app)
 
     _move_cursor_to(app, "p_2")
     app.show_group_grid("g_1")  # the grid takes over before the idle runs
