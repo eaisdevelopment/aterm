@@ -2047,6 +2047,7 @@ class AtermApplication(Gtk.Application):
                 self._finish_ended_close,
                 project,
                 terminal,
+                generation,
             )
             return
         live = not (tab is not None and tab.state() == "ended")
@@ -2107,7 +2108,9 @@ class AtermApplication(Gtk.Application):
             commands.extend(descendant_commands(pid, table))
         return sorted(set(commands))
 
-    def _finish_ended_close(self, future, project, terminal) -> bool:
+    def _finish_ended_close(
+        self, future, project, terminal, generation: int | None = None
+    ) -> bool:
         """An Ended tab is re-checked: alive means attach, gone means remove."""
         # close_terminal claimed the slot before the re-check. Every path that
         # ends here releases it; only the hand-on to the confirmation keeps it,
@@ -2142,7 +2145,13 @@ class AtermApplication(Gtk.Application):
             self._end_lifecycle(held)
             return False
         tab = self.workspace.tab_for(project.id, terminal.id)
-        self._confirm_and_close(project, terminal, False, [], tab)
+        # The generation the close started under still governs the removal:
+        # a layout that was replaced in the meantime must not lose a record
+        # to a check that described the world before it (ARC-50).
+        if generation is not None and generation != self._lifecycle_generation:
+            self._end_lifecycle(held)
+            return False
+        self._confirm_and_close(project, terminal, False, [], tab, generation)
         return False
 
     def _finish_process_query(
