@@ -32,8 +32,9 @@ pip installs and `python3.12-venv` is absent on the target machine.
 # from the repository root
 python3 -m aterm
 
-# or from any directory
-bin/aterm
+# or from any directory, by path - "bin/aterm" alone is a relative path and
+# exits 127 anywhere but the checkout (reported by acodex on DOC-01)
+/path/to/aterm/bin/aterm
 ```
 
 Configuration is written atomically to `$XDG_CONFIG_HOME/aterm/config.json`
@@ -293,6 +294,7 @@ finding about ATerm:
 ```sh
 export XDG_CONFIG_HOME=$(mktemp -d)
 export TMUX_TMPDIR=$(mktemp -d)
+# run from the repository root, or give the launcher's absolute path
 dbus-run-session -- bin/aterm
 # cleanup, with the same TMUX_TMPDIR still set:
 tmux -L aterm kill-server
