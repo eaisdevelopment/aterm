@@ -170,7 +170,25 @@ beside the original, once, and never touches it again. To roll back to v0.1.0:
 3. Start v0.1.0.
 
 `config.json.bak` is **not** a downgrade route: it is the rolling previous save, so the next save
-replaces it.
+replaces it. It *is* a recovery route when the current file is damaged, with one caveat: it holds
+whatever the configuration looked like **before the most recent successful save**, so any change
+you made after that save is not in it. It is best-effort, not a backup schedule.
+
+### Recovering a damaged config.json by hand
+
+If ATerm reports "Cannot read configuration" and quits, or refuses to start, the file is damaged
+(non-UTF-8, invalid JSON, or failing validation). ATerm never rewrites a file it could not read,
+so the damaged file is still there:
+
+1. Quit ATerm. Do not delete anything yet.
+2. Keep a copy of the damaged file, so the failure can be inspected later:
+   `cp ~/.config/aterm/config.json ~/.config/aterm/config.json.damaged`
+3. Copy the previous save over it: `cp ~/.config/aterm/config.json.bak ~/.config/aterm/config.json`
+4. Start ATerm again. It opens the previous layout; terminals whose sessions are gone show Ended,
+   and project directories and files were never touched.
+
+If `config.json.bak` is missing, ATerm has not saved successfully yet on this machine, and there is
+nothing to recover from: move the damaged file aside and start with an empty layout.
 
 If your profile was already rewritten by 0.2.0 before this copy existed, no `config.json.pre-v2`
 will appear; make one by removing the root `"version"` key from a copy of `config.json`:
@@ -204,8 +222,11 @@ because every other terminal app behaves differently:
   Close; the session it described does not exist any more. Open a new terminal in
   the project instead, and the layout you have still describes the shape you had.
 
-If the server is lost *while* ATerm runs, the affected tabs move to Ended when
-their attach client reports the exit; the rest of the window keeps working.
+If the server is lost *while* ATerm runs, the affected tabs move to Ended with
+"Session ended. It was not recovered." Measured on 2026-12-01 by killing
+`tmux -L aterm` under a running ATerm on a private `TMUX_TMPDIR`: discovery then
+reports no server and no error, and the state check classifies each terminal as
+ended. Nothing is relaunched, and the rest of the window keeps working.
 
 ## Security model
 
@@ -244,8 +265,12 @@ git -C ~/code/myapp worktree add ~/code/myapp-feature-a feature-a
 Add `~/code/myapp-feature-a` as a project in the usual way. Two things to decide
 deliberately, which is why this is a proposal rather than a documented feature:
 
-- **Duplicates by path are refused**, so the main checkout and the worktree are
-  separate projects even though they share one repository.
+- **Duplicates by path are allowed today.** Adding two projects that point at the
+  same directory (a checkout and its worktree, or the same path twice) is not
+  refused, and both appear in the navigator with the same display name. The plan
+  item that fixes this is UX-13 (refuse a duplicate path and disambiguate
+  same-name projects); until it lands, add the worktree under a name you can tell
+  apart, or avoid both at once.
 - **Removing the project never touches the directory**, so a worktree is not
   deleted by removing its project; `git worktree remove` remains your command.
 
