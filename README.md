@@ -109,6 +109,11 @@ options there (`escape-time 10` so Escape reaches the program immediately, `stat
 inside the terminal never sees that keystroke — the app does not currently offer a way to change
 it.
 
+The server's environment is frozen when it first starts: it inherits the variables of the
+process that created it, and later changes in ATerm's own environment do not reach it. ATerm
+no longer exports `PYTHONPATH`, so a project's shell sees the value the caller had - its own
+or none - and never the application's modules.
+
 Mouse mode is deliberately off: with it on, tmux takes the drag and Ctrl+C would stop copying a
 selection and start interrupting the program. To read output that has scrolled away, use the
 prefix: **Ctrl+B then `[`** enters copy-mode, where the arrow keys/PgUp move, `q` returns, and
