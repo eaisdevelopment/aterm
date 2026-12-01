@@ -46,6 +46,21 @@ MUTATIONS = [
     ),
 ]
 
+MUTATIONS += [
+    (
+        "aterm/tmux.py",
+        '"list-panes",',
+        '"capture-pane",',
+        "no capture-pane polling",
+    ),
+    (
+        "aterm/tmux.py",
+        '"-f", "/dev/null", "start-server"]',
+        '"-f", "/dev/null", "kill-server"]',
+        "no kill-server in the application",
+    ),
+]
+
 
 def run_guard() -> subprocess.CompletedProcess:
     return subprocess.run(

@@ -69,6 +69,36 @@ def test_destroy_unattached_stays_off():
     assert match.group(1) == "off", match.group(1)
 
 
+def test_no_capture_pane_polling():
+    """A terminal is attached, never polled for its output (CLAUDE.md)."""
+    offenders = [
+        path.name for path in _sources() if "capture-pane" in _text(path)
+    ]
+    assert offenders == [], offenders
+
+
+def test_no_kill_server_in_the_application():
+    """Only a test may kill the dedicated server; the app never may."""
+    offenders = [
+        path.name for path in _sources() if "kill-server" in _text(path)
+    ]
+    assert offenders == [], offenders
+
+
+def test_pane_targets_carry_the_trailing_colon():
+    """A pane target without ':' can prefix-match the session name."""
+    text = _text(PACKAGE / "tmux.py")
+    offenders = []
+    lines = text.splitlines()
+    for number, line in enumerate(lines):
+        if '"-t"' not in line:
+            continue
+        target = "\n".join(lines[number:number + 2])
+        if '"=" + session_name' not in target and '":"' not in target:
+            offenders.append(f"tmux.py:{number + 1}")
+    assert offenders == [], offenders
+
+
 def test_no_shell_true():
     offenders = [
         path.name for path in _sources() if "shell=True" in _text(path)
