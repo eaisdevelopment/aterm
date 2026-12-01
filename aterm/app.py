@@ -58,6 +58,7 @@ from aterm.sets import (  # noqa: E402
     save_set,
 )
 from aterm.terminal import (  # noqa: E402
+    TerminalKeptError,
     TerminalTab,
     create_session_for,
     register_terminal,
@@ -1470,6 +1471,14 @@ class AtermApplication(Gtk.Application):
                 )
                 return False
             project, terminal = live
+            if isinstance(outcome, TerminalKeptError):
+                # The session exists and could not be ended, so removing the
+                # record would leave it live and untracked (SEC-11).
+                self._keep_terminal_as_unknown(project, terminal)
+                dialogs.show_error(
+                    self.window, "Could not create terminal", str(outcome)
+                )
+                return False
             if not self.tmux_path:
                 self._keep_terminal_as_unknown(project, terminal)
                 dialogs.show_error(

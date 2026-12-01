@@ -101,3 +101,55 @@ def test_a_mismatch_ends_the_session_it_cannot_track(tmp_path):
         )
 
     assert killed == ["aterm_t_1"]
+
+
+def test_a_kill_that_raises_keeps_the_record_instead_of_orphaning_it(tmp_path):
+    """SEC-11: a session that cannot be ended must stay tracked."""
+    from aterm.terminal import TerminalKeptError
+
+    def kill(_name):
+        raise RuntimeError("tmux went away")
+
+    with pytest.raises(TerminalKeptError) as info:
+        create_session_for(
+            _terminal(),
+            _project(tmp_path),
+            create_session=lambda name, target: CommandResult(0, "", ""),
+            has_session=lambda name: True,
+            pane_start_path=lambda name: str(tmp_path / "elsewhere"),
+            kill_session=kill,
+        )
+
+    assert "could not be ended" in str(info.value)
+
+
+def test_a_kill_that_fails_keeps_the_record_instead_of_orphaning_it(tmp_path):
+    from aterm.terminal import TerminalKeptError
+
+    with pytest.raises(TerminalKeptError):
+        create_session_for(
+            _terminal(),
+            _project(tmp_path),
+            create_session=lambda name, target: CommandResult(0, "", ""),
+            has_session=lambda name: True,
+            pane_start_path=lambda name: str(tmp_path / "elsewhere"),
+            kill_session=lambda name: CommandResult(1, "", "can't find session"),
+        )
+
+
+def test_a_mismatch_that_was_ended_is_a_plain_creation_error(tmp_path):
+    """The record may be removed only when the session is really gone."""
+    from aterm.terminal import TerminalCreationError
+
+    with pytest.raises(TerminalCreationError) as info:
+        create_session_for(
+            _terminal(),
+            _project(tmp_path),
+            create_session=lambda name, target: CommandResult(0, "", ""),
+            has_session=lambda name: True,
+            pane_start_path=lambda name: str(tmp_path / "elsewhere"),
+            kill_session=lambda name: CommandResult(0, "", ""),
+        )
+
+    assert not type(info.value).__name__ == "TerminalKeptError"
+    assert "started in" in str(info.value)

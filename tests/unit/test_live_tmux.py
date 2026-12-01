@@ -201,15 +201,40 @@ def test_a_hostile_directory_name_does_not_reach_the_shell(live_server, tmp_path
 
 @pytest.mark.parametrize(
     "name",
-    ["#S", "#{pane_id}", "##", "quote'\"", "tab\there", "ünïcode", "#(touch PWNED)"],
+    [
+        "#S",
+        "#{pane_id}",
+        "##",
+        "quote'\"",
+        "tab\there",
+        "ünïcode",
+        "#(touch PWNED)",
+        "line\nbreak",
+    ],
 )
 def test_an_awkward_directory_starts_exactly_there(live_server, tmp_path, name):
-    """SEC-11: the escaping is only right if the shell really starts there."""
+    """SEC-11: the escaping is only right if the shell really starts there.
+
+    The session is created through ATerm's own argv builder, not through the
+    fixture's convenience method, so the test exercises the production path -
+    including escape_format on -c.
+    """
+    import subprocess
+
+    from aterm.tmux import create_session_argv
+
     directory = tmp_path / name
     directory.mkdir()
     session = "aterm_t_awk"
 
-    live_server.new_session(session, str(directory))
+    created = subprocess.run(
+        create_session_argv(live_server.tmux, session, str(directory)),
+        capture_output=True,
+        text=True,
+        timeout=10,
+        env=dict(os.environ),
+    )
+    assert created.returncode == 0, created.stderr
 
     shown = live_server.run("display", "-p", "-t", "=" + session + ":", "#{pane_start_path}")
     assert shown.stdout.strip() == str(directory)
