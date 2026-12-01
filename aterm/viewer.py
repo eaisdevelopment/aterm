@@ -288,6 +288,11 @@ class ViewerTab:
         self.toolbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
         self.toolbar.pack_start(self.save_button, False, False, 0)
         self.toolbar.set_halign(Gtk.Align.START)
+        # show_all() re-shows children that were hidden, so a read-only viewer
+        # would get its Save button back the moment anything walked the widget
+        # tree. no-show-all leaves visibility to _set_editable, which is the
+        # only thing that knows whether this buffer may be written.
+        self.toolbar.set_no_show_all(True)
 
         self.text_view = Gtk.TextView()
         self.text_view.set_editable(self._editable)

@@ -553,6 +553,12 @@ rather than reasoned.
 The owner revised D-14 after the first implementation: ATerm still opens text files up to
 `MAX_FILE_BYTES` (16 MiB), but **only text up to `EDIT_CAP_BYTES` (1 MiB) is editable**.
 
+**Why 1 MiB and not 16.** Run 1e measured a keystroke at 10 MiB at 2.57 s with few long lines and
+5.05 s with many short ones, against 0.27-0.54 s at 1 MiB. A buffer that takes seconds to echo a
+key cannot be called editable, so the cap sits where typing stays usable and the 16 MiB limit stays
+what it always was: what ATerm will open and display. The figure is from run 1e (section above),
+not from a second machine; run 2 remains unclaimed.
+
 - Above the edit cap the viewer is read-only in every respect: the status banner names the file's
   size and the limit, `Save` is disabled, and `_record_snapshot` returns early so the undo and
   redo stacks stay empty. `save()` refuses even when called directly. Covered by

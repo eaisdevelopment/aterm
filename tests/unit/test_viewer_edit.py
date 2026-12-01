@@ -9,6 +9,7 @@ import pytest
 from gi.repository import Gtk
 
 from aterm.viewer import (
+    EDIT_CAP_BYTES,
     SaveConflictError,
     SaveError,
     SaveRefusedError,
@@ -644,5 +645,60 @@ def test_a_reload_that_shrinks_below_the_cap_restores_editing(tmp_path):
 
         assert tab.is_editable() is True
         assert tab.status_label.get_visible() is False
+    finally:
+        tab.destroy()
+
+
+def test_a_show_all_does_not_bring_back_the_toolbar_of_a_read_only_viewer(tmp_path):
+    """The same GTK trap as the reattach button: show_all() re-shows children.
+
+    A read-only viewer hides its toolbar; anything that calls show_all() on the
+    widget tree afterwards - the workspace, a test, a future container - would
+    put Save back on screen for a buffer that refuses to save.
+    """
+    path = tmp_path / "big.txt"
+    text = "x" * (EDIT_CAP_BYTES + 10)
+    path.write_text(text, encoding="utf-8")
+    tab = ViewerTab(str(path), text)
+    try:
+        assert tab.is_editable() is False
+        assert tab.toolbar.get_visible() is False
+
+        tab.widget.show_all()
+
+        assert tab.toolbar.get_visible() is False, "Save reappeared on a read-only viewer"
+    finally:
+        tab.destroy()
+
+
+def test_a_show_all_keeps_the_toolbar_of_an_editable_viewer(tmp_path):
+    path = tmp_path / "small.txt"
+    path.write_text("hello\n", encoding="utf-8")
+    tab = ViewerTab(str(path), "hello\n")
+    try:
+        tab.widget.show_all()
+
+        assert tab.toolbar.get_visible() is True
+    finally:
+        tab.destroy()
+
+
+def test_the_read_only_banner_survives_a_reload_that_stays_above_the_cap(tmp_path):
+    """A reload resets the status line; the banner has to be re-applied (D-14)."""
+    path = tmp_path / "big.txt"
+    big = "x" * (2 * 1024 * 1024)
+    path.write_text(big, encoding="utf-8")
+    tab = ViewerTab(str(path), big)
+    try:
+        assert "Read-only" in tab.status_label.get_text()
+
+        still_big = "y" * (3 * 1024 * 1024)
+        path.write_text(still_big, encoding="utf-8")
+        assert tab.apply_external_text(still_big) is True
+
+        assert tab.is_editable() is False
+        assert tab.status_label.get_visible() is True
+        assert "Read-only" in tab.status_label.get_text()
+        assert "3,145,728 bytes" in tab.status_label.get_text()
     finally:
         tab.destroy()
