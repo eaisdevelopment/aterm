@@ -333,6 +333,9 @@ def test_an_external_reload_clears_the_undo_history(tmp_path):
         assert tab.undo() is False
         assert tab.redo() is False
         assert tab.text() == "external\n"
+    finally:
+        tab.destroy()
+
 
 def test_a_file_above_the_cap_is_not_opened(tmp_path, monkeypatch):
     import aterm.viewer as viewer
@@ -440,6 +443,7 @@ def test_the_capability_check_leaves_no_watch_behind(tmp_path):
     after = len(os.listdir("/proc/self/fd"))
 
     assert after <= before + 1, "the check leaked descriptors"
+
 
 
 def test_the_edit_cap_cannot_exceed_the_open_cap():
