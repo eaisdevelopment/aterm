@@ -203,11 +203,14 @@ def test_a_missing_tmux_with_a_display_is_reported_in_a_dialog():
         stream=io.StringIO(),
     )
 
-    assert code == 0, "a missing tmux must not stop the window from opening"
+    # ATerm cannot work without tmux, so it says so and exits rather than
+    # opening a window whose every action would fail (STB-04 audit, F4b).
+    assert code == 1, "a missing tmux stops the start, and the dialog says so"
     assert len(shown) == 1
     failure = shown[0][0]
     assert failure.name == "tmux"
     assert "apt install tmux" in failure.remedy
+    assert "will close" in failure.remedy
 
 
 def test_no_dialog_is_shown_without_a_display():

@@ -78,7 +78,8 @@ def _tmux_failure() -> DependencyFailure:
         problem="was not found on PATH or in common locations.",
         remedy=(
             "Install it with 'sudo apt install tmux' (Ubuntu 24.04 provides "
-            "tmux 3.4), or add your tmux directory to PATH."
+            "tmux 3.4), or add your tmux directory to PATH. ATerm will close: "
+            "every terminal it runs is a tmux session."
         ),
     )
 
@@ -188,13 +189,15 @@ def bootstrap_environment(
         return report_failures(failures, stream=stream)
 
     # The toolkit works from here, so a missing tmux can be reported where a
-    # desktop launch will see it. Starting continues: the window opens and
-    # says what is wrong when a terminal is asked for.
+    # desktop launch will see it. ATerm cannot work without tmux - every
+    # terminal is a tmux session - so the dialog says that the app will close,
+    # and it does: exit status 1, the same as the other dependency failures.
     if resolve_tmux() is None and display_ok():
         try:
             show_dialog((_tmux_failure(),), None)
         except Exception:  # noqa: BLE001 - a dialog must never stop the start
             pass
+        return 1
     return 0
 
 

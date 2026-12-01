@@ -504,7 +504,12 @@ class AtermApplication(Gtk.Application):
 
         def respond(_bar, response):
             if response == Gtk.ResponseType.OK and on_retry is not None:
+                # Do not hide on the click: the retry may fail, and a bar that
+                # vanished would report a recovery that did not happen. A
+                # successful discovery clears it; a failed one replaces it
+                # (STB-04 audit).
                 on_retry()
+                return
             _bar.hide()
 
         bar.connect("response", respond)
@@ -578,10 +583,28 @@ class AtermApplication(Gtk.Application):
         """Build a tab per configured terminal; ``None`` means unverified."""
         for project in iter_projects(self.state):
             for terminal in project.terminals:
-                if (
-                    self.workspace.tab_for(project.id, terminal.id)
-                    is not None
-                ):
+                existing = self.workspace.tab_for(project.id, terminal.id)
+                if existing is not None:
+                    # An Unknown tab is a promise to ask again. Reconciliation
+                    # used to skip it, so a Retry that succeeded left every tab
+                    # Unknown for ever (STB-04 audit).
+                    if existing.state() != "unknown":
+                        continue
+                    if discovery is None or discovery.error:
+                        continue
+                    try:
+                        if discovery.is_live(terminal.session_name):
+                            existing.reattach()
+                        else:
+                            existing.show_ended(
+                                "Session ended. It was not recovered."
+                            )
+                    except Exception as exc:  # noqa: BLE001
+                        dialogs.show_error(
+                            self.window,
+                            "Could not restore terminal",
+                            f"{terminal.name} ({terminal.session_name}): {exc}",
+                        )
                     continue
                 try:
                     if discovery is None or discovery.error:
@@ -1686,17 +1709,26 @@ class AtermApplication(Gtk.Application):
             )
             return False
         if discovery.is_live(terminal.session_name):
-            message = f"{note}. The session is still running." if note else None
-            tab.show_detached(
-                lambda: self._reattach(project, terminal, tab),
-                message=message,
-            )
+            # Retry means "try again", not "show me a button to try again": the
+            # probe proved tmux answers, so attach now (STB-04 audit).
+            self._reattach(project, terminal, tab)
+            self._clear_bar_if_recovered()
         else:
             reason = "Session ended. It was not recovered."
             if note:
                 reason = f"{note}. The session has ended."
             tab.show_ended(reason)
         return False
+
+    def _clear_bar_if_recovered(self) -> None:
+        """Drop the degraded bar once no tab is waiting to be resolved."""
+        if self.info_bar is None:
+            return
+        for tab in self.workspace.tabs():
+            state = getattr(tab, "state", None)
+            if state is not None and state() == "unknown":
+                return
+        self.clear_info_bar()
 
     def _reattach(self, project: Project, terminal: Terminal, tab) -> None:
         if self._closing or not self.tmux_path:
