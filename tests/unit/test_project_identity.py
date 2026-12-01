@@ -171,3 +171,22 @@ def test_the_slow_realpath_check_never_runs_on_the_gtk_thread(tmp_path, monkeypa
     assert threads and all(t is not threading.main_thread() for t in threads)
     assert len(app.state.groups[0].projects) == 1, "the duplicate is still refused"
 
+
+
+def test_two_adds_started_together_add_the_directory_once(tmp_path, monkeypatch):
+    """Each duplicate check sees the state before the other add completes."""
+    app, _project, _first = _app(tmp_path)
+    errors = _errors(monkeypatch)
+    second = tmp_path / "billing"
+    second.mkdir()
+
+    class _NoDuplicate:
+        def result(self):
+            return None  # the worker ran before either add reached the state
+
+    app._finish_add_project(_NoDuplicate(), str(second), "g_1")
+    app._finish_add_project(_NoDuplicate(), str(second), "g_1")
+
+    paths = [os.path.normpath(p.path) for p in app.state.groups[0].projects]
+    assert paths.count(os.path.normpath(str(second))) == 1
+    assert errors, "the second add must be refused, not silently dropped"

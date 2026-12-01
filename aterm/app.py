@@ -927,6 +927,22 @@ class AtermApplication(Gtk.Application):
                 f"{group_name!r}.",
             )
             return False
+        # The worker's check is honest but not enough: two adds started in quick
+        # succession each take their snapshot before the other has reached the
+        # state, so both pass. Re-check the current state here, cheaply, by
+        # normalized path - no realpath, which would stat the filesystem on the
+        # GTK thread (UX-13 audit).
+        wanted = os.path.normpath(path)
+        for group in self.state.groups:
+            for existing in group.projects:
+                if os.path.normpath(existing.path) == wanted:
+                    dialogs.show_error(
+                        self.window,
+                        "Project already added",
+                        f"{existing.path} is already the project "
+                        f"{existing.name!r} in the group {group.name!r}.",
+                    )
+                    return False
         self._add_project_checked(path, group_id)
         return False
 
