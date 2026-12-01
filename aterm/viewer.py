@@ -30,9 +30,12 @@ class ViewerError(Exception):
 
 # One number for the cap: D-14(a1) was decided by the owner 2026-12-01, so this
 # line is the answer, not a placeholder (STB-06).
-# Undo keeps as many snapshots as fit in this budget, newest first; the newest
-# is always kept so undo still works on a file at the cap.
-UNDO_BYTES_LIMIT = 8 * 1024 * 1024
+MAX_FILE_BYTES = 16 * 1024 * 1024
+# The undo budget is the file cap itself, with no exception. Any single
+# snapshot is at most one file, so "the newest snapshot is always kept" can
+# never break the bound: the total stays <= MAX_FILE_BYTES whether one
+# snapshot or many are held (STB-06 audit, D-14(a2)).
+UNDO_BYTES_LIMIT = MAX_FILE_BYTES
 
 
 class SaveError(Exception):
@@ -102,9 +105,12 @@ def read_text_file(path: str) -> str:
         remaining = MAX_FILE_BYTES + 1
         while remaining > 0:
             chunk = os.read(fd, remaining)
-            if not chunk:
-                break
             chunks.append(chunk)
+            if len(chunk) < remaining:
+                # A short read means the file has no more to give; asking again
+                # would request bytes beyond cap + 1 in total, which is the
+                # promise this loop exists to keep.
+                break
             remaining -= len(chunk)
         os.close(fd)
         fd = -1
@@ -206,8 +212,8 @@ class Debouncer:
 
 # D-14 decided by the owner 2026-12-01: editable up to the cap; EDIT_CAP_BYTES
 # stays equal to MAX_FILE_BYTES; PRF-01 (0.3.0) addresses the first-keystroke-
-# after-pause relayout.
-MAX_FILE_BYTES = 16 * 1024 * 1024
+# after-pause relayout. MAX_FILE_BYTES itself is defined with the undo budget
+# above, so the two cannot drift apart.
 EDIT_CAP_BYTES = MAX_FILE_BYTES
 
 
@@ -419,12 +425,10 @@ class ViewerTab:
         self._undo_sizes.append(size)
         del self._undo_stack[: -self.UNDO_LIMIT]
         del self._undo_sizes[: -self.UNDO_LIMIT]
-        while (
-            len(self._undo_stack) > 1
-            and sum(self._undo_sizes) > UNDO_BYTES_LIMIT
-        ):
-            # Oldest first, and never the newest: one undo must survive on a
-            # file at the cap (STB-06 a2).
+        while self._undo_stack and sum(self._undo_sizes) > UNDO_BYTES_LIMIT:
+            # Oldest first. No exception for the newest: a snapshot can never
+            # exceed the cap, and the budget is the cap, so pruning alone keeps
+            # the total inside the bound (STB-06 audit).
             self._undo_stack.pop(0)
             self._undo_sizes.pop(0)
         self._redo_stack.clear()

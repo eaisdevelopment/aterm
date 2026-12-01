@@ -23,7 +23,9 @@ pytestmark = pytest.mark.skipif(not _display_available(), reason="no display ava
 
 def test_the_cap_is_one_constant():
     assert MAX_FILE_BYTES == 16 * 1024 * 1024
-    assert UNDO_BYTES_LIMIT > 0
+    # The undo budget is the cap itself, so no snapshot can ever sit above it
+    # (STB-06 audit: an exception for the newest snapshot broke the bound).
+    assert UNDO_BYTES_LIMIT == MAX_FILE_BYTES
 
 
 def test_a_file_over_the_cap_is_refused_on_open(tmp_path):
@@ -56,8 +58,8 @@ def test_the_undo_stack_is_bounded_by_bytes_not_only_count(tmp_path):
         for _ in range(20):
             buffer.insert(buffer.get_end_iter(), "y")
 
-        total = sum(len(entry) for entry in tab._undo_stack)
-        assert total <= UNDO_BYTES_LIMIT + len(body), total
+        total = sum(len(entry.encode("utf-8")) for entry in tab._undo_stack)
+        assert total <= UNDO_BYTES_LIMIT, total
         assert len(tab._undo_stack) < 20
         # The newest snapshot survives, so one undo still works on a big file.
         assert tab._undo_stack
@@ -81,3 +83,30 @@ def test_a_reload_of_an_oversized_file_is_refused(tmp_path, monkeypatch):
         assert tab.text() == "small\n", "the buffer must not be replaced with a refused file"
     finally:
         tab.destroy()
+
+
+def test_the_open_read_never_requests_more_than_cap_plus_one(tmp_path, monkeypatch):
+    """A buffered reader asks for more than it was told to (STB-06 audit).
+
+    The promise is about the bytes requested, not the bytes returned, so this
+    records every os.read size and the running total.
+    """
+    import os
+
+    monkeypatch.setattr("aterm.viewer.MAX_FILE_BYTES", 1024)
+    path = tmp_path / "log.txt"
+    path.write_text("x" * 64, encoding="utf-8")
+    requested = []
+    real_read = os.read
+
+    def recording_read(fd, count):
+        requested.append(count)
+        return real_read(fd, count)
+
+    monkeypatch.setattr("aterm.viewer.os.read", recording_read)
+
+    read_text_file(str(path))
+
+    assert requested, "the reader read through os.read"
+    assert all(size <= 1024 + 1 for size in requested), requested
+    assert sum(requested) <= 1024 + 1, requested
