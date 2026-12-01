@@ -292,7 +292,13 @@ class ViewerTab:
         # would get its Save button back the moment anything walked the widget
         # tree. no-show-all leaves visibility to _set_editable, which is the
         # only thing that knows whether this buffer may be written.
+        #
+        # The catch, found in audit: no-show-all also stops show_all()
+        # descending into the toolbar, so Save is never shown by it. The button
+        # is therefore shown explicitly when the viewer is editable, and the
+        # window-level show_all() can neither hide nor resurrect it.
         self.toolbar.set_no_show_all(True)
+        self.save_button.show()
 
         self.text_view = Gtk.TextView()
         self.text_view.set_editable(self._editable)
@@ -400,6 +406,10 @@ class ViewerTab:
         self.text_view.set_editable(editable)
         self.text_view.set_cursor_visible(editable)
         self.toolbar.set_visible(editable)
+        if editable:
+            # See the note at construction: no-show-all means the button inside
+            # is never shown by show_all(), so it is shown here.
+            self.save_button.show()
         if not editable:
             self._undo_stack.clear()
             self._redo_stack.clear()
