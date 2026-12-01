@@ -25,7 +25,15 @@ for n in "$@"; do
   for _ in $(seq 1 60); do
     case "$ci" in ""|*PENDING*|*IN_PROGRESS*|*QUEUED*|*EXPECTED*) sleep 15; ci=$(pr_ci "$n");; *) break;; esac
   done
-  echo "#$n ($head): $mergeable, CI $ci"
+  # The SDLC gate: acodex must have passed this exact head (scripts/ops/qa-pass.sh).
+  sha=$(gh pr view "$n" -R "$OPS_REPO" --json headRefOid --jq .headRefOid)
+  qa=$(gh api "repos/$OPS_REPO/commits/$sha/status" \
+    --jq '[.statuses[] | select(.context == "qa/acodex")][0].state // "missing"')
+  echo "#$n ($head @ ${sha:0:7}): $mergeable, CI $ci, qa/acodex $qa"
+  if [ "$qa" != success ]; then
+    echo "stop at #$n: no acodex PASS on ${sha:0:7}"
+    exit 2
+  fi
   if [ "$mergeable" != MERGEABLE ] || [ "$ci" != SUCCESS ]; then
     echo "stop at #$n"
     exit 2
