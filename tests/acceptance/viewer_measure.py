@@ -25,10 +25,12 @@ gi.require_version("Vte", "2.91")
 
 from gi.repository import GLib  # noqa: E402
 
-from aterm.viewer import ViewerTab, read_text_file  # noqa: E402
+from aterm.viewer import ViewerError, ViewerTab, read_text_file  # noqa: E402
 
 TIMEOUT = 120.0
-SIZES = (1, 10, 50)
+SIZES = tuple(
+    int(value) for value in (os.environ.get("PRF07_SIZES", "1,10,50").split(","))
+)
 # PRF-07 asks for both file shapes the plan names: a few very long lines, and
 # many short ones. The viewer lays out one paragraph per line, so the shape is
 # a real variable and not a detail.
@@ -76,7 +78,15 @@ def one_size(mebibytes: int, shape: str) -> dict:
     def open_it():
         content["text"] = read_text_file(path)
 
-    result["read"] = timed("read", open_it)
+    try:
+        result[ "read"] = timed("read", open_it)
+    except ViewerError as exc:
+        # The STB-06 cap is in: an over-cap file is refused at open, and saying
+        # so is the measurement, not a failure (PRF-07 run 2).
+        result["read"] = f"refused: {exc}".split(": ", 1)[-1]
+        result["open (set_text)"] = "not attempted"
+        result["keystroke"] = "not attempted"
+        return result
 
     tab = {}
 
@@ -127,6 +137,37 @@ def one_size(mebibytes: int, shape: str) -> dict:
     return result
 
 
+def refusal_on_reload(mebibytes: int = 50) -> str:
+    """Open a small file, grow it past the cap, reload, and report what happens."""
+    directory = tempfile.mkdtemp(prefix="aterm-prf07-reload-")
+    path = os.path.join(directory, "log.txt")
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write("small\n")
+    viewer = ViewerTab(path, "small\n")
+    before = viewer.text()
+    line = SHAPES["many short lines"]
+    with open(path, "w", encoding="utf-8") as handle:
+        written = 0
+        while written < mebibytes * 1024 * 1024:
+            handle.write(line)
+            written += len(line)
+    viewer.reload()
+    deadline = time.monotonic() + TIMEOUT
+    status = ""
+    while time.monotonic() < deadline:
+        while GLib.MainContext.default().pending():
+            GLib.MainContext.default().iteration(False)
+        status = viewer.status_label.get_text() or ""
+        if "too large" in status:
+            break
+        time.sleep(0.01)
+    kept = viewer.text() == before
+    viewer.destroy()
+    return (
+        f"reload of a {mebibytes} MiB file: status={status!r}, buffer kept={kept}"
+    )
+
+
 def main() -> None:
     rows = [one_size(size, shape) for shape in SHAPES for size in SIZES]
     columns = [
@@ -138,6 +179,9 @@ def main() -> None:
     print("|" + "|".join(["---"] * len(columns)) + "|")
     for row in rows:
         print("| " + " | ".join(row.get(column, "") for column in columns) + " |")
+    print()
+    print("inotify watches held:", _inotify_watches())
+    print(refusal_on_reload())
 
 
 def _inotify_watches() -> int:
