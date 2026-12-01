@@ -189,3 +189,52 @@ def test_type_ahead_never_focuses_a_terminal(tmp_path):
 
     assert tab2.calls == 0, "type-ahead must not focus the matched project's terminal"
     assert app.state.selected_project_id == p2.id
+
+
+def test_attaching_while_the_grid_is_open_focuses_the_grid(tmp_path, monkeypatch):
+    """A tab the grid does not show must not take the keyboard (STB-02)."""
+    from aterm.app import create_application
+    from aterm.config import save_config
+    from aterm.model import AppState, Group, Project, Terminal
+
+    app = create_application("/usr/bin/true")
+    project = Project(id="p_1", name="One", path=str(tmp_path), terminals=[])
+    group = Group(id="g_1", name="G", projects=[project])
+    app.state = AppState(groups=[group])
+    app.state.selected_project_id = project.id
+    save_config(app.config_path, app.state) if False else None
+    app.show_group_grid(group.id)
+    terminal = Terminal(id="t_new", name="New", session_name="aterm_t_new")
+    project.terminals.append(terminal)
+    focused = []
+    monkeypatch.setattr(
+        app.workspace, "focus_grid_available", lambda tab=None: focused.append(tab)
+    )
+    monkeypatch.setattr("aterm.app.TerminalTab", _FakeTerminalTab)
+
+    app._attach_terminal(project, terminal)
+
+    assert focused and focused[0].terminal.id == "t_new"
+
+
+class _FakeTerminalTab:
+    def __init__(self, project, terminal, tmux_path, on_exit=None, on_spawn_failed=None):
+        self.project = project
+        self.terminal = terminal
+        self.widget = Gtk.Label(label=terminal.name)
+        self.on_spawn_failed = on_spawn_failed
+
+    def attach(self):
+        return None
+
+    def grab_focus(self):
+        return None
+
+    def state(self):
+        return "terminal"
+
+    def destroy(self):
+        return None
+
+    def disconnect_handlers(self):
+        return None

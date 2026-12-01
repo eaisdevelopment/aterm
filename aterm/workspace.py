@@ -125,6 +125,23 @@ class Workspace(Gtk.Stack):
         """Register a callback run after the grid is left, by any route."""
         self._on_grid_exit = callback
 
+    def focus_grid_available(self, preferred=None) -> None:
+        """Give the keyboard to something the grid is actually showing.
+
+        A tab created while the grid is on screen is not the visible page, so
+        focusing it leaves focus nowhere at all. Prefer the new terminal's own
+        widget when the grid has mapped it, otherwise the first mapped cell,
+        and the grid's own button as a last resort (STB-02, CRIT-08).
+        """
+        if preferred is not None and preferred.widget.get_mapped():
+            preferred.grab_focus()
+            return
+        for _title, widget, _frame in self._grid.cells:
+            if widget.get_mapped():
+                widget.grab_focus()
+                return
+        self._grid.close_button.grab_focus()
+
     def grid_active(self) -> bool:
         return self._grid_group is not None
 
