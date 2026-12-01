@@ -874,6 +874,13 @@ class AtermApplication(Gtk.Application):
     def add_project_path(
         self, path: str, group_id: str | None = None
     ) -> bool:
+        """Schedule the duplicate check, then add or refuse (UX-13).
+
+        ``os.path.realpath`` can block on a hung FUSE or network mount — this
+        repository itself lives on Nextcloud — so the comparison runs in a
+        worker and the decision is taken on the GTK thread. False means the
+        path is unusable; the duplicate verdict arrives in the completion.
+        """
         if not os.path.isdir(path):
             dialogs.show_error(
                 self.window,
@@ -882,20 +889,42 @@ class AtermApplication(Gtk.Application):
             )
             return False
 
-        # One directory is one project: the same realpath may not appear twice,
-        # and a symlink to an existing project is the same directory (UX-13).
-        wanted = os.path.realpath(path)
-        for group in self.state.groups:
-            for existing in group.projects:
-                if os.path.realpath(existing.path) == wanted:
-                    dialogs.show_error(
-                        self.window,
-                        "Project already added",
-                        f"{existing.path} is already the project "
-                        f"{existing.name!r} in the group {group.name!r}.",
-                    )
-                    return False
+        snapshot = [
+            (group.name, project.id, project.path)
+            for group in self.state.groups
+            for project in group.projects
+        ]
+        self._run_background(
+            lambda: find_duplicate_project(snapshot, path),
+            self._finish_add_project,
+            path,
+            group_id,
+        )
+        return True
 
+    def _finish_add_project(self, future, path: str, group_id: str | None) -> bool:
+        if self._closing:
+            return False
+        try:
+            duplicate = future.result()
+        except Exception as exc:  # noqa: BLE001 - report, do not add
+            dialogs.show_error(self.window, "Cannot add project", str(exc))
+            return False
+        if duplicate is not None:
+            group_name, project_id, project_path = duplicate
+            existing = find_project(self.state, project_id)
+            name = existing.name if existing is not None else project_id
+            dialogs.show_error(
+                self.window,
+                "Project already added",
+                f"{project_path} is already the project {name!r} in the group "
+                f"{group_name!r}.",
+            )
+            return False
+        self._add_project_checked(path, group_id)
+        return False
+
+    def _add_project_checked(self, path: str, group_id: str | None) -> bool:
         name = os.path.basename(os.path.normpath(path)) or path
         try:
             project = Project(
@@ -1824,6 +1853,20 @@ class AtermApplication(Gtk.Application):
         future.add_done_callback(
             lambda completed: GLib.idle_add(on_done, completed, *args)
         )
+
+
+def find_duplicate_project(snapshot, path: str):
+    """The project occupying the same real directory, if any.
+
+    Pure and slow on purpose: ``os.path.realpath`` resolves symlinks with
+    syscalls that can hang on a stalled mount, so this is called from a worker
+    and never from the GTK thread (UX-13 audit).
+    """
+    wanted = os.path.realpath(path)
+    for group_name, project_id, project_path in snapshot:
+        if os.path.realpath(project_path) == wanted:
+            return group_name, project_id, project_path
+    return None
 
 
 def create_application(tmux_path: str | None = None) -> AtermApplication:
