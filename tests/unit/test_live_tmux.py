@@ -11,6 +11,7 @@ import os
 import signal
 import subprocess
 import time
+from contextlib import suppress
 
 import pytest
 
@@ -55,18 +56,33 @@ def test_a_session_and_its_pane_survive_the_client_being_sigkilled(
     )
     try:
         # Without this the test would pass if the client never attached at all.
-        attached = ""
-        for _ in range(20):
-            attached = live_server.run("list-clients", "-t", "=" + name).stdout.strip()
-            if attached:
+        deadline = time.monotonic() + 5.0
+        while (remaining := deadline - time.monotonic()) > 0:
+            if client.poll() is not None:
+                pytest.fail(
+                    f"tmux attach client exited with status {client.returncode} "
+                    "before attaching"
+                )
+            try:
+                clients = live_server.run(
+                    "list-clients", "-t", "=" + name, timeout=remaining
+                )
+            except subprocess.TimeoutExpired:
+                pytest.fail("tmux list-clients timed out while waiting for the client to attach")
+            if clients.returncode == 0 and clients.stdout.strip():
                 break
-            time.sleep(0.1)
-        assert attached, "no client attached, so the SIGKILL proves nothing"
-        os.killpg(os.getpgid(client.pid), signal.SIGKILL)
-        client.wait(timeout=10)
+            remaining = deadline - time.monotonic()
+            if remaining > 0:
+                time.sleep(min(0.1, remaining))
+        else:
+            pytest.fail("no client attached within 5 seconds, so the SIGKILL proves nothing")
+        os.killpg(client.pid, signal.SIGKILL)
+        assert client.wait(timeout=10) == -signal.SIGKILL
     finally:
         if client.poll() is None:
-            os.killpg(os.getpgid(client.pid), signal.SIGKILL)
+            with suppress(ProcessLookupError):
+                os.killpg(client.pid, signal.SIGKILL)
+            client.wait(timeout=10)
 
     assert live_server.has_session(name) is True
     assert live_server.pane_pid(name) == pid
