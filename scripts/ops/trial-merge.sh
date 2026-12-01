@@ -38,7 +38,14 @@ if [ "$run_tests" = 1 ]; then
   need xvfb-run dbus-run-session
   export XDG_CONFIG_HOME="$tmp/config" TMUX_TMPDIR="$tmp/tmux"
   mkdir -p "$XDG_CONFIG_HOME" "$TMUX_TMPDIR"
+  log="$tmp/pytest.log"
+  set +e
   (cd "$wt" && xvfb-run -a -s "-screen 0 1600x1000x24" dbus-run-session -- \
-    python3 -m pytest -q -p no:cacheprovider 2>&1 | grep -E '^[0-9]+ (passed|failed)|FAILED|ERROR' )
+    python3 -m pytest -q -p no:cacheprovider >"$log" 2>&1)
+  status=$?
+  set -e
+  grep -E '^(FAILED|ERROR) ' "$log" || true
+  tail -n 1 "$log"
+  [ "$status" -eq 0 ] || { echo "suite FAILED (exit $status)"; exit 1; }
 fi
 exit $(( conflicts > 0 ? 2 : 0 ))
