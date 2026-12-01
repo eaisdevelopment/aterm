@@ -324,6 +324,36 @@ Consequences: a local red run of those three tests says nothing about the code, 
 or raising `fs.inotify.max_user_watches` restores them. They are not to be "fixed" here; CI
 (`.github/workflows/tests.yml`) exercises them on every push and fails on any skip.
 
+## Viewer cost by file size, before the size cap (PRF-07 run 1, 2026-12-01)
+
+Measured on `97aa2b2`, the revision before STB-06 lands. Nothing here is a budget or a promise;
+it is what the code does today, so that the cap in STB-06 is chosen against numbers.
+
+Method: one process per size, so peak RSS is attributable and the large case cannot distort the
+small ones. Each file is plain 65-byte lines. "Open" is the disk read plus constructing the
+viewer and filling its buffer, which is what opening a file does across the worker and the GTK
+thread. "First keystroke" is the interval between the key arriving and the buffer accepting it.
+"Reload" is the same read again plus applying the text, as an external change does. "Save" is a
+save of a buffer with 21 characters typed into it. Peak RSS is `VmHWM` after twenty typing pauses,
+with the undo stack at its twenty entries.
+
+| Size | Open | First keystroke | Reload | Save | Peak RSS |
+|---|---|---|---|---|---|
+| 1 MiB | 0.105 s (read 0.001 + build 0.104) | 5.8 ms | 0.023 s | 0.002 s | 67 MiB |
+| 10 MiB | 0.268 s (read 0.013 + build 0.255) | 53.6 ms | 0.207 s | 0.016 s | 317 MiB |
+| 50 MiB | 1.131 s (read 0.064 + build 1.067) | 287 ms | 1.370 s | 0.235 s | 1,377 MiB |
+
+Environment: X11 under Xvfb `:99` (`xvfb-run -a -s "-screen 0 1600x1000x24"`), Python 3.12.3,
+GTK 3.24.41, VTE 0.76.0. inotify was healthy at the time: 1,495,490 of 2,097,152 watches in use,
+so the monitor tests were not environment-blocked.
+
+**The cliff, stated plainly.** Peak RSS grows far faster than the file: about 26× at 50 MiB,
+because the undo stack holds twenty full copies of the buffer alongside the buffer itself and the
+text last saved. Keystroke latency grows with the file too - 287 ms at 50 MiB, against 5.8 ms at
+1 MiB - because the dirty check compares the whole buffer with the saved text on every change.
+Both are what STB-06's 16 MiB cap and byte-bounded undo are meant to bound, and run 2 measures
+the cap against this table.
+
 ## Constitution compliance summary
 
 - **I. Scope:** editing and saving were added by owner approval and supersede §1.2's "code
