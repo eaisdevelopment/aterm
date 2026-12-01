@@ -515,6 +515,39 @@ audit found missing: the commit, the machine's inotify state, and peak RSS per s
 - **This is run 1d, not run 2.** It repeats run 1's host. The audit reserved "run 2" for a
   different machine, and this section does not claim it.
 
+## Large-file viewer measurement, run 1e - the cap at 16 MiB, and refusal on RELOAD (PRF-07, 2026-12-01)
+
+Same host and script as run 1d, at commit `b53d835` (main after STB-06 and ARC-50). Run 1d measured
+the cap on **open**; this run adds what was still missing - the cap on **reload** - and repeats the
+timed rows on the current main.
+
+| MiB | read | open (set_text) | keystroke (few long lines / many short) | reload | save | peak RSS | commit | inotify |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 0.00 s | 0.04 s | 0.27 s / 0.54 s | 0.01 s / 0.02 s | 0.00 s | 53,328 / … kB | `b53d835` | 6,497 watches held, quota free |
+| 10 | 0.01 s | 0.08 s / 0.11 s | 2.57 s / 5.05 s | 0.07 s / 0.16 s | 0.01 s | 120,408 / 169,548 kB | `b53d835` | 6,497 watches held, quota free |
+| 50 | **refused: "52,429,104 bytes is above the 16 MiB limit ATerm will open"** | — | — | — | — | — | `b53d835` | 6,497 watches held, quota free |
+
+**The piece run 1d could not show - reload is refused, and the buffer survives.** A viewer opened
+on a 1 MiB file, the file then grown past the cap on disk, and `reload()` called, reports:
+
+```
+/tmp/…/log.txt: the file is too large for ATerm (16777217 bytes; the limit is 16777216).
+The buffer keeps what was open.
+```
+
+and `text()` is unchanged afterwards (`buffer kept=True`). So an external process appending to a
+file the user is reading cannot push the viewer past the cap: the reload is refused with an
+explanation and the open text stays. That is the reload half of the STB-06 promise, measured
+rather than reasoned.
+
+- **Typing is unchanged in kind.** 0.27-0.54 s at 1 MiB and 2.57-5.05 s at 10 MiB, both shapes.
+  Across runs 1, 1b, 1c, 1d and 1e the same measurement has spread more than 2x, so these say
+  "about half a second" and "a few seconds", not precise figures. The direction is consistent.
+- **Memory follows the file.** 53 MB at 1 MiB, 120-170 MB at 10 MiB; the two shapes differ because
+  paragraph layout differs, not because of the snapshot stack, whose budget is bytes.
+- **Still not run 2.** This repeats run 1's host, as 1b-1d did; the audit reserved "run 2" for a
+  different machine, and this section does not claim it.
+
 ## Constitution compliance summary
 
 - **I. Scope:** editing and saving were added by owner approval and supersede §1.2's "code
