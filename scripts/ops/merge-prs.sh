@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Merge PRs in the given order, stopping at the first one that is not clean.
+#   scripts/ops/merge-prs.sh 12 14 19 ...
+# A PR merges only when GitHub says MERGEABLE and every CI check is SUCCESS.
+# After each merge, any open PR stacked on the merged branch is retargeted to
+# main, so a stacked child never merges into a branch that is already merged.
+# Exit status: 0 all merged, 2 stopped at an unclean PR, 1 error.
+source "$(dirname "$0")/_lib.sh"
+need gh
+
+[ $# -gt 0 ] || die "usage: $0 PR [PR...]"
+
+for n in "$@"; do
+  state=$(gh pr view "$n" -R "$OPS_REPO" --json state --jq .state)
+  if [ "$state" = MERGED ]; then note "#$n already merged"; continue; fi
+  [ "$state" = OPEN ] || die "#$n is $state"
+
+  head=$(gh pr view "$n" -R "$OPS_REPO" --json headRefName --jq .headRefName)
+  base=$(gh pr view "$n" -R "$OPS_REPO" --json baseRefName --jq .baseRefName)
+  [ "$base" = main ] || { echo "#$n targets $base, not main: retarget or merge its base first"; exit 2; }
+
+  mergeable=$(pr_mergeable "$n")
+  ci=$(pr_ci "$n")
+  echo "#$n ($head): $mergeable, CI $ci"
+  if [ "$mergeable" != MERGEABLE ] || [ "$ci" != SUCCESS ]; then
+    echo "stop at #$n"
+    exit 2
+  fi
+
+  gh pr merge "$n" -R "$OPS_REPO" --merge >/dev/null
+  echo "merged #$n"
+
+  # Retarget children stacked on the branch that just merged.
+  for child in $(gh pr list -R "$OPS_REPO" --state open --base "$head" --json number --jq '.[].number'); do
+    "$(dirname "$0")/retarget-pr.sh" "$child" main
+  done
+done
