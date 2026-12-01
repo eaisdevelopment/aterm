@@ -318,3 +318,33 @@ def test_renaming_a_terminal_does_not_move_the_file_tree_or_the_grid(
 
     assert roots == []
     assert exited == []
+
+
+def test_a_click_outrun_by_another_switch_does_not_steal_focus(tmp_path, monkeypatch):
+    """C-01 audit: the deferred focus must check what is on screen now.
+
+    The notebook of a project that is no longer shown still reports a current
+    page, so the notebook check alone lets a click that the user has already
+    moved past take the keyboard - possibly in a terminal they cannot see.
+    """
+    app, project1, project2 = _app(tmp_path)
+    _view, _tab1, tab2 = _focus_counts(app, project1, project2)
+    _pointer_mask(monkeypatch, app, Gdk.ModifierType.BUTTON1_MASK)
+
+    _move_cursor_to(app, "p_2")  # a click selects p_2; its focus is deferred
+    app.workspace.show_project("p_1")  # the user moves on before the idle runs
+    _pump()
+
+    assert tab2.focus_count == 0
+
+
+def test_a_click_outrun_by_the_grid_does_not_steal_focus(tmp_path, monkeypatch):
+    app, project1, project2 = _app(tmp_path)
+    _view, _tab1, tab2 = _focus_counts(app, project1, project2)
+    _pointer_mask(monkeypatch, app, Gdk.ModifierType.BUTTON1_MASK)
+
+    _move_cursor_to(app, "p_2")
+    app.show_group_grid("g_1")  # the grid takes over before the idle runs
+    _pump()
+
+    assert tab2.focus_count == 0

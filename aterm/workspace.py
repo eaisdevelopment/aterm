@@ -486,6 +486,11 @@ def _focus_once(workspace, project_id, entry) -> bool:
     best do nothing and at worst touch a destroyed object and emit a GTK
     warning, which the launch check treats as a failure (C-01 audit).
     """
+    # What is on screen now, not what was on screen when the click happened:
+    # another project or the grid may have taken over while this waited in the
+    # idle queue, and the old notebook still reports a current page (C-01 audit).
+    if workspace.visible_project_id() != project_id or workspace.grid_active():
+        return False
     current = workspace._projects.get(project_id)
     if current is None or entry.page.get_parent() is not current.notebook:
         return False
