@@ -48,3 +48,20 @@ GTK's urgency hint stayed false. X11 reported neither a WM urgency flag nor
 `_NET_WM_STATE_DEMANDS_ATTENTION`. ATerm's title and tab labels stayed the
 same. The X11 audible bell request was measured under Xvfb. Physical sound was
 unverified.
+
+## Known BEL on native Wayland
+
+The same ATerm code and VTE build ran on headless Sway 1.9 with Xwayland
+disabled and `DISPLAY` unset. GTK reported `GdkWaylandDisplay`. Both commands
+ran in a real attached shell with the VTE widget mapped. `tmux pipe-pane`
+captured the shell's output bytes.
+
+| Shell output | Standalone BEL bytes | VTE `bell` signals |
+|---|---:|---:|
+| Text marker only | 0 | 0 |
+| `printf '\aRSH02_CONTROL\n'` | 1 | 1 |
+
+GTK's urgency hint stayed false, and the window title and tab label stayed the
+same. VTE had `audible-bell` enabled. The control measured VTE's signal, and
+physical sound was unverified. The Claude Code and Codex measurements above
+were on X11.
