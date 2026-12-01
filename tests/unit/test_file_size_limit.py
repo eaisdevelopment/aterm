@@ -34,7 +34,7 @@ def test_a_file_over_the_cap_is_refused_on_open(tmp_path):
     with pytest.raises(ViewerError) as info:
         read_text_file(str(path))
 
-    assert "too large" in str(info.value).lower()
+    assert "above the" in str(info.value).lower()
 
 
 def test_a_file_at_the_cap_is_still_read(tmp_path):
