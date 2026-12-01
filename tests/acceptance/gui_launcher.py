@@ -22,6 +22,10 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk
 
+from _guard import require_isolated_environment  # noqa: E402
+
+require_isolated_environment(__file__)
+
 from aterm.app import create_application  # noqa: E402
 from aterm.tmux import resolve_tmux_path  # noqa: E402
 

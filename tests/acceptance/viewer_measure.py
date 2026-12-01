@@ -168,6 +168,9 @@ def refusal_on_reload(mebibytes: int = 50) -> str:
     )
 
 
+from _guard import require_isolated_environment  # noqa: E402
+
+
 def main() -> None:
     rows = [one_size(size, shape) for shape in SHAPES for size in SIZES]
     columns = [
@@ -227,5 +230,6 @@ def host_state() -> str:
 
 
 if __name__ == "__main__":
+    require_isolated_environment(__file__)
     print(host_state())
     main()
