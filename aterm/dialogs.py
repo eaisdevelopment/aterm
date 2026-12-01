@@ -112,6 +112,56 @@ def show_error(parent, title: str, detail: str) -> None:
     dialog.destroy()
 
 
+def load_layout_labels(save_first: bool) -> tuple[str, str | None]:
+    """Labels for the load dialog: (plain action, save-first action or None).
+
+    With saving first offered, the plain button says what it does - load
+    without saving - because "Load Layout" beside "Save Current Layout and
+    Load" reads as a second way to do the same thing (acodex finding).
+    """
+    if save_first:
+        return "Load Without Saving", "Save Current Layout and Load"
+    return "Load Layout", None
+
+
+def ask_load_layout(
+    parent, title: str, detail: str, save_first: bool = False
+) -> str | None:
+    """Ask how to load a layout, with the safest action as the default.
+
+    Returns "save" for "Save Current Layout and Load", "load" for a plain load,
+    and None for Cancel. ``save_first`` is true when a live terminal that the
+    target layout omits is not recorded in any saved layout, so loading could
+    leave a running agent with no way back to it.
+    """
+    dialog = Gtk.MessageDialog(
+        transient_for=parent,
+        modal=True,
+        destroy_with_parent=True,
+        message_type=Gtk.MessageType.WARNING,
+        buttons=Gtk.ButtonsType.NONE,
+        text=title,
+        secondary_text=detail,
+    )
+    plain_label, confirm_label = load_layout_labels(save_first)
+    dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+    dialog.add_button(plain_label, Gtk.ResponseType.OK)
+    save_response = Gtk.ResponseType.NONE
+    if confirm_label is not None:
+        save_response = Gtk.ResponseType.APPLY
+        dialog.add_button(confirm_label, Gtk.ResponseType.APPLY)
+        dialog.set_default_response(Gtk.ResponseType.APPLY)
+    else:
+        dialog.set_default_response(Gtk.ResponseType.OK)
+    response = dialog.run()
+    dialog.destroy()
+    if response == save_response:
+        return "save"
+    if response == Gtk.ResponseType.OK:
+        return "load"
+    return None
+
+
 def confirm(parent, title: str, detail: str, ok_label: str = "OK") -> bool:
     """Ask for explicit confirmation; Cancel is the default."""
     dialog = Gtk.MessageDialog(

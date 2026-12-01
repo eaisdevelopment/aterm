@@ -294,6 +294,31 @@ def test_a_failed_save_keeps_the_current_layout(tmp_path, monkeypatch):
     ] == ["One", "Two"]
 
 
+def _inline(app, monkeypatch):
+    """Run the process query immediately, as the dialog path expects."""
+
+    class _Done:
+        def __init__(self, value=None, error=None):
+            self._value, self._error = value, error
+
+        def result(self):
+            if self._error:
+                raise self._error
+            return self._value
+
+    def runner(work, done, *args):
+        try:
+            value = work()
+        except Exception as exc:  # noqa: BLE001 - the app handles it
+            done(_Done(error=exc), *args)
+            return
+        done(_Done(value=value), *args)
+
+    monkeypatch.setattr(app, "_run_background", runner)
+    # The query itself is exercised separately; here it returns no processes.
+    monkeypatch.setattr(app, "_query_many_processes", lambda names: {})
+
+
 class _LiveTab:
     """A terminal tab whose session is running."""
 
@@ -325,11 +350,12 @@ def test_the_load_confirmation_names_the_live_terminals_it_will_hide(
         project, terminal, _LiveTab(), on_close=lambda *_: None
     )
     saved = save_set(app.config_path, "Other", _state("New", "p_9", "/tmp/nine"))
+    _inline(app, monkeypatch)
     seen = []
     monkeypatch.setattr(
         app_module.dialogs,
-        "confirm",
-        lambda window, title, detail, action: seen.append((title, detail)) or False,
+        "ask_load_layout",
+        lambda window, title, detail, save_first: seen.append((title, detail)) or None,
     )
 
     app.on_load_set(saved.id, "Other")
@@ -338,3 +364,172 @@ def test_the_load_confirmation_names_the_live_terminals_it_will_hide(
     title, detail = seen[0]
     assert "1 live terminal" in detail
     assert "keep running" in detail
+
+
+class _LiveTab:
+    def __init__(self):
+        self.widget = Gtk.Label(label="live")
+
+    def state(self):
+        return "terminal"
+
+    def grab_focus(self):
+        return None
+
+    def destroy(self):
+        return None
+
+    def disconnect_handlers(self):
+        return None
+
+
+def _app_with_live_terminal(tmp_path):
+    app = _app(tmp_path)
+    project = app.state.groups[0].projects[0]
+    terminal = Terminal(id="t_1", name="Planner")
+    project.terminals.append(terminal)
+    app.workspace.add_terminal(
+        project, terminal, _LiveTab(), on_close=lambda *_: None
+    )
+    return app, project, terminal
+
+
+def test_the_load_dialog_names_hidden_terminals_by_group_project_and_terminal(
+    tmp_path, monkeypatch
+):
+    """STB-10: a count is not a name; the operator has to recognise the target."""
+    app, _project, _terminal = _app_with_live_terminal(tmp_path)
+    _inline(app, monkeypatch)
+    saved = save_set(app.config_path, "Other", _state("New", "p_9", "/tmp/nine"))
+    seen = []
+    monkeypatch.setattr(
+        app_module.dialogs,
+        "ask_load_layout",
+        lambda window, title, detail, save_first: seen.append((title, detail, save_first)),
+    )
+
+    app.on_load_set(saved.id, "Other")
+
+    assert seen, "the dialog must be asked"
+    _title, detail, _save_first = seen[0]
+    assert "Group > One > Planner" in detail
+
+
+def test_the_wording_does_not_claim_the_terminal_is_lost(tmp_path, monkeypatch):
+    app, _project, _terminal = _app_with_live_terminal(tmp_path)
+    _inline(app, monkeypatch)
+    saved = save_set(app.config_path, "Other", _state("New", "p_9", "/tmp/nine"))
+    seen = []
+    monkeypatch.setattr(
+        app_module.dialogs,
+        "ask_load_layout",
+        lambda window, title, detail, save_first: seen.append(detail),
+    )
+
+    app.on_load_set(saved.id, "Other")
+
+    detail = seen[0]
+    assert "will not show them again" not in detail
+    assert "keep running" in detail
+
+
+def test_save_first_is_the_default_when_a_hidden_terminal_is_in_no_layout(
+    tmp_path, monkeypatch
+):
+    app, _project, _terminal = _app_with_live_terminal(tmp_path)
+    _inline(app, monkeypatch)
+    saved = save_set(app.config_path, "Other", _state("New", "p_9", "/tmp/nine"))
+    seen = []
+    monkeypatch.setattr(
+        app_module.dialogs,
+        "ask_load_layout",
+        lambda window, title, detail, save_first: seen.append(save_first),
+    )
+
+    app.on_load_set(saved.id, "Other")
+
+    assert seen == [True]
+
+
+def test_plain_load_is_the_default_when_every_hidden_terminal_is_saved_elsewhere(
+    tmp_path, monkeypatch
+):
+    app, project, terminal = _app_with_live_terminal(tmp_path)
+    _inline(app, monkeypatch)
+    # A layout that contains this terminal exists, so nothing is at risk.
+    save_set(app.config_path, "With planner", app.state)
+    saved = save_set(app.config_path, "Other", _state("New", "p_9", "/tmp/nine"))
+    seen = []
+    monkeypatch.setattr(
+        app_module.dialogs,
+        "ask_load_layout",
+        lambda window, title, detail, save_first: seen.append(save_first),
+    )
+
+    app.on_load_set(saved.id, "Other")
+
+    assert seen == [False]
+
+
+def test_the_dialog_names_each_hidden_terminal_with_its_processes(tmp_path, monkeypatch):
+    """STB-10: "group > project > terminal" plus what is running in it."""
+    app, project, terminal = _app_with_live_terminal(tmp_path)
+    _inline(app, monkeypatch)
+    monkeypatch.setattr(
+        app,
+        "_query_many_processes",
+        lambda names: {terminal.session_name: ["claude", "node"]},
+    )
+    saved = save_set(app.config_path, "Other", _state("New", "p_9", "/tmp/nine"))
+    seen = []
+    monkeypatch.setattr(
+        app_module.dialogs,
+        "ask_load_layout",
+        lambda window, title, detail, save_first: seen.append(detail),
+    )
+
+    app.on_load_set(saved.id, "Other")
+
+    assert "Group > One > Planner: claude, node" in seen[0]
+
+
+def test_a_failed_process_lookup_is_shown_as_unavailable(tmp_path, monkeypatch):
+    app, project, terminal = _app_with_live_terminal(tmp_path)
+    _inline(app, monkeypatch)
+    monkeypatch.setattr(app, "_query_many_processes", lambda names: {})
+    saved = save_set(app.config_path, "Other", _state("New", "p_9", "/tmp/nine"))
+    seen = []
+    monkeypatch.setattr(
+        app_module.dialogs,
+        "ask_load_layout",
+        lambda window, title, detail, save_first: seen.append(detail),
+    )
+
+    app.on_load_set(saved.id, "Other")
+
+    assert "process list unavailable" in seen[0]
+
+
+def test_load_without_saving_never_opens_the_save_prompt(tmp_path, monkeypatch):
+    """acodex: the secondary button said Load Layout and still opened Save."""
+    app, _project, _terminal = _app_with_live_terminal(tmp_path)
+    _inline(app, monkeypatch)
+    saved = save_set(app.config_path, "Other", _state("New", "p_9", "/tmp/nine"))
+    monkeypatch.setattr(
+        app_module.dialogs,
+        "ask_load_layout",
+        lambda window, title, detail, save_first: "load",
+    )
+    saves = []
+    monkeypatch.setattr(
+        app, "_save_layout_before_load", lambda: saves.append(True) or True
+    )
+    loaded = []
+    monkeypatch.setattr(
+        app, "load_named_set", lambda set_id: loaded.append(set_id) or True
+    )
+
+    app.on_load_set(saved.id, "Other")
+
+    assert saves == [], "choosing Load must not save first"
+    assert loaded == [saved.id]

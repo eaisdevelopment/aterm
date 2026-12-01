@@ -87,3 +87,15 @@ def test_conflict_response_mapping_is_exercised():
     assert conflict_choice(Gtk.ResponseType.REJECT) == "reload"
     assert conflict_choice(Gtk.ResponseType.CANCEL) == "cancel"
     assert conflict_choice(Gtk.ResponseType.NONE) == "cancel"
+
+
+def test_load_dialog_names_the_plain_action_when_saving_first_is_offered():
+    """acodex: 'Load Layout' beside 'Save Current Layout and Load' read as a
+    second load, not as the way to load without saving first."""
+    from aterm.dialogs import load_layout_labels
+
+    assert load_layout_labels(True) == (
+        "Load Without Saving",
+        "Save Current Layout and Load",
+    )
+    assert load_layout_labels(False) == ("Load Layout", None)

@@ -396,12 +396,12 @@ class AtermApplication(Gtk.Application):
             return
         self.save_current_set(name)
 
-    def _terminals_the_set_omits(self, set_id: str) -> list[Terminal]:
+    def _terminals_the_set_omits(self, set_id: str) -> list[tuple[str, str, Terminal]]:
         """Live terminals here that the target layout does not contain.
 
-        Loading replaces the project list, so an agent missing from the layout
-        keeps running with no tab and no way back from the UI. This reads the
-        tab states rather than tmux, because it runs on the GTK thread.
+        Returns (group name, project name, terminal) so the dialog can name a
+        row the operator recognises. Reads tab states rather than tmux, because
+        it runs on the GTK thread.
         """
         try:
             _saved, target = load_set(self.config_path, set_id)
@@ -413,36 +413,109 @@ class AtermApplication(Gtk.Application):
             for terminal in project.terminals
         }
         omitted = []
-        for project in iter_projects(self.state):
-            for terminal in project.terminals:
-                if terminal.id in kept:
-                    continue
-                tab = self.workspace.tab_for(project.id, terminal.id)
-                if tab is not None and tab.state() in ("terminal", "detached"):
-                    omitted.append(terminal)
+        for group in self.state.groups:
+            for project in group.projects:
+                for terminal in project.terminals:
+                    if terminal.id in kept:
+                        continue
+                    tab = self.workspace.tab_for(project.id, terminal.id)
+                    if tab is not None and tab.state() in ("terminal", "detached"):
+                        omitted.append((group.name, project.name, terminal))
         return omitted
 
+    def _hidden_terminal_is_in_no_layout(self, terminal: Terminal) -> bool:
+        """True when no saved layout would bring this terminal back."""
+        for saved in list_sets(self.config_path):
+            try:
+                _saved, state = load_set(self.config_path, saved.id)
+            except SetError:
+                continue
+            if any(
+                other.id == terminal.id
+                for project in iter_projects(state)
+                for other in project.terminals
+            ):
+                return False
+        return True
+
+    def _save_layout_before_load(self) -> bool:
+        """Save the current layout under a name, then let the load proceed."""
+        name = dialogs.ask_display_name(self.window, "Save Current Layout")
+        if name is None:
+            return False
+        return self.save_current_set(name)
+
     def on_load_set(self, set_id: str, name: str) -> None:
+        omitted = self._terminals_the_set_omits(set_id)
+        save_first = any(
+            self._hidden_terminal_is_in_no_layout(terminal)
+            for _group, _project, terminal in omitted
+        )
+        if not omitted:
+            self._prompt_load(set_id, name, omitted, save_first, {})
+            return
+        names = [terminal.session_name for _g, _p, terminal in omitted]
+        # One off-thread query for every hidden terminal; the dialog waits for
+        # its own data rather than blocking the GTK thread (STB-10).
+        self._run_background(
+            lambda: self._query_many_processes(names),
+            self._finish_load_prompt,
+            set_id,
+            name,
+            omitted,
+            save_first,
+        )
+
+    def _finish_load_prompt(self, future, set_id, name, omitted, save_first) -> bool:
+        if self._closing:
+            return False
+        try:
+            processes = future.result()
+        except Exception:  # noqa: BLE001 - a failed lookup is shown as such
+            processes = {}
+        self._prompt_load(set_id, name, omitted, save_first, processes)
+        return False
+
+    def _prompt_load(self, set_id, name, omitted, save_first, processes) -> None:
         detail = (
             "This replaces the current project list with the saved layout. "
             "Live tmux sessions and project files are not touched. Terminals "
             "whose session has ended are shown as ended, never recreated."
         )
-        omitted = self._terminals_the_set_omits(set_id)
         if omitted:
             count = len(omitted)
+            rows = []
+            for group, project, terminal in omitted:
+                commands = processes.get(terminal.session_name)
+                if commands is None:
+                    what = "process list unavailable"
+                elif commands:
+                    what = ", ".join(commands)
+                else:
+                    what = "no running processes"
+                rows.append(f"  \u2022 {group} > {project} > {terminal.name}: {what}")
             detail += (
                 f"\n\n{count} live terminal{'' if count == 1 else 's'} "
                 f"{'is' if count == 1 else 'are'} not in this layout and will "
-                "have no tab afterwards. They keep running, but ATerm will not "
-                "show them again until you add the terminal back."
+                "have no tab afterwards:\n"
+                + "\n".join(rows)
+                + "\n\nThey keep running. Loading a layout that contains one "
+                "shows it again."
             )
-        if not dialogs.confirm(
-            self.window,
-            f'Load layout "{name}"?',
-            detail,
-            "Load Layout",
-        ):
+            if save_first:
+                detail += (
+                    "\n\nAt least one of them is in no saved layout, so saving "
+                    "the current one first is offered."
+                )
+        choice = dialogs.ask_load_layout(
+            self.window, f'Load layout "{name}"?', detail, save_first
+        )
+        # Three outcomes, not two: the dialog offers a save-first button and a
+        # plain one, and choosing the plain one must not save (acodex finding).
+        if choice == "save":
+            if not self._save_layout_before_load():
+                return
+        elif choice != "load":
             return
         self.load_named_set(set_id)
 
@@ -1677,6 +1750,31 @@ class AtermApplication(Gtk.Application):
             live,
             tab,
         )
+
+    def _query_many_processes(self, session_names) -> dict[str, list[str]]:
+        """Processes per session, from one ps snapshot. Runs in a worker.
+
+        The load dialog needs a line per hidden terminal; asking the process
+        table once and the pane list per session keeps that to one snapshot
+        however many terminals are hidden.
+        """
+        if not self.tmux_path or not session_names:
+            return {}
+        table_result = run_metadata(process_table_argv())
+        if table_result.returncode != 0:
+            return {name: [] for name in session_names}
+        table = parse_process_table(table_result.stdout)
+        found: dict[str, list[str]] = {}
+        for name in session_names:
+            panes = run_metadata(list_panes_argv(self.tmux_path, name))
+            if panes.returncode != 0:
+                found[name] = []
+                continue
+            commands: list[str] = []
+            for pid in parse_pane_pids(panes.stdout):
+                commands.extend(descendant_commands(pid, table))
+            found[name] = sorted(set(commands))
+        return found
 
     def _query_processes(self, session_name: str) -> list[str]:
         """Return the pane shell and descendant process commands."""
