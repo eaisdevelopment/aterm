@@ -882,6 +882,20 @@ class AtermApplication(Gtk.Application):
             )
             return False
 
+        # One directory is one project: the same realpath may not appear twice,
+        # and a symlink to an existing project is the same directory (UX-13).
+        wanted = os.path.realpath(path)
+        for group in self.state.groups:
+            for existing in group.projects:
+                if os.path.realpath(existing.path) == wanted:
+                    dialogs.show_error(
+                        self.window,
+                        "Project already added",
+                        f"{existing.path} is already the project "
+                        f"{existing.name!r} in the group {group.name!r}.",
+                    )
+                    return False
+
         name = os.path.basename(os.path.normpath(path)) or path
         try:
             project = Project(
