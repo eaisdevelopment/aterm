@@ -70,6 +70,7 @@ from aterm.tmux import (  # noqa: E402
     ensure_server_options,
     classify_session_probe,
     has_session_argv,
+    pane_start_path_argv,
     is_no_server,
     kill_session_argv,
     list_panes_argv,
@@ -1425,6 +1426,9 @@ class AtermApplication(Gtk.Application):
                     has_session_argv(self.tmux_path, session_name)
                 ).returncode
                 == 0,
+                pane_start_path=lambda session_name: run_metadata(
+                    pane_start_path_argv(self.tmux_path, session_name)
+                ).stdout.strip(),
                 directory=directory,
             )
             return terminal

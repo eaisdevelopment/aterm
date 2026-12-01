@@ -145,6 +145,7 @@ def create_session_for(
     create_session: Callable[[str, str], CommandResult],
     has_session: Callable[[str], bool],
     directory: str | None = None,
+    pane_start_path: Callable[[str], str] | None = None,
 ) -> None:
     """Create and verify the session. Runs in a worker; writes no state."""
     result = create_session(terminal.session_name, directory or project.path)
@@ -158,6 +159,17 @@ def create_session_for(
         raise TerminalCreationError(
             f"tmux session {terminal.session_name} was not created"
         )
+    if pane_start_path is not None:
+        # SEC-01 escaped the '#' in -c; this proves the shell really started
+        # there. A mismatch is a creation error, and STB-07's rule then decides
+        # whether the record is removed or kept as unverified (SEC-11).
+        expected = os.path.realpath(directory or project.path)
+        actual = pane_start_path(terminal.session_name)
+        if actual and os.path.realpath(actual) != expected:
+            raise TerminalCreationError(
+                f"tmux session {terminal.session_name} started in {actual!r} "
+                f"but ATerm asked for {expected!r}"
+            )
 
 
 def create_terminal(

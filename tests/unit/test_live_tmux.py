@@ -197,3 +197,21 @@ def test_a_hostile_directory_name_does_not_reach_the_shell(live_server, tmp_path
     assert shown.stdout.strip() == str(hostile)
     assert not (tmp_path / "PWNED").exists()
     assert escape_format(str(hostile)) == str(hostile).replace("#", "##")
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["#S", "#{pane_id}", "##", "quote'\"", "tab\there", "ünïcode", "#(touch PWNED)"],
+)
+def test_an_awkward_directory_starts_exactly_there(live_server, tmp_path, name):
+    """SEC-11: the escaping is only right if the shell really starts there."""
+    directory = tmp_path / name
+    directory.mkdir()
+    session = "aterm_t_awk"
+
+    live_server.new_session(session, str(directory))
+
+    shown = live_server.run("display", "-p", "-t", session + ":", "#{pane_start_path}")
+    assert shown.stdout.strip() == str(directory)
+    assert not (tmp_path / "PWNED").exists()
+    live_server.run("kill-session", "-t", "=" + session)
