@@ -116,14 +116,17 @@ class AtermApplication(Gtk.Application):
         self.state = AppState()
         self.config_path = resolve_config_path()
         self.tmux_path = tmux_path
+        # Two pools with different jobs: tmux metadata must never wait behind
+        # a slow file read (STB-06, the rest of SESS-03).
         self.runner = AsyncRunner(max_workers=2)
+        self.file_runner = AsyncRunner(max_workers=2)
         self.navigator = Navigator(
             self.on_project_selected, on_show_grid=self.show_group_grid
         )
         self.workspace = Workspace()
         self.workspace.set_on_grid_exit(self._sync_add_terminal_button)
         self.file_tree = FileTree(
-            self.on_open_file, submit=self.runner.submit_callable
+            self.on_open_file, submit=self.file_runner.submit_callable
         )
         self._pending_viewers: set[tuple[str, str]] = set()
         self.add_project_button: Gtk.Button | None = None
@@ -979,7 +982,7 @@ class AtermApplication(Gtk.Application):
         if pending in self._pending_viewers:
             return
         self._pending_viewers.add(pending)
-        self._run_background(
+        self._run_file_background(
             lambda: read_text_file(key),
             self._finish_open_file,
             project,
@@ -1140,14 +1143,39 @@ class AtermApplication(Gtk.Application):
         )
 
     def _collect_session_processes(self, terminals) -> dict:
+        """Processes per session, from ONE ps snapshot.
+
+        The dialog names every terminal it is about to end, so asking ps once
+        and parsing it once is both cheaper and consistent: N terminals must
+        not mean N snapshots that can disagree with each other (STB-06).
+        """
+        if not self.tmux_path:
+            return {terminal.session_name: [] for terminal in terminals}
+        try:
+            table_result = run_metadata(process_table_argv())
+        except Exception:  # noqa: BLE001 - a process list is best effort
+            table_result = None
+        table = None
+        if table_result is not None and table_result.returncode == 0:
+            table = parse_process_table(table_result.stdout)
         processes: dict[str, list[str]] = {}
         for terminal in terminals:
+            name = terminal.session_name
+            if table is None:
+                processes[name] = []
+                continue
             try:
-                processes[terminal.session_name] = self._query_processes(
-                    terminal.session_name
-                )
-            except Exception:  # noqa: BLE001 - a process list is best effort
-                processes[terminal.session_name] = []
+                panes = run_metadata(list_panes_argv(self.tmux_path, name))
+            except Exception:  # noqa: BLE001
+                processes[name] = []
+                continue
+            if panes.returncode != 0:
+                processes[name] = []
+                continue
+            commands: list[str] = []
+            for pid in parse_pane_pids(panes.stdout):
+                commands.extend(descendant_commands(pid, table))
+            processes[name] = sorted(set(commands))
         return processes
 
     def _finish_close_all_sessions(self, future, terminals) -> bool:
@@ -1849,7 +1877,15 @@ class AtermApplication(Gtk.Application):
     # ---- background helper -------------------------------------------
 
     def _run_background(self, function, on_done, *args) -> None:
-        future = self.runner.submit_callable(function)
+        self._submit(self.runner, function, on_done, *args)
+
+    def _run_file_background(self, function, on_done, *args) -> None:
+        """File reads and scans; never the pool tmux control work uses."""
+        self._submit(self.file_runner, function, on_done, *args)
+
+    @staticmethod
+    def _submit(runner, function, on_done, *args) -> None:
+        future = runner.submit_callable(function)
         future.add_done_callback(
             lambda completed: GLib.idle_add(on_done, completed, *args)
         )

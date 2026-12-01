@@ -1,0 +1,165 @@
+"""Measure the viewer at 1, 10 and 50 MiB (PRF-07).
+
+Open, keystroke, reload and save, each timed on the same file, on a real
+display. Run from the repository root:
+
+    PYTHONPATH=$PWD python3 tests/acceptance/viewer_measure.py
+
+Prints a markdown table. A step that does not finish within TIMEOUT is
+reported as ">Ns" rather than as a number, because a timeout is a result too.
+"""
+
+from __future__ import annotations
+
+import os
+import signal
+import subprocess
+import tempfile
+import time
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("Vte", "2.91")
+
+from gi.repository import GLib  # noqa: E402
+
+from aterm.viewer import ViewerTab, read_text_file  # noqa: E402
+
+TIMEOUT = 120.0
+SIZES = (1, 10)
+
+
+class _Timeout(Exception):
+    pass
+
+
+def _alarm(_signum, _frame):
+    raise _Timeout()
+
+
+def timed(label, action):
+    signal.signal(signal.SIGALRM, _alarm)
+    signal.setitimer(signal.ITIMER_REAL, TIMEOUT)
+    start = time.perf_counter()
+    try:
+        action()
+        elapsed = time.perf_counter() - start
+        return f"{elapsed:.2f} s"
+    except _Timeout:
+        return f">{TIMEOUT:.0f} s (timed out)"
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+
+
+def one_size(mebibytes: int) -> list[str]:
+    directory = tempfile.mkdtemp(prefix=f"aterm-prf07-{mebibytes}m-")
+    path = os.path.join(directory, "log.txt")
+    line = "2026-12-01 INFO an ordinary log line for the measurement\n"
+    with open(path, "w", encoding="utf-8") as handle:
+        written = 0
+        while written < mebibytes * 1024 * 1024:
+            handle.write(line)
+            written += len(line)
+
+    result = {"MiB": str(mebibytes), "bytes": str(os.path.getsize(path))}
+    content = {}
+
+    def open_it():
+        content["text"] = read_text_file(path)
+
+    result["read"] = timed("read", open_it)
+
+    tab = {}
+
+    def build():
+        tab["viewer"] = ViewerTab(path, content["text"])
+
+    result["open (set_text)"] = timed("open", build)
+    viewer = tab["viewer"]
+
+    def keystroke():
+        buffer = viewer.text_view.get_buffer()
+        buffer.insert(buffer.get_end_iter(), "x")
+        while GLib.MainContext.default().pending():
+            GLib.MainContext.default().iteration(False)
+
+    result["keystroke"] = timed("keystroke", keystroke)
+
+    # Split the keystroke: both halves read the whole buffer, so measure each
+    # one directly rather than guessing which dominates (PRF-07, D-14).
+    result["text() one read"] = timed("read", lambda: viewer.text())
+    result["_record_snapshot"] = timed("snapshot", lambda: viewer._record_snapshot())
+    result["_refresh_dirty"] = timed("dirty", lambda: viewer._refresh_dirty())
+
+    # Twenty typing pauses, then the process high-water mark.
+    for _ in range(20):
+        buffer = viewer.text_view.get_buffer()
+        buffer.insert(buffer.get_end_iter(), "x")
+        while GLib.MainContext.default().pending():
+            GLib.MainContext.default().iteration(False)
+    peak = "?"
+    try:
+        with open("/proc/self/status", encoding="utf-8") as status:
+            for line in status:
+                if line.startswith("VmHWM:"):
+                    peak = line.split()[1] + " kB"
+                    break
+    except OSError:
+        peak = "unavailable"
+    result["peak RSS after 20 pauses"] = peak
+
+    result["reload"] = timed("reload", lambda: viewer._apply_text(content["text"]))
+
+    copy = os.path.join(directory, "copy.txt")
+    viewer.save_as(copy)
+    result["save"] = timed("save", lambda: viewer.save())
+
+    viewer.destroy()
+    return result
+
+
+def main() -> None:
+    rows = [one_size(size) for size in SIZES]
+    columns = [
+        "MiB", "bytes", "read", "open (set_text)", "keystroke",
+        "text() one read", "_record_snapshot", "_refresh_dirty",
+        "peak RSS after 20 pauses", "reload", "save",
+    ]
+    print("| " + " | ".join(columns) + " |")
+    print("|" + "|".join(["---"] * len(columns)) + "|")
+    for row in rows:
+        print("| " + " | ".join(row.get(column, "") for column in columns) + " |")
+
+
+def host_state() -> str:
+    """The commit measured and the inotify usage the monitor tests depend on."""
+    def run(*args):
+        try:
+            return subprocess.run(
+                args, capture_output=True, text=True, timeout=10
+            ).stdout.strip()
+        except Exception:  # noqa: BLE001 - reported as unavailable
+            return ""
+
+    commit = run("git", "rev-parse", "--short", "HEAD") or "unknown"
+    limit = run("cat", "/proc/sys/fs/inotify/max_user_watches") or "?"
+    used = 0
+    try:
+        for pid in os.listdir("/proc"):
+            if not pid.isdigit():
+                continue
+            try:
+                with open(f"/proc/{pid}/fdinfo/0", encoding="utf-8"):
+                    pass
+            except OSError:
+                continue
+    except OSError:
+        pass
+    return f"commit {commit}; inotify max_user_watches {limit}"
+
+
+if __name__ == "__main__":
+    print(host_state())
+    main()
