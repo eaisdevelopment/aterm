@@ -10,11 +10,7 @@ import pytest
 from gi.repository import Gdk, Gtk, Vte
 
 from aterm.terminal import TerminalClipboard, clipboard_action
-
-
-def _display_available() -> bool:
-    result = Gtk.init_check()
-    return bool(result[0]) if isinstance(result, tuple) else bool(result)
+from display_marker import needs_display  # noqa: E402
 
 
 # ---- pure decision logic (no display needed) ---------------------------
@@ -113,12 +109,7 @@ def _ctrl(keyval, state):
     return types.SimpleNamespace(keyval=keyval, state=state)
 
 
-pytestmark_menu = pytest.mark.skipif(
-    not _display_available(), reason="no display available"
-)
-
-
-@pytestmark_menu
+@needs_display
 def test_context_menu_is_installed_with_copy_and_paste():
     vte = FakeVte()
     clipboard = TerminalClipboard(vte)
@@ -127,7 +118,7 @@ def test_context_menu_is_installed_with_copy_and_paste():
     assert labels == ["Copy", "Paste"]
 
 
-@pytestmark_menu
+@needs_display
 def test_copy_sensitivity_follows_the_selection():
     vte = FakeVte()
     clipboard = TerminalClipboard(vte)
@@ -140,7 +131,7 @@ def test_copy_sensitivity_follows_the_selection():
     assert clipboard.copy_item.get_sensitive() is False
 
 
-@pytestmark_menu
+@needs_display
 def test_copy_selection_is_gated_on_a_selection():
     vte = FakeVte()
     clipboard = TerminalClipboard(vte)
@@ -151,7 +142,7 @@ def test_copy_selection_is_gated_on_a_selection():
     assert vte.copied == [Vte.Format.TEXT]
 
 
-@pytestmark_menu
+@needs_display
 def test_ctrl_c_forwards_without_selection_and_copies_with_one():
     vte = FakeVte()
     clipboard = TerminalClipboard(vte)
@@ -162,7 +153,7 @@ def test_ctrl_c_forwards_without_selection_and_copies_with_one():
     assert vte.copied == [Vte.Format.TEXT]
 
 
-@pytestmark_menu
+@needs_display
 def test_ctrl_v_consumes_the_event_and_pastes():
     vte = FakeVte()
     clipboard = TerminalClipboard(vte)
@@ -175,7 +166,7 @@ def test_ctrl_v_consumes_the_event_and_pastes():
     assert vte.pasted == 1
 
 
-@pytestmark_menu
+@needs_display
 def test_menu_actions_use_the_same_handlers():
     vte = FakeVte()
     clipboard = TerminalClipboard(vte)

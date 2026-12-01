@@ -6,6 +6,7 @@ import pytest
 from gi.repository import Gtk
 
 from aterm.gutter import LineNumberGutter, number_text
+from display_marker import needs_display  # noqa: E402
 
 
 def test_number_text_is_empty_for_an_empty_buffer():
@@ -20,12 +21,6 @@ def test_number_text_lists_and_right_aligns_numbers():
     assert len(rows) == 10
 
 
-def _display_available() -> bool:
-    result = Gtk.init_check()
-    return isinstance(result, tuple) and bool(result[0]) or bool(result)
-
-
-needs_display = pytest.mark.skipif(not _display_available(), reason="no display available")
 
 
 @needs_display

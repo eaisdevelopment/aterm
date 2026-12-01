@@ -7,6 +7,7 @@ gi.require_version("Gtk", "3.0")
 
 import pytest
 from gi.repository import Gtk
+from display_marker import needs_display  # noqa: E402
 
 from aterm.viewer import (
     SaveConflictError,
@@ -16,12 +17,7 @@ from aterm.viewer import (
 )
 
 
-def _display_available() -> bool:
-    result = Gtk.init_check()
-    return bool(result[0]) if isinstance(result, tuple) else bool(result)
-
-
-pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
+pytestmark = needs_display
 
 
 def _viewer(tmp_path, text="one\ntwo\n", name="file.txt"):

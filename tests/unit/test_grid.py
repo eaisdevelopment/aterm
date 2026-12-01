@@ -1,4 +1,5 @@
 from aterm.grid import grid_shape
+from display_marker import needs_display  # noqa: E402
 
 
 WIDE = (1000, 700)   # the real workspace area
@@ -64,14 +65,6 @@ from aterm.model import Group, Project, Terminal
 from aterm.workspace import Workspace
 
 
-def _display_available() -> bool:
-    result = Gtk.init_check()
-    return isinstance(result, tuple) and bool(result[0]) or bool(result)
-
-
-needs_display = pytest.mark.skipif(
-    not _display_available(), reason="no display available"
-)
 
 
 class _FakeTab:
