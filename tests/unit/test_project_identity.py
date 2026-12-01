@@ -67,7 +67,7 @@ def _inline(app, monkeypatch):
             return
         done(_Done(value=value), *args)
 
-    monkeypatch.setattr(app, "_run_background", runner)
+    monkeypatch.setattr(app, "_run_file_background", runner)
 
 
 def test_adding_the_same_directory_twice_is_refused(tmp_path, monkeypatch):
@@ -146,7 +146,7 @@ def test_the_slow_realpath_check_never_runs_on_the_gtk_thread(tmp_path, monkeypa
     pending = []
     monkeypatch.setattr(
         app,
-        "_run_background",
+        "_run_file_background",
         lambda work, done, *args: pending.append((work, done, args)),
     )
     threads = []
@@ -170,3 +170,4 @@ def test_the_slow_realpath_check_never_runs_on_the_gtk_thread(tmp_path, monkeypa
 
     assert threads and all(t is not threading.main_thread() for t in threads)
     assert len(app.state.groups[0].projects) == 1, "the duplicate is still refused"
+

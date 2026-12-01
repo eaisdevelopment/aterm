@@ -897,7 +897,10 @@ class AtermApplication(Gtk.Application):
             for group in self.state.groups
             for project in group.projects
         ]
-        self._run_background(
+        # The file executor, not the tmux pool: a hung mount must not delay
+        # session work, which is the same reason viewer reads live there
+        # (UX-13 audit, STB-06).
+        self._run_file_background(
             lambda: find_duplicate_project(snapshot, path),
             self._finish_add_project,
             path,
