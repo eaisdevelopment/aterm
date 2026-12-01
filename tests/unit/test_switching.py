@@ -1,10 +1,11 @@
 import gi
 
 gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
 gi.require_version("Vte", "2.91")
 
 import pytest
-from gi.repository import Gtk
+from gi.repository import Gdk, Gtk
 
 import aterm.app as app_module
 from aterm.app import build_window, create_application
@@ -18,6 +19,74 @@ def _display_available() -> bool:
 
 
 pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
+
+
+class _FakePointer:
+    """A seat pointer that reports a chosen button mask."""
+
+    def __init__(self, mask):
+        self.mask = mask
+
+
+class _FakeWindow:
+    def __init__(self, pointer):
+        self._pointer = pointer
+
+    def get_device_position(self, pointer):
+        return (None, 0, 0, pointer.mask)
+
+
+class _FakeSeat:
+    def __init__(self, pointer):
+        self._pointer = pointer
+
+    def get_pointer(self):
+        return self._pointer
+
+
+class _FakeDisplay:
+    def __init__(self, pointer):
+        self._seat = _FakeSeat(pointer)
+
+    def get_default_seat(self):
+        return self._seat
+
+
+def _pointer_mask(monkeypatch, app, mask):
+    """Report a button mask at the GTK boundary, leaving the app's guard real.
+
+    A headless test cannot hold a mouse button down. Faking the pointer at the
+    Gdk call site keeps ``_pointer_is_down`` and the decision it feeds under
+    test; stubbing that method would test nothing but the stub.
+    """
+    pointer = _FakePointer(mask)
+    window = _FakeWindow(pointer)
+    display = _FakeDisplay(pointer)
+    view_type = type(app.navigator.view)
+    monkeypatch.setattr(view_type, "get_window", lambda self: window, raising=False)
+    monkeypatch.setattr(view_type, "get_display", lambda self: display, raising=False)
+
+
+def _pump_until(condition, milliseconds=600):
+    """Run the main loop until ``condition`` holds, or the bound expires.
+
+    Terminal focus is deferred to the idle queue on purpose (C-01), and other
+    windows built earlier in the same process keep that queue busy, so a fixed
+    sleep is a race. The bound keeps a real failure failing.
+    """
+    from gi.repository import GLib
+
+    loop = GLib.MainLoop()
+
+    def check():
+        if condition():
+            loop.quit()
+            return False
+        return True
+
+    GLib.timeout_add(10, check)
+    GLib.timeout_add(milliseconds, loop.quit)
+    loop.run()
 
 
 def _pump(milliseconds=50):
@@ -155,6 +224,11 @@ def _focus_counts(app, project1, project2):
     )
     build_window(app).show_all()
     app.navigator.select_project("p_1")
+    # Drain whatever the setup queued on the idle loop, *then* zero the
+    # counters: otherwise a callback left over from setup focuses the tab
+    # during the test's own pump and the assertion passes for the wrong
+    # reason (C-01 audit).
+    _pump()
     tab1.focus_count = 0
     tab2.focus_count = 0
     return app.navigator.view, tab1, tab2
@@ -175,34 +249,44 @@ def _move_cursor_to(app, project_id):
 
 
 def test_browsing_the_tree_with_arrow_keys_keeps_focus_out_of_the_terminal(
-    tmp_path,
+    tmp_path, monkeypatch
 ):
     app, project1, project2 = _app(tmp_path)
     _view, _tab1, tab2 = _focus_counts(app, project1, project2)
+    # A cursor move: no mouse button is held when the selection changes.
+    _pointer_mask(monkeypatch, app, Gdk.ModifierType(0))
 
     # Down moves the cursor to the next project; with an agent waiting at a
     # permission prompt, the following Enter would answer it (UI-01).
     _move_cursor_to(app, "p_2")
+    # Focus is deferred to the idle queue, so a cursor move must be allowed to
+    # reach it before the absence of focus means anything (C-01 audit).
+    _pump()
 
     assert app.state.selected_project_id == "p_2"
     assert tab2.focus_count == 0
 
 
-def test_clicking_a_project_hands_its_terminal_the_keyboard(tmp_path):
+def test_clicking_a_project_hands_its_terminal_the_keyboard(tmp_path, monkeypatch):
+    """C-01: a click chooses a project, so its terminal takes the keyboard.
+
+    The app decides from the pointer's button mask, because GTK changes the
+    selection inside its own handler and a flag set by ours arrives too late.
+    A headless test cannot hold a real button down, so the mask is injected
+    here - the guard and the assertion are unchanged - and the real pointer is
+    proven separately by the xdotool acceptance run under X11.
+    """
     app, project1, project2 = _app(tmp_path)
-    view, _tab1, tab2 = _focus_counts(app, project1, project2)
+    _view, _tab1, tab2 = _focus_counts(app, project1, project2)
+    # A click: the button is down when GTK changes the selection.
+    _pointer_mask(monkeypatch, app, Gdk.ModifierType.BUTTON1_MASK)
 
-    class Click:
-        button = 1
-
-    app._on_navigator_button(view, Click())
+    # GTK selects the row on the press; the focus is taken from the idle queue
+    # so the tree's own handler, which grabs focus back, cannot undo it.
     _move_cursor_to(app, "p_2")
 
-    # C-01: a click schedules the focus; taking it synchronously would be
-    # undone by the tree's own button-press handler.
-    assert tab2.focus_count == 0
-    _pump()
     assert app.state.selected_project_id == "p_2"
+    _pump_until(lambda: tab2.focus_count >= 1)
     assert tab2.focus_count >= 1
 
 

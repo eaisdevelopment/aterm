@@ -11,7 +11,7 @@ from typing import Callable
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gtk, Pango  # noqa: E402
+from gi.repository import Gdk, Gtk, Pango  # noqa: E402
 
 from aterm.model import AppState  # noqa: E402
 
@@ -79,17 +79,11 @@ class Navigator(Gtk.ScrolledWindow):
         grid_column.set_max_width(28)
         self.view.append_column(grid_column)
 
-        # A pointer click moves the selection, so the chosen terminal may take
-        # focus; an arrow key only moves the cursor. `_pointer_selecting` is
-        # set by the click handler and cleared by any key press, so a stale
-        # flag can never make keyboard browsing focus the terminal (UI-01).
-        self._pointer_selecting = False
         selection = self.view.get_selection()
         selection.set_mode(Gtk.SelectionMode.SINGLE)
         selection.set_select_function(self._select_allowed)
         selection.connect("changed", self._on_selection_changed)
         self.view.connect("row-activated", self._on_row_activated)
-        self.view.connect("key-press-event", self._on_key_press)
 
         self.add(self.view)
         self.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
@@ -185,19 +179,27 @@ class Navigator(Gtk.ScrolledWindow):
         model_iter = model.get_iter(path)
         return model.get_value(model_iter, COL_KIND) == KIND_PROJECT
 
-    def note_pointer_selection(self) -> None:
-        """Mark the next selection change as coming from a pointer click."""
-        self._pointer_selecting = True
+    def _pointer_is_down(self) -> bool:
+        """True while a mouse button is held over the tree.
 
-    def _on_key_press(self, _view, _event) -> bool:
-        self._pointer_selecting = False
-        return False
+        GTK runs the TreeView's own button handler - and therefore the
+        selection change - before this widget's button-press-event handlers, so
+        a flag set there arrives too late and a click never focuses the
+        terminal. The pointer's modifier mask at the moment the selection
+        changes is what tells a click from a cursor move.
+        """
+        try:
+            window = self.view.get_window()
+            pointer = self.view.get_display().get_default_seat().get_pointer()
+            _window, _x, _y, mask = window.get_device_position(pointer)
+        except Exception:  # noqa: BLE001 - no window or no seat
+            return False
+        return bool(mask & Gdk.ModifierType.BUTTON1_MASK)
 
     def _on_selection_changed(self, selection) -> None:
         if self._suppress_selection:
             return
-        focus_terminal = self._pointer_selecting
-        self._pointer_selecting = False
+        focus_terminal = self._pointer_is_down()
         model, model_iter = selection.get_selected()
         if model_iter is None:
             self._selected_project_id = None

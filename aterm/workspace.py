@@ -254,7 +254,7 @@ class Workspace(Gtk.Stack):
                     # grabs focus for the tree *after* this signal. Focusing
                     # synchronously is therefore undone; the idle callback runs
                     # once the event has finished (C-01).
-                    GLib.idle_add(_focus_once, entry.tab)
+                    GLib.idle_add(_focus_once, self, project_id, entry)
                     break
 
     def visible_project_id(self) -> str | None:
@@ -478,7 +478,22 @@ class Workspace(Gtk.Stack):
         return box, label
 
 
-def _focus_once(tab) -> bool:
-    """Focus a tab once, from the idle queue. False so it is not repeated."""
-    tab.grab_focus()
+def _focus_once(workspace, project_id, entry) -> bool:
+    """Focus a tab once, from the idle queue. False so it is not repeated.
+
+    By the time the idle runs the tab may have been closed, or the user may
+    have moved on again; focusing a widget that is no longer on screen would at
+    best do nothing and at worst touch a destroyed object and emit a GTK
+    warning, which the launch check treats as a failure (C-01 audit).
+    """
+    current = workspace._projects.get(project_id)
+    if current is None or entry.page.get_parent() is not current.notebook:
+        return False
+    index = current.notebook.get_current_page()
+    if index < 0 or current.notebook.get_nth_page(index) is not entry.page:
+        return False
+    try:
+        entry.tab.grab_focus()
+    except Exception:  # noqa: BLE001 - the tab is gone; nothing to focus
+        return False
     return False

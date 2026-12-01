@@ -280,12 +280,12 @@ class AtermApplication(Gtk.Application):
             return
         if self._creating:
             button.set_sensitive(False)
-            button.set_tooltip_text("Creating a terminal…")
+            self._set_add_terminal_tooltip("Creating a terminal…")
             return
         if self.workspace.grid_active():
             button.set_sensitive(False)
             button.set_label("+")
-            button.set_tooltip_text(
+            self._set_add_terminal_tooltip(
                 "Choose a project to open a terminal in it"
             )
             return
@@ -294,11 +294,11 @@ class AtermApplication(Gtk.Application):
         if project is None:
             button.set_sensitive(False)
             button.set_label("+")
-            button.set_tooltip_text("New terminal in the selected project")
+            self._set_add_terminal_tooltip("New terminal in the selected project")
             return
         button.set_sensitive(True)
         button.set_label(f"+ in {project.name}")
-        button.set_tooltip_text(f"New terminal in {project.name}")
+        self._set_add_terminal_tooltip(f"New terminal in {project.name}")
 
     def on_project_selected(
         self, project_id: str | None, focus_terminal: bool = True
@@ -802,11 +802,6 @@ class AtermApplication(Gtk.Application):
             self.rename_project(project_id, name)
 
     def _on_navigator_button(self, view, event) -> bool:
-        if event.button == 1:
-            # A click chooses a project, so its terminal may take focus; the
-            # navigator clears this on any key press (UI-01).
-            self.navigator.note_pointer_selection()
-            return False
         if event.button != 3:
             return False
         kind, node_id = self.navigator.node_at(event.x, event.y)
