@@ -151,3 +151,97 @@ def test_an_unscoped_server_stays_in_the_callers_scope(tmp_path, private_server)
     assert created.returncode == 0, created.stderr
 
     assert _pane_cgroup(real_tmux, name, env) == _own_cgroup()
+
+
+def _presence(monkeypatch, result=None, error=None):
+    from aterm import tmux as tmux_module
+
+    def run(argv, timeout=5.0):
+        if error is not None:
+            raise error
+        return result
+
+    return tmux_module.server_presence("/usr/bin/tmux-synthetic", run=run)
+
+
+def test_a_running_server_is_present(monkeypatch):
+    from aterm.tmux import CommandResult
+
+    assert _presence(monkeypatch, CommandResult(0, "aterm_t_1\n", "")) is True
+
+
+def test_a_definite_absence_is_false(monkeypatch):
+    from aterm.tmux import CommandResult
+
+    assert (
+        _presence(
+            monkeypatch,
+            CommandResult(1, "", "no server running on /tmp/tmux-1000/aterm\n"),
+        )
+        is False
+    )
+
+
+def test_an_unclear_answer_is_not_a_definite_absence(monkeypatch):
+    from aterm.tmux import CommandResult, TmuxError
+
+    timeout = _presence(monkeypatch, error=TmuxError("timed out"))
+    refused = _presence(
+        monkeypatch, CommandResult(1, "", "error connecting to socket: refused\n")
+    )
+
+    assert timeout is None
+    assert refused is None
+
+
+def test_creation_is_scoped_again_after_the_last_session_exits(tmp_path, monkeypatch):
+    """The latch this replaces only ever became True (STB-15 review).
+
+    Two creations in the same app, with the server absent both times because it
+    exited in between, must both be scoped. With a latch the second one bypasses
+    scoping and the next server inherits the launcher's scope.
+    """
+    from aterm import app as app_module
+    from aterm.config import save_config
+    from aterm.model import AppState, Group, Project
+    from aterm.tmux import CommandResult
+
+    app = app_module.create_application("/usr/bin/tmux-synthetic")
+    app.tmux_path = "/usr/bin/tmux-synthetic"
+    app.config_path = tmp_path / "aterm" / "config.json"
+    project = Project(id="p_1", name="One", path=str(tmp_path))
+    app.state = AppState(groups=[Group(id="g_1", name="A", projects=[project])])
+    app.state.selected_project_id = project.id
+    save_config(app.config_path, app.state)
+    app.window = object()
+
+    scopes = []
+    monkeypatch.setattr(app_module, "server_presence", lambda path: False)
+    monkeypatch.setattr(
+        app_module,
+        "create_session_command",
+        lambda path, name, target, *, use_scope: scopes.append(use_scope) or ["true"],
+    )
+    monkeypatch.setattr(
+        app_module, "run_metadata", lambda argv, timeout=5.0: CommandResult(0, "", "")
+    )
+    monkeypatch.setattr(
+        app, "_run_background",
+        lambda work, done, *args: done(_FakeFuture(work()), *args),
+    )
+
+    app._create_terminal_tab(None)
+    # The session existed, then exited: nothing is running any more.
+    app._create_terminal_tab(None)
+
+    assert scopes == [True, True], scopes
+
+
+class _FakeFuture:
+    def __init__(self, value=None, error=None):
+        self._value, self._error = value, error
+
+    def result(self):
+        if self._error:
+            raise self._error
+        return self._value

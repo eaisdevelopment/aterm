@@ -167,6 +167,30 @@ def scope_argv(argv: list[str], unit: str | None = None) -> list[str]:
     ]
 
 
+def server_presence(
+    tmux_path: str, run: Callable[..., CommandResult] | None = None
+) -> bool | None:
+    """Is a dedicated server running right now? None means "cannot tell".
+
+    The creation path needs this at the moment it creates, not a latch from
+    earlier in the session: after the last session exits, a fresh creation must
+    be scoped again (STB-15 review). A definite "no server running" is False; a
+    timeout, a refused connection or any unclear answer is None, and callers
+    treat None as "assume absent", because an unscoped server is the failure the
+    scope exists to prevent.
+    """
+    runner = run_metadata if run is None else run
+    try:
+        result = runner(list_sessions_argv(tmux_path), timeout=5.0)
+    except Exception:  # noqa: BLE001 - an unclear answer is not an answer
+        return None
+    if result.returncode == 0:
+        return True
+    if is_no_server(result.returncode, getattr(result, "stderr", "") or ""):
+        return False
+    return None
+
+
 def create_session_command(
     tmux_path: str, session_name: str, directory: str, *, use_scope: bool
 ) -> list[str]:
