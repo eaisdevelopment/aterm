@@ -188,6 +188,67 @@ EOF
 Both routes are covered by tests (`tests/unit/test_config.py`), including that the result passes
 v0.1.0's strict loader.
 
+## If the tmux server is lost
+
+The server (`tmux -L aterm`) is killed by a reboot, a `tmux kill-server`, or the
+server's own crash. What happens next is deliberate and worth stating plainly,
+because every other terminal app behaves differently:
+
+- **Nothing is relaunched.** ATerm never starts a replacement shell or agent on
+  your behalf. On the next launch every configured terminal is checked, finds no
+  session, and is shown as **Ended** with "Session ended. It was not recovered."
+- **Nothing else is lost.** The project list, the saved layouts and your files
+  are untouched; those terminals keep their names, so they are where you left
+  them, ready to be replaced by a fresh one.
+- **A terminal that ended is not "recovered" by clicking it.** Its tab offers
+  Close; the session it described does not exist any more. Open a new terminal in
+  the project instead, and the layout you have still describes the shape you had.
+
+If the server is lost *while* ATerm runs, the affected tabs move to Ended when
+their attach client reports the exit; the rest of the window keeps working.
+
+## Security model
+
+ATerm runs everything as you, in your session:
+
+- **One tmux server, yours.** Every call addresses `tmux -L aterm` with
+  `-f /dev/null`. ATerm never reads your `~/.tmux.conf`, never addresses your
+  default tmux server, and never runs `kill-server`.
+- **It only kills what it created.** Sessions are named from stable internal IDs
+  and addressed exactly (`-t =name`), so a kill cannot reach a session whose name
+  merely starts with the same characters. A session on the dedicated server that
+  ATerm has no record of is treated as someone else's: it is not attached,
+  renamed, or killed.
+- **Shells run as you, with your environment.** A terminal is a normal login of
+  your shell in a project directory. Whatever an agent does inside it — including
+  running commands — happens with your privileges; ATerm is not a sandbox and does
+  not claim to be one.
+- **Project content is trusted input.** File names, file contents and terminal
+  output are displayed, not executed. The one place a name could have become a
+  command was tmux's format expansion in `-c`; it is escaped, and a folder named
+  `#(…)` is tested to open as an ordinary directory.
+- **No network, no service.** ATerm opens no socket and starts no daemon. Its
+  state is a JSON file and a log-free process; the only listening thing it ever
+  touches is your own tmux server's socket.
+
+## Adding a git worktree as a project
+
+*(Pending the owner's approval; the recipe below is the proposal.)*
+
+A worktree is an ordinary directory, so a project can point at it:
+
+```sh
+git -C ~/code/myapp worktree add ~/code/myapp-feature-a feature-a
+```
+
+Add `~/code/myapp-feature-a` as a project in the usual way. Two things to decide
+deliberately, which is why this is a proposal rather than a documented feature:
+
+- **Duplicates by path are refused**, so the main checkout and the worktree are
+  separate projects even though they share one repository.
+- **Removing the project never touches the directory**, so a worktree is not
+  deleted by removing its project; `git worktree remove` remains your command.
+
 ## Tests
 
 ```sh
@@ -199,12 +260,15 @@ tests to `inotify_add_watch` returning `ENOSPC`, because Nextcloud held 523,315 
 per-user watches; raising `fs.inotify.max_user_watches` to 2,097,152 cleared them. Headless:
 **149 passed, 114 skipped**.
 
-Destructive manual testing should use private directories:
+Destructive manual testing should use private directories, and should run under
+`dbus-run-session`. ATerm registers a `GtkApplication`, which needs a session bus to activate;
+without one the process can stall before it builds a window, so "it did not start" is not a
+finding about ATerm:
 
 ```sh
 export XDG_CONFIG_HOME=$(mktemp -d)
 export TMUX_TMPDIR=$(mktemp -d)
-bin/aterm
+dbus-run-session -- bin/aterm
 # cleanup, with the same TMUX_TMPDIR still set:
 tmux -L aterm kill-server
 ```

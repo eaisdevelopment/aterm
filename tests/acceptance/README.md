@@ -21,7 +21,9 @@ bin/aterm            # or: python3 -m aterm
 # isolated destructive run (set before the process starts)
 export XDG_CONFIG_HOME=$(mktemp -d)
 export TMUX_TMPDIR=$(mktemp -d)
-bin/aterm
+# dbus-run-session gives the GtkApplication a session bus; without one the
+# process can stall before it builds a window, which is not an ATerm failure.
+dbus-run-session -- bin/aterm
 ```
 
 Clean up an isolated run **with the same `TMUX_TMPDIR` set**:
