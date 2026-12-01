@@ -37,11 +37,16 @@ def _pump(milliseconds: int = 300) -> None:
     loop.run()
 
 
+@pytest.mark.parametrize(
+    "terminator",
+    [b"\x07", b"\x1b\\"],
+    ids=["BEL", "ST"],
+)
 @pytest.mark.skipif(
     not os.environ.get("ATERM_CLIPBOARD_PROBE"),
     reason="writes and reads the system clipboard; set ATERM_CLIPBOARD_PROBE=1 to run",
 )
-def test_this_vte_ignores_an_osc52_clipboard_set():
+def test_this_vte_ignores_an_osc52_clipboard_set(terminator):
     # A realized window is required: without one this process does not own the
     # clipboard well enough to read its own sentinel back, and the assertion
     # below would fail for a reason that has nothing to do with VTE.
@@ -50,6 +55,7 @@ def test_this_vte_ignores_an_osc52_clipboard_set():
     window.add(terminal)
     window.show_all()
     _pump(200)
+    clipboard = None
     try:
         clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
         sentinel = "aterm-probe-sentinel"
@@ -59,10 +65,11 @@ def test_this_vte_ignores_an_osc52_clipboard_set():
         assert clipboard.wait_for_text() == sentinel, "the sentinel did not stick"
 
         payload = base64.b64encode(b"aterm-probe-osc52").decode()
-        terminal.feed(b"\x1b]52;c;" + payload.encode() + b"\x07")
+        # Both terminators the sequence allows: BEL, and ST (ESC backslash).
+        terminal.feed(b"\x1b]52;c;" + payload.encode() + terminator)
         _pump(400)
+        observed = clipboard.wait_for_text()
     finally:
-        observed = clipboard.wait_for_text() if 'clipboard' in dir() else None
         window.destroy()
 
     assert observed == sentinel, (
