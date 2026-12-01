@@ -277,6 +277,12 @@ class ViewerTab:
         self.status_label.set_margin_top(6)
         self.status_label.set_margin_start(8)
         self.status_label.set_margin_end(8)
+        # A window-level show_all() re-shows any child that was hidden with
+        # hide(), which resurrected a stale banner ("above the 1 MiB edit
+        # limit") after a reload had shrunk the file. Visibility belongs to
+        # _set_status alone, and the text is cleared when it hides so a future
+        # show_all() has nothing stale to resurrect (#51).
+        self.status_label.set_no_show_all(True)
 
         self.save_button = Gtk.Button(label="Save")
         self.save_button.set_tooltip_text("Save this file (Ctrl+S)")
@@ -298,7 +304,10 @@ class ViewerTab:
         # is therefore shown explicitly when the viewer is editable, and the
         # window-level show_all() can neither hide nor resurrect it.
         self.toolbar.set_no_show_all(True)
-        self.save_button.show()
+        if self._editable:
+            # Only an editable viewer may show Save, and no-show-all means
+            # show_all() will never do it for us (PR 51 audit).
+            self.save_button.show()
 
         self.text_view = Gtk.TextView()
         self.text_view.set_editable(self._editable)
@@ -406,10 +415,9 @@ class ViewerTab:
         self.text_view.set_editable(editable)
         self.text_view.set_cursor_visible(editable)
         self.toolbar.set_visible(editable)
-        if editable:
-            # See the note at construction: no-show-all means the button inside
-            # is never shown by show_all(), so it is shown here.
-            self.save_button.show()
+        # See the note at construction: no-show-all means the button inside is
+        # never shown by show_all(), so its visibility is set here, both ways.
+        self.save_button.set_visible(editable)
         if not editable:
             self._undo_stack.clear()
             self._redo_stack.clear()
@@ -860,6 +868,7 @@ class ViewerTab:
             self.status_label.set_text(message)
             self.status_label.show()
         else:
+            self.status_label.set_text("")
             self.status_label.hide()
 
     def grab_focus(self) -> None:

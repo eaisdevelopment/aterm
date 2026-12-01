@@ -254,6 +254,14 @@ def test_a_hard_linked_file_is_not_replaced(tmp_path):
         tab.destroy()
 
 
+def _pump(milliseconds=200):
+    from gi.repository import GLib
+
+    loop = GLib.MainLoop()
+    GLib.timeout_add(milliseconds, loop.quit)
+    loop.run()
+
+
 def _editing_tab(tmp_path, text="start\n"):
     path = tmp_path / "notes.txt"
     path.write_text(text, encoding="utf-8")
@@ -667,6 +675,8 @@ def test_a_show_all_does_not_bring_back_the_toolbar_of_a_read_only_viewer(tmp_pa
         tab.widget.show_all()
 
         assert tab.toolbar.get_visible() is False, "Save reappeared on a read-only viewer"
+        assert tab.save_button.get_visible() is False
+        assert tab.save_button.get_mapped() is False
     finally:
         tab.destroy()
 
@@ -675,11 +685,20 @@ def test_a_show_all_keeps_the_toolbar_of_an_editable_viewer(tmp_path):
     path = tmp_path / "small.txt"
     path.write_text("hello\n", encoding="utf-8")
     tab = ViewerTab(str(path), "hello\n")
+    window = Gtk.Window()
     try:
-        tab.widget.show_all()
+        window.add(tab.widget)
+        window.show_all()
+        _pump(200)
 
         assert tab.toolbar.get_visible() is True
+        # Visibility alone is not enough: no-show-all stops show_all() from
+        # descending into the toolbar, so the button has to be shown and
+        # mapped in its own right (PR 51 audit).
+        assert tab.save_button.get_visible() is True
+        assert tab.save_button.get_mapped() is True
     finally:
+        window.destroy()
         tab.destroy()
 
 
@@ -700,5 +719,40 @@ def test_the_read_only_banner_survives_a_reload_that_stays_above_the_cap(tmp_pat
         assert tab.status_label.get_visible() is True
         assert "Read-only" in tab.status_label.get_text()
         assert "3,145,728 bytes" in tab.status_label.get_text()
+    finally:
+        tab.destroy()
+
+
+def test_a_shrunk_reload_banner_is_not_resurrected_by_show_all(tmp_path, monkeypatch):
+    """#51: a stale banner came back after show_all(); the label owns visibility."""
+    import aterm.viewer as viewer
+
+    path = tmp_path / "medium.txt"
+    path.write_text("x" * 64, encoding="utf-8")
+    monkeypatch.setattr(viewer, "EDIT_CAP_BYTES", 16)
+    tab = ViewerTab(str(path), "x" * 64)
+    try:
+        assert tab.status_label.get_visible() is True
+        assert "edit limit" in tab.status_label.get_text()
+
+        # The file shrinks under the viewer and is reloaded: it fits now.
+        path.write_text("small\n", encoding="utf-8")
+        tab.reload()
+        # The reload is asynchronous: let its result be applied.
+        from gi.repository import GLib
+
+        loop = GLib.MainLoop()
+        GLib.timeout_add(400, loop.quit)
+        loop.run()
+
+        assert tab.status_label.get_visible() is False
+        assert tab.is_editable() is True
+
+        tab.widget.show_all()
+
+        assert tab.status_label.get_visible() is False, (
+            "show_all() must not resurrect the stale edit-limit banner"
+        )
+        assert tab.save_button.get_visible() is True
     finally:
         tab.destroy()
