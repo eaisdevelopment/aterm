@@ -220,6 +220,10 @@ def test_creation_is_scoped_again_after_the_last_session_exits(tmp_path, monkeyp
     app.window = object()
 
     scopes = []
+    # Deterministic in both environments: without a user manager the app
+    # correctly plans "plain", so the test forces the mode it is about. The
+    # plain mode has its own case below (STB-15, acodex X11 run).
+    monkeypatch.setattr(app_module, "systemd_run_available", lambda: True)
     monkeypatch.setattr(app_module, "server_presence", lambda path: False)
     monkeypatch.setattr(
         app_module,
@@ -249,3 +253,74 @@ class _FakeFuture:
         if self._error:
             raise self._error
         return self._value
+
+
+def test_creation_is_plain_in_both_attempts_without_a_user_manager(tmp_path, monkeypatch):
+    """The same scenario with scoping unavailable: both attempts are plain.
+
+    The point is that the decision is made per creation either way; it must not
+    depend on a latch, and it must not fail the creation when there is no user
+    manager to scope with.
+    """
+    from aterm import app as app_module
+    from aterm.config import save_config
+    from aterm.model import AppState, Group, Project
+    from aterm.tmux import CommandResult
+
+    app = app_module.create_application("/usr/bin/tmux-synthetic")
+    app.tmux_path = "/usr/bin/tmux-synthetic"
+    app.config_path = tmp_path / "aterm" / "config.json"
+    project = Project(id="p_1", name="One", path=str(tmp_path))
+    app.state = AppState(groups=[Group(id="g_1", name="A", projects=[project])])
+    app.state.selected_project_id = project.id
+    save_config(app.config_path, app.state)
+    app.window = object()
+
+    plans = []
+    monkeypatch.setattr(app_module, "systemd_run_available", lambda: False)
+    monkeypatch.setattr(app_module, "server_presence", lambda path: False)
+    monkeypatch.setattr(
+        app_module,
+        "create_session_command",
+        lambda path, name, target, *, plan=None, use_scope=None: plans.append(plan) or ["true"],
+    )
+    monkeypatch.setattr(
+        app_module, "run_metadata", lambda argv, timeout=5.0: CommandResult(0, "", "")
+    )
+    monkeypatch.setattr(
+        app, "_run_background",
+        lambda work, done, *args: done(_FakeFuture(work()), *args),
+    )
+
+    app._create_terminal_tab(None)
+    app._create_terminal_tab(None)
+
+    assert plans == ["plain", "plain"]
+
+
+def test_a_project_directory_containing_a_dollar_is_accepted(tmp_path):
+    """tmux 3.4 reports "$" as "\\$"; the directory on disk has no backslash.
+
+    The start-path check is what decides whether a creation succeeded, so the
+    escaped report must not be read as a wrong target and kill the session.
+    """
+    from aterm.model import Project, Terminal
+    from aterm.terminal import create_session_for
+    from aterm.tmux import CommandResult
+
+    directory = tmp_path / "project-$HOME"
+    directory.mkdir()
+    project = Project(id="p_1", name="One", path=str(directory))
+    terminal = Terminal(id="t_1", name="T1", session_name="aterm_t_1")
+    killed = []
+
+    create_session_for(
+        terminal,
+        project,
+        create_session=lambda name, target: CommandResult(0, "", ""),
+        has_session=lambda name: True,
+        pane_start_path=lambda name: str(directory).replace("$", "\\$"),
+        kill_session=lambda name: killed.append(name) or CommandResult(0, "", ""),
+    )
+
+    assert killed == [], "the escaped report is not a wrong target"
