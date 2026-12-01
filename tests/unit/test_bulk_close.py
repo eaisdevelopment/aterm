@@ -178,13 +178,13 @@ def test_the_dialog_holds_admission_and_every_exit_releases_it(tmp_path, monkeyp
     app.on_quit_and_close_sessions()
 
     # The query has not returned: the guard is held and creation is refused.
-    assert app._bulk_pending is True
+    assert app._lifecycle_op is not None
     app._create_terminal_tab(None)
     assert created == []
 
     # Cancelling the dialog releases it.
     pending[0](_Done({}), app._owned_terminals())
-    assert app._bulk_pending is False
+    assert app._lifecycle_op is None
 
 
 def test_a_dirty_viewer_cancel_also_releases_the_guard(tmp_path, monkeypatch):
@@ -196,7 +196,7 @@ def test_a_dirty_viewer_cancel_also_releases_the_guard(tmp_path, monkeypatch):
 
     app.on_quit_and_close_sessions()
 
-    assert app._bulk_pending is False
+    assert app._lifecycle_op is None
 
 
 def test_unrelated_callbacks_still_run_while_the_guard_is_held(tmp_path, monkeypatch):
@@ -210,21 +210,21 @@ def test_unrelated_callbacks_still_run_while_the_guard_is_held(tmp_path, monkeyp
     monkeypatch.setattr(
         app, "_run_background", lambda work, done, *args: scheduled.append(work)
     )
-    app._bulk_pending = True
+    app._lifecycle_op = "closing every terminal session"
 
     # A terminal exit reaches its state check, which reaches the worker.
     app._on_terminal_exit(project, terminal, 0)
     app._check_session_state(project, terminal, tab, None)
 
     assert len(scheduled) == 2, "both the exit and the check must still run"
-    assert app._bulk_pending is True, "the guard is not released by a tab update"
+    assert app._lifecycle_op is not None, "the guard is not released by a tab update"
 
 
 def test_a_layout_load_is_refused_while_the_dialog_is_open(tmp_path, monkeypatch):
     """acodex: a programmatic load_named_set() rewrote the config mid-dialog."""
     app = _app(tmp_path)
     monkeypatch.setattr(dialogs, "show_error", lambda *a, **k: None)
-    app._bulk_pending = True
+    app._lifecycle_op = "closing every terminal session"
     loaded = []
     monkeypatch.setattr(
         "aterm.app.load_set", lambda *a, **k: loaded.append(True) or ("s", app.state)

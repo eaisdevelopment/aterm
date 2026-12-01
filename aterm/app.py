@@ -128,6 +128,7 @@ class AtermApplication(Gtk.Application):
         )
         self.workspace = Workspace()
         self.workspace.set_on_grid_exit(self._sync_add_terminal_button)
+        self.workspace.set_on_reset(self._bump_generation)
         self.file_tree = FileTree(
             self.on_open_file, submit=self.file_runner.submit_callable
         )
@@ -141,7 +142,11 @@ class AtermApplication(Gtk.Application):
         self._creating = False
         self._creating_terminals: set[str] = set()
         self._closing = False
-        self._bulk_pending = False
+        self._lifecycle_generation = 0
+        # One lifecycle operation at a time. _creating, _closing and
+        # _bulk_pending each answer their own question; this answers "is
+        # something already mutating the world?" for every caller (ARC-50).
+        self._lifecycle_op: str | None = None
 
     # ---- lifecycle -----------------------------------------------------
 
@@ -351,17 +356,20 @@ class AtermApplication(Gtk.Application):
 
     def load_named_set(self, set_id: str) -> bool:
         """Replace the hierarchy with a saved layout; never touch tmux."""
-        if self._creating or self._closing or self._bulk_pending:
+        if self._creating or self._closing:
             dialogs.show_error(
                 self.window,
                 "Cannot load layout",
                 "Wait for the current terminal operation to finish.",
             )
             return False
+        if not self._begin_lifecycle("loading a layout"):
+            return False
         try:
             _saved, state = load_set(self.config_path, set_id)
         except SetError as exc:
             dialogs.show_error(self.window, "Cannot load layout", str(exc))
+            self._end_lifecycle("loading a layout")
             return False
 
         # Loading replaces the hierarchy and destroys every tab, so unsaved
@@ -369,6 +377,7 @@ class AtermApplication(Gtk.Application):
         # guard runs before the config write: cancelling or a failed save must
         # leave both the buffers and the persisted layout alone.
         if not self._confirm_dirty_viewers():
+            self._end_lifecycle("loading a layout")
             return False
 
         # Persist first: if this fails, the current layout remains untouched.
@@ -376,6 +385,7 @@ class AtermApplication(Gtk.Application):
             save_config(self.config_path, state)
         except ConfigError as exc:
             dialogs.show_error(self.window, "Cannot load layout", str(exc))
+            self._end_lifecycle("loading a layout")
             return False
 
         self.workspace.reset()
@@ -387,6 +397,7 @@ class AtermApplication(Gtk.Application):
         # Reconciliation attaches live sessions and marks missing ones ended.
         # It never creates a replacement session.
         self._start_reconciliation()
+        self._end_lifecycle("loading a layout")
         return True
 
     def delete_named_set(self, set_id: str) -> bool:
@@ -556,11 +567,44 @@ class AtermApplication(Gtk.Application):
             return
         self.delete_named_set(set_id)
 
+    def _bump_generation(self) -> None:
+        """Invalidate every completion that belongs to the previous world."""
+        self._lifecycle_generation += 1
+
+    def _begin_lifecycle(self, what: str) -> bool:
+        """Claim the single lifecycle slot, or refuse with a visible reason."""
+        if self._lifecycle_op is not None:
+            dialogs.show_error(
+                self.window,
+                "Wait for the current operation",
+                f"ATerm is already {self._lifecycle_op.replace('_', ' ')}. "
+                f"It cannot {what.replace('_', ' ')} until that finishes.",
+            )
+            return False
+        self._lifecycle_op = what
+        return True
+
+    def _end_lifecycle(self, what: str | None = None) -> None:
+        """Release the lifecycle slot.
+
+        With ``what``, release only if that operation still holds it: a
+        completion that runs after its world was replaced must not release a
+        slot another operation has since taken (ARC-50).
+        """
+        if what is None or self._lifecycle_op == what:
+            self._lifecycle_op = None
+
     def _start_reconciliation(self) -> None:
         if not self.tmux_path:
             return
+        # The generation this discovery describes. Completions are matched to
+        # their start, oldest first, so a result that outlived its layout can
+        # be recognised even when several discoveries overlap (ARC-50).
+        generation = self._lifecycle_generation
         self._run_background(
-            lambda: discover_sessions(self.tmux_path), self._finish_discovery
+            lambda: discover_sessions(self.tmux_path),
+            self._finish_discovery,
+            generation,
         )
 
     def clear_info_bar(self) -> None:
@@ -615,8 +659,12 @@ class AtermApplication(Gtk.Application):
         bar.show_all()
         self.info_bar = bar
 
-    def _finish_discovery(self, future) -> bool:
+    def _finish_discovery(self, future, generation: int | None = None) -> bool:
         if self._closing:
+            return False
+        if generation is not None and generation != self._lifecycle_generation:
+            # The layout this discovery described has been replaced; acting on
+            # it would attach or mark ended terminals of a world that is gone.
             return False
         try:
             discovery = future.result()
@@ -1263,7 +1311,7 @@ class AtermApplication(Gtk.Application):
 
     def on_quit_and_close_sessions(self) -> None:
         """End every ATerm session, then quit. Nothing else is touched."""
-        if self._creating or self._closing or self._bulk_pending:
+        if self._creating or self._closing:
             # A creation worker would otherwise create a session after the
             # entries were wiped, leaving an unrecorded session behind.
             dialogs.show_error(
@@ -1272,8 +1320,11 @@ class AtermApplication(Gtk.Application):
                 "Wait for the current terminal operation to finish.",
             )
             return
+        if not self._begin_lifecycle("closing every terminal session"):
+            return
         terminals = self._owned_terminals()
         if not terminals:
+            self._end_lifecycle("closing every terminal session")
             self.on_quit()
             return
         if not self.tmux_path:
@@ -1286,7 +1337,6 @@ class AtermApplication(Gtk.Application):
         # Hold admission from before the process query until the dialog has
         # closed: a load, a creation or a single close in that window would
         # change the very set being confirmed (STB-14).
-        self._bulk_pending = True
         self._run_background(
             lambda: self._collect_session_processes(terminals),
             self._finish_close_all_sessions,
@@ -1326,9 +1376,9 @@ class AtermApplication(Gtk.Application):
             found[name] = sorted(set(commands))
         return found
 
-    def _finish_close_all_sessions(self, future, terminals) -> bool:
+    def _finish_close_all_sessions(self, future, terminals, generation: int | None = None) -> bool:
         if self._closing:
-            self._bulk_pending = False
+            self._end_lifecycle("closing every terminal session")
             return False
         try:
             processes = future.result()
@@ -1350,11 +1400,11 @@ class AtermApplication(Gtk.Application):
         if not dialogs.confirm(
             self.window, title, detail, "Close Sessions and Quit"
         ):
-            self._bulk_pending = False
+            self._end_lifecycle("closing every terminal session")
             return False
         # Unsaved edits must be answered for before anything is destroyed.
         if not self._confirm_dirty_viewers():
-            self._bulk_pending = False
+            self._end_lifecycle("closing every terminal session")
             return False
         # The set the user confirmed must still be the set that dies: a load, a
         # creation or a close during the dialog changes it, and killing the
@@ -1368,14 +1418,14 @@ class AtermApplication(Gtk.Application):
                 "The terminal list changed while the dialog was open, so ATerm "
                 "did not close anything. Try again.",
             )
-            self._bulk_pending = False
+            self._end_lifecycle("closing every terminal session")
             return False
         if not self.tmux_path:
-            self._bulk_pending = False
+            self._end_lifecycle("closing every terminal session")
             return False
         # The kills are subprocesses: run them off the GTK main thread.
         self._run_background(
-            lambda: self._kill_sessions(terminals), self._after_kill_sessions
+            lambda: self._kill_sessions(terminals), self._after_kill_sessions, generation
         )
         return False
 
@@ -1401,9 +1451,11 @@ class AtermApplication(Gtk.Application):
                 failures.append(terminal.session_name)
         return closed, failures
 
-    def _after_kill_sessions(self, future, *_args) -> bool:
-        self._bulk_pending = False
+    def _after_kill_sessions(self, future, generation: int | None = None) -> bool:
+        self._end_lifecycle("closing every terminal session")
         if self._closing:
+            return False
+        if generation is not None and generation != self._lifecycle_generation:
             return False
         try:
             closed, failures = future.result()
@@ -1629,20 +1681,12 @@ class AtermApplication(Gtk.Application):
             # and this guards the keyboard and any programmatic caller (STB-05).
             self._sync_add_terminal_button()
             return
-        if self._bulk_pending:
-            # The bulk-close dialog is open; a new terminal would join a set
-            # the user has already been shown (STB-14).
-            dialogs.show_error(
-                self.window,
-                "Wait for the close dialog",
-                "ATerm is closing its sessions. Finish or cancel that dialog "
-                "first.",
-            )
-            return
+        if not self._begin_lifecycle("creating a terminal"):
             return
         project_id = self.state.selected_project_id
         project = find_project(self.state, project_id) if project_id else None
         if project is None:
+            self._end_lifecycle("creating a terminal")
             return
         if not os.path.isdir(project.path):
             dialogs.show_error(
@@ -1650,6 +1694,7 @@ class AtermApplication(Gtk.Application):
                 "Project directory unavailable",
                 f"{project.path} is not an accessible directory.",
             )
+            self._end_lifecycle("creating a terminal")
             return
         if not self.tmux_path:
             dialogs.show_error(
@@ -1657,6 +1702,7 @@ class AtermApplication(Gtk.Application):
                 "tmux unavailable",
                 "ATerm could not resolve a working tmux executable.",
             )
+            self._end_lifecycle("creating a terminal")
             return
 
         name = next_terminal_name(project)
@@ -1676,6 +1722,7 @@ class AtermApplication(Gtk.Application):
             self._creating = False
             self._sync_add_terminal_button()
             dialogs.show_error(self.window, "Could not create terminal", str(exc))
+            self._end_lifecycle("creating a terminal")
             return
 
         def work():
@@ -1701,18 +1748,30 @@ class AtermApplication(Gtk.Application):
 
         self._creating_terminals.add(terminal.id)
         self._run_background(
-            work, self._finish_terminal_creation, project, terminal
+            work,
+            self._finish_terminal_creation,
+            project,
+            terminal,
+            self._lifecycle_generation,
         )
 
     def _finish_terminal_creation(
-        self, future, project: Project, terminal=None
+        self, future, project: Project, terminal=None, generation: int | None = None
     ) -> bool:
+        self._end_lifecycle("creating a terminal")
         self._creating = False
         if terminal is not None:
             self._creating_terminals.discard(terminal.id)
+        # The control is re-synced first: any return below must not leave "+"
+        # disabled with the "Creating a terminal…" tooltip behind (ARC-50 audit).
+        self._sync_add_terminal_button()
+
+        if generation is not None and generation != self._lifecycle_generation:
+            # The layout this creation belonged to has been replaced; attaching,
+            # deleting or reporting on it would touch a world that is gone.
+            return False
         if self._closing:
             return False
-        self._sync_add_terminal_button()
         try:
             outcome = future.result()
         except Exception as exc:  # noqa: BLE001 - report every creation failure
@@ -1969,16 +2028,12 @@ class AtermApplication(Gtk.Application):
         self.workspace.refresh_grid()
 
     def close_terminal(self, project: Project, terminal: Terminal) -> None:
-        if self._bulk_pending:
-            dialogs.show_error(
-                self.window,
-                "Wait for the close dialog",
-                "ATerm is closing its sessions. Finish or cancel that dialog "
-                "first.",
-            )
+        if not self._begin_lifecycle("closing a terminal"):
             return
+        generation = self._lifecycle_generation
         live_terminal = self._live_terminal(terminal)
         if live_terminal is None:
+            self._end_lifecycle("closing a terminal")
             return
         project, terminal = live_terminal
         tab = self.workspace.tab_for(project.id, terminal.id)
@@ -1992,11 +2047,12 @@ class AtermApplication(Gtk.Application):
                 self._finish_ended_close,
                 project,
                 terminal,
+                generation,
             )
             return
         live = not (tab is not None and tab.state() == "ended")
         if not live or not self.tmux_path:
-            self._confirm_and_close(project, terminal, live, [], tab)
+            self._confirm_and_close(project, terminal, live, [], tab, generation)
             return
         self._run_background(
             lambda: self._query_processes(terminal.session_name),
@@ -2005,6 +2061,7 @@ class AtermApplication(Gtk.Application):
             terminal,
             live,
             tab,
+            generation,
         )
 
     def _query_many_processes(self, session_names) -> dict[str, list[str]]:
@@ -2051,12 +2108,20 @@ class AtermApplication(Gtk.Application):
             commands.extend(descendant_commands(pid, table))
         return sorted(set(commands))
 
-    def _finish_ended_close(self, future, project, terminal) -> bool:
+    def _finish_ended_close(
+        self, future, project, terminal, generation: int | None = None
+    ) -> bool:
         """An Ended tab is re-checked: alive means attach, gone means remove."""
+        # close_terminal claimed the slot before the re-check. Every path that
+        # ends here releases it; only the hand-on to the confirmation keeps it,
+        # because the confirmation and the kill own it from there (ARC-50).
+        held = "closing a terminal"
         if self._closing:
+            self._end_lifecycle(held)
             return False
         live_terminal = self._live_terminal(terminal)
         if live_terminal is None:
+            self._end_lifecycle(held)
             return False
         project, terminal = live_terminal
         try:
@@ -2072,47 +2137,71 @@ class AtermApplication(Gtk.Application):
                 "ATerm could not tell whether this session still exists, so the "
                 "terminal was kept. Try again.",
             )
+            self._end_lifecycle(held)
             return False
         if result.returncode == 0:
             self.workspace.remove_terminal(project.id, terminal.id)
             self._attach_terminal(project, terminal)
+            self._end_lifecycle(held)
             return False
         tab = self.workspace.tab_for(project.id, terminal.id)
-        self._confirm_and_close(project, terminal, False, [], tab)
+        # The generation the close started under still governs the removal:
+        # a layout that was replaced in the meantime must not lose a record
+        # to a check that described the world before it (ARC-50).
+        if generation is not None and generation != self._lifecycle_generation:
+            self._end_lifecycle(held)
+            return False
+        self._confirm_and_close(project, terminal, False, [], tab, generation)
         return False
 
     def _finish_process_query(
-        self, future, project: Project, terminal: Terminal, live: bool, tab
+        self, future, project: Project, terminal: Terminal, live: bool, tab,
+        generation: int | None = None,
     ) -> bool:
+        # The token is handed on to the confirmation, which holds it through
+        # the kill; only the paths that end here release it (ARC-50).
+        held = "closing a terminal"
         if self._closing:
+            self._end_lifecycle(held)
             return False
         live_terminal = self._live_terminal(terminal)
         if live_terminal is None:
+            self._end_lifecycle(held)
             return False
         project, terminal = live_terminal
         if tab is not None and self.workspace.tab_for(
             project.id, terminal.id
         ) is not tab:
+            self._end_lifecycle(held)
             return False
         try:
             processes = future.result()
         except Exception:  # noqa: BLE001 - a process list is best effort
             processes = []
-        self._confirm_and_close(project, terminal, live, processes, tab)
+        self._confirm_and_close(project, terminal, live, processes, tab, generation)
         return False
 
     def _confirm_and_close(
-        self, project: Project, terminal: Terminal, live: bool, processes, tab
+        self, project: Project, terminal: Terminal, live: bool, processes, tab,
+        generation: int | None = None,
     ) -> None:
+        # The slot stays held through the confirmation and the kill, so a load
+        # or a creation cannot start while the session is being terminated.
+        # Every path that reaches no kill releases it here; the kill's
+        # completion releases it in _finish_close (ARC-50).
+        held = "closing a terminal"
         if self._closing:
+            self._end_lifecycle(held)
             return
         live_terminal = self._live_terminal(terminal)
         if live_terminal is None:
+            self._end_lifecycle(held)
             return
         project, terminal = live_terminal
         if tab is not None and self.workspace.tab_for(
             project.id, terminal.id
         ) is not tab:
+            self._end_lifecycle(held)
             return
         if not dialogs.confirm_close(
             self.window,
@@ -2121,9 +2210,11 @@ class AtermApplication(Gtk.Application):
             processes,
             live=live,
         ):
+            self._end_lifecycle(held)
             return
         if not live:
             self._remove_terminal_and_persist(project, terminal)
+            self._end_lifecycle(held)
             return
         if not self.tmux_path:
             dialogs.show_error(
@@ -2131,6 +2222,7 @@ class AtermApplication(Gtk.Application):
                 "tmux unavailable",
                 "ATerm cannot terminate this session without tmux.",
             )
+            self._end_lifecycle(held)
             return
         self._run_background(
             lambda: run_metadata(
@@ -2139,10 +2231,18 @@ class AtermApplication(Gtk.Application):
             self._finish_close,
             project,
             terminal,
+            generation,
         )
 
-    def _finish_close(self, future, project: Project, terminal: Terminal) -> bool:
+    def _finish_close(
+        self, future, project: Project, terminal: Terminal, generation: int | None = None
+    ) -> bool:
+        self._end_lifecycle("closing a terminal")
         if self._closing:
+            return False
+        if generation is not None and generation != self._lifecycle_generation:
+            # The layout was replaced while this close was in flight; the
+            # terminal it names belongs to a world that no longer exists.
             return False
         live_terminal = self._live_terminal(terminal)
         if live_terminal is None:

@@ -61,6 +61,7 @@ class Workspace(Gtk.Stack):
         self.add_named(self._blank, "none")
         self._grid = TerminalGrid(on_close=self.exit_grid)
         self._on_grid_exit = None
+        self._on_reset = None
         self._grid_group = None
         self._focus_source_id = None
         self.add_named(self._grid, "grid")
@@ -117,6 +118,10 @@ class Workspace(Gtk.Stack):
         # opened over it - the app has to re-sync controls that depend on it.
         if self._on_grid_exit is not None:
             self._on_grid_exit()
+
+    def set_on_reset(self, callback) -> None:
+        """Register a callback run when the whole workspace is rebuilt."""
+        self._on_reset = callback
 
     def set_on_grid_exit(self, callback) -> None:
         """Register a callback run after the grid is left, by any route."""
@@ -389,6 +394,11 @@ class Workspace(Gtk.Stack):
         self._cancel_pending_focus()
         for project_id in list(self._projects):
             self.remove_project(project_id)
+        # A reset replaces the world every async completion belonged to. Bump
+        # the generation here, at the one place the world changes, so a caller
+        # cannot forget it (ARC-50).
+        if self._on_reset is not None:
+            self._on_reset()
 
     def remove_viewer(self, project_id: str, key: str):
         workspace = self._projects.get(project_id)
