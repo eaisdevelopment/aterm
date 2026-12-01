@@ -190,14 +190,14 @@ def test_a_nested_symlink_file_out_of_the_config_root_is_refused(monkeypatch, tm
 
 
 def test_a_nested_symlink_out_of_the_tmux_root_is_refused(monkeypatch, tmp_path):
-    """The socket directory is <TMUX_TMPDIR>/<uid>; it must stay inside too."""
+    """The socket directory is <TMUX_TMPDIR>/tmux-<uid>; it must stay inside."""
     private_tmux = tmp_path / "tmux"
     private_config = tmp_path / "config"
     synthetic = tmp_path / "synthetic"
     private_tmux.mkdir()
     private_config.mkdir()
     synthetic.mkdir()
-    (private_tmux / str(os.getuid())).symlink_to(synthetic)
+    (private_tmux / f"tmux-{os.getuid()}").symlink_to(synthetic)
     monkeypatch.setenv("TMUX_TMPDIR", str(private_tmux))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(private_config))
 
@@ -221,3 +221,36 @@ def test_a_root_that_does_not_exist_is_refused(monkeypatch, tmp_path):
     problems = isolation.isolation_problems()
 
     assert any("cannot be resolved" in p for p in problems), problems
+
+
+def test_the_measurement_tools_need_no_tmux_directory(monkeypatch, tmp_path):
+    """needs_tmux=False with a valid private config must not raise.
+
+    The socket checks used to sit inside the config branch and read a name that
+    only exists when tmux is required, so viewer_measure raised
+    UnboundLocalError instead of answering (acodex, 2026-12-01).
+    """
+    private_config = tmp_path / "config"
+    private_config.mkdir()
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(private_config))
+    monkeypatch.delenv("TMUX_TMPDIR", raising=False)
+
+    problems = isolation.isolation_problems(needs_tmux=False)
+
+    assert problems == [], problems
+
+
+def test_the_actual_socket_directory_is_the_one_checked(monkeypatch, tmp_path):
+    """tmux uses tmux-<uid>, so that is the name a symlink escape must use."""
+    private_tmux = tmp_path / "tmux"
+    private_config = tmp_path / "config"
+    synthetic = tmp_path / "synthetic"
+    for directory in (private_tmux, private_config, synthetic):
+        directory.mkdir()
+    # A bare <uid> directory is not what tmux creates; the guard must not be
+    # fooled into reporting a problem, nor into missing the real one.
+    (private_tmux / str(os.getuid())).mkdir()
+    monkeypatch.setenv("TMUX_TMPDIR", str(private_tmux))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(private_config))
+
+    assert isolation.isolation_problems() == []

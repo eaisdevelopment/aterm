@@ -92,6 +92,7 @@ def isolation_problems(needs_tmux: bool = True) -> list[str]:
     """
     problems: list[str] = []
 
+    tmux_dir = ""
     if needs_tmux:
         tmux_dir = os.environ.get("TMUX_TMPDIR", "")
         if not tmux_dir:
@@ -123,12 +124,6 @@ def isolation_problems(needs_tmux: bool = True) -> list[str]:
         if problem:
             problems.append(problem)
 
-        # tmux creates <TMUX_TMPDIR>/<uid>/ and its socket inside it.
-        for relative in (str(os.getuid()), os.path.join(str(os.getuid()), "aterm")):
-            problem = _containment_problem(tmux_dir, relative, "TMUX_TMPDIR")
-            if problem:
-                problems.append(problem)
-
         # The paths ATerm itself opens under the config home.
         for relative in (
             "aterm",
@@ -137,6 +132,15 @@ def isolation_problems(needs_tmux: bool = True) -> list[str]:
             os.path.join("aterm", "sets"),
         ):
             problem = _containment_problem(config_home, relative, "XDG_CONFIG_HOME")
+            if problem:
+                problems.append(problem)
+
+    if needs_tmux and tmux_dir:
+        # tmux creates <TMUX_TMPDIR>/tmux-<uid>/ and the socket inside it; the
+        # directory name carries the tmux- prefix, not the bare uid.
+        socket_dir = f"tmux-{os.getuid()}"
+        for relative in (socket_dir, os.path.join(socket_dir, "aterm")):
+            problem = _containment_problem(tmux_dir, relative, "TMUX_TMPDIR")
             if problem:
                 problems.append(problem)
 
