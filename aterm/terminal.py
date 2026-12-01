@@ -40,6 +40,15 @@ class TerminalCreationError(Exception):
     """A persisted terminal could not be turned into a live session."""
 
 
+class TerminalDiscardedError(TerminalCreationError):
+    """The session is definitely absent because ATerm ended it (SEC-11).
+
+    Distinct from a general failure so the record goes without a probe: killing
+    the last session stops the server, and the follow-up has-session then says
+    "no server running" - indistinguishable from an unreachable server, so a
+    probe would keep a record for a session that no longer exists.
+    """
+
 def clipboard_action(keyval: int, state: int, has_selection: bool) -> str | None:
     """Decide whether a keypress is our clipboard shortcut.
 
@@ -198,9 +207,9 @@ def create_session_for(
                         "terminal is kept as unverified so the session is not "
                         "left untracked."
                     )
-            raise TerminalCreationError(
+            raise TerminalDiscardedError(
                 f"tmux session {terminal.session_name} started in {actual!r} "
-                f"but ATerm asked for {expected!r}"
+                f"but ATerm asked for {expected!r}, so ATerm ended it"
             )
 
 

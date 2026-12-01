@@ -58,6 +58,7 @@ from aterm.sets import (  # noqa: E402
     save_set,
 )
 from aterm.terminal import (  # noqa: E402
+    TerminalDiscardedError,
     TerminalKeptError,
     TerminalTab,
     create_session_for,
@@ -1471,6 +1472,16 @@ class AtermApplication(Gtk.Application):
                 )
                 return False
             project, terminal = live
+            if isinstance(outcome, TerminalDiscardedError):
+                # The session is gone for a reason ATerm established itself, so
+                # no probe is needed and none could help it: ending the last
+                # session stops the server and "no server running" reads as
+                # unknown (SEC-11 audit, acodex's sole-measured.log).
+                self._forget_terminal(project, terminal)
+                dialogs.show_error(
+                    self.window, "Could not create terminal", str(outcome)
+                )
+                return False
             if isinstance(outcome, TerminalKeptError):
                 # The session exists and could not be ended, so removing the
                 # record would leave it live and untracked (SEC-11).
