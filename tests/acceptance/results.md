@@ -126,7 +126,7 @@ the Wayland path, remain outstanding.
 | F2 | PASS | Malformed config reported and preserved byte-for-byte (unit tests) |
 | F3 | PASS | Owner sign-off 2026-11-30: tab labels readable (no `…`), toolbars, empty state and close affordances accepted on the running application (`evidence/f3-tab-labels.png`) |
 | F4 | PASS | Missing display / `gi` / typelib produce actionable messages and exit 1 (observed) |
-| F4b | NOT RUN | Added by STB-04: launch from the desktop entry under `dbus-run-session` with tmux absent from `PATH`, and confirm one dialog naming tmux with its install command. Needs a human at the desktop; the dependency dialog's text is unit-tested (`test_deps.py`). |
+| F4b | PASS | 2026-12-01, X11 (Xvfb), `f5e7439`. Launched `/usr/bin/python3 -m aterm` under `dbus-run-session` with an empty `PATH`, private config and tmux directories, and fallback tmux paths masked only in the app process. One dialog named tmux, showed `sudo apt install tmux`, and said **ATerm will close**. Dismissing it exited with status 1 before the main window opened. |
 
 ## Supplemental
 
