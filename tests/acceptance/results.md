@@ -182,21 +182,29 @@ provided the mechanism is named, and neither is described as the other.
 
 Rows marked XTEST above remain supplemental and unchanged.
 
-### SEC-13 rows — VTE under child mouse reporting, and OSC 52 (NOT YET RUN) — 2026-12-01
+### SEC-13 rows — VTE under child mouse reporting, and OSC 52 — 2026-12-01
 
-Two facts a decision depends on, so they are recorded here rather than left in a chat: what the
-selection does once a program in the terminal has asked for mouse events, and whether an OSC 52
-write from that program reaches the clipboard. Neither has been run on a desktop; the mechanism
-is fixed by the unit tests (`tests/unit/test_sec13.py`), the *behaviour* is what these rows ask.
-Run them from an ATerm terminal, one display server at a time, and record the server.
+ATerm commit `64a5c65`, Ubuntu 24.04, GTK 3.24.41, VTE 0.76.0 and tmux 3.4.
+X11 used Xvfb and `xdotool`. The Wayland run used Sway 1.9 nested in Xvfb with Xwayland
+disabled. ATerm reported `GdkWaylandDisplay`, and `xdotool` supplied synthetic input to
+Sway's outer window. The runs used private tmux servers and clipboards. tmux reported
+`mouse off` and `set-clipboard external` in both runs.
 
-| ID | X11 | Wayland | Procedure | What to record |
-|---|---|---|---|---|
-| S13-a | NOT RUN | NOT RUN | `python3 tests/acceptance/mouse_reporting.py`, then drag across the visible text | Whether the drag selects text in VTE at all (selection highlighted, Ctrl+C copies it) |
-| S13-b | NOT RUN | NOT RUN | Same, but drag with **Shift** held | Whether Shift+drag selects where a plain drag did not |
-| S13-c | NOT RUN | NOT RUN | Same, after the script stops (Ctrl+C), plain drag again | Whether selection returns to normal once the child stops asking for mouse events |
-| S13-d | n/a | NOT RUN | In a terminal: `printf '\033]52;c;%s\a' "$(printf OSC52_ROW | base64)"`, then `wl-paste -n` in another terminal | Whether an OSC 52 write from a child changes the clipboard; the unit probe says this VTE ignores it, so the clipboard should be unchanged |
+Inside an ATerm terminal, `python3 tests/acceptance/mouse_reporting.py` enabled modes
+1000, 1002 and 1006. tmux confirmed all three mode flags. The input log captured bytes
+going to the fixture. Clipboard reads used `xclip` on X11 and `wl-paste -n` on Wayland.
 
-If S13-a shows that a mouse-enabled child does take the drag, that confirms the reason `mouse`
-mode stays off (`aterm/tmux.py`, decision D1): tmux would take it instead, VTE would never form a
-selection, and ATerm's Ctrl+C would send 0x03 rather than copy.
+| ID | Action | X11 | Native Wayland |
+|---|---|---|---|
+| S13-a | Plain drag with mouse reporting active, then Ctrl+C | No VTE selection. The child received SGR mouse reports and then `0x03`. The clipboard sentinel stayed unchanged. The fixture exited with status 0. | Same result. |
+| S13-b | Shift+drag with mouse reporting active, then Ctrl+C | VTE selected `bcdefghijk`. Ctrl+C copied that text. The child received neither mouse reports nor `0x03` and kept running. | Same result. |
+| S13-c | Plain drag again after the fixture exits, then Ctrl+C | tmux reported all three modes off. VTE selected `bcdefghijk` and Ctrl+C copied it. | Same result. |
+| S13-d | Have the pane child print an OSC 52 clipboard set carrying `hi`, once with BEL and once with ST | Covered by the separate Xvfb VTE tests. | The pane output contained both sequences. `wl-paste -n` returned the original per-trial sentinel after each one. Feeding the same sequences directly to the mapped VTE also left both sentinels unchanged. |
+
+To repeat S13-d, start with a known clipboard value and read it with `wl-paste -n`
+before and after each command.
+
+```sh
+printf '\033]52;c;%s\a' "$(printf hi | base64)"
+printf '\033]52;c;%s\033\\' "$(printf hi | base64)"
+```
