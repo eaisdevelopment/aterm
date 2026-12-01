@@ -382,8 +382,15 @@ class AtermApplication(Gtk.Application):
         name = dialogs.ask_display_name(self.window, "Save Current Layout")
         if name is None:
             return
+        # Only a readable layout can be overwritten; an unreadable file is
+        # listed and skipped by save_set, so asking here would promise a
+        # replacement that does not happen (STB-09 audit).
         existing = next(
-            (item for item in list_sets(self.config_path) if item.name == name),
+            (
+                item
+                for item in list_sets(self.config_path)
+                if item.name == name and not item.unreadable
+            ),
             None,
         )
         if existing is not None and not dialogs.confirm(

@@ -179,3 +179,74 @@ def test_save_as_after_a_deletion_writes_the_new_file_and_follows_it(tmp_path):
         assert tab.is_dirty() is False
     finally:
         tab.destroy()
+
+
+def test_saving_over_an_unreadable_stem_does_not_ask_to_overwrite(tmp_path, monkeypatch):
+    """Only a readable layout can be overwritten; a broken file is not one."""
+    import gi
+
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gtk
+
+    from aterm import dialogs
+    from aterm.app import create_application
+
+    result = Gtk.init_check()
+    if not (result[0] if isinstance(result, tuple) else result):
+        pytest.skip("no display")
+
+    config = tmp_path / "aterm" / "config.json"
+    config.parent.mkdir(parents=True)
+    good = save_set(config, "Good", _state("Good"))
+    (good.path.parent / "set_ffffffffffffffff.json").write_bytes(b"\xff\xfe")
+
+    app = create_application()
+    app.config_path = config
+    app.state = _state()
+    asked = []
+    saved = []
+    monkeypatch.setattr(
+        dialogs, "ask_display_name", lambda *args, **kwargs: "set_ffffffffffffffff"
+    )
+    monkeypatch.setattr(
+        dialogs,
+        "confirm",
+        lambda *args, **kwargs: asked.append(args[1]) or True,
+    )
+    monkeypatch.setattr(app, "save_current_set", lambda name: saved.append(name) or True)
+
+    app.on_save_set()
+
+    assert asked == [], "an unreadable file has no layout to overwrite"
+    assert saved == ["set_ffffffffffffffff"]
+
+
+def test_saving_over_a_readable_layout_still_asks(tmp_path, monkeypatch):
+    import gi
+
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gtk
+
+    from aterm import dialogs
+    from aterm.app import create_application
+
+    result = Gtk.init_check()
+    if not (result[0] if isinstance(result, tuple) else result):
+        pytest.skip("no display")
+
+    config = tmp_path / "aterm" / "config.json"
+    config.parent.mkdir(parents=True)
+    save_set(config, "Good", _state("Good"))
+
+    app = create_application()
+    app.config_path = config
+    app.state = _state()
+    asked = []
+    monkeypatch.setattr(dialogs, "ask_display_name", lambda *args, **kwargs: "Good")
+    monkeypatch.setattr(
+        dialogs, "confirm", lambda *args, **kwargs: asked.append(args[1]) or False
+    )
+
+    app.on_save_set()
+
+    assert asked and "Overwrite" in asked[0]
