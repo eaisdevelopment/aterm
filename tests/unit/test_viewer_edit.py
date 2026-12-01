@@ -549,3 +549,40 @@ def test_the_undo_budget_is_measured_in_bytes_not_characters(tmp_path, monkeypat
         assert tab._undo_stack, "one snapshot must survive the trim"
     finally:
         tab.destroy()
+
+
+def test_the_edit_cap_is_one_mebibyte_on_its_own():
+    """D-14 revision: editing has its own limit, no longer tied to the open cap."""
+    import aterm.viewer as viewer
+
+    assert viewer.EDIT_CAP_BYTES == 1024 * 1024
+    assert viewer.EDIT_CAP_BYTES != viewer.MAX_FILE_BYTES
+
+
+def test_a_file_over_the_edit_cap_is_read_only_in_every_respect(tmp_path):
+    """Banner, disabled Save, and no undo snapshots above the edit cap."""
+    path = tmp_path / "big.txt"
+    path.write_text("x" * (1024 * 1024 + 1), encoding="utf-8")
+    tab = ViewerTab(str(path), "x" * (1024 * 1024 + 1))
+    try:
+        assert tab.is_editable() is False
+        assert "Read-only" in tab.status_label.get_text()
+        assert "MiB edit limit" in tab.status_label.get_text()
+        assert tab.save_button.get_sensitive() is False
+        assert tab._undo_stack == [] and tab._redo_stack == []
+        tab._record_snapshot()
+        assert tab._undo_stack == [], "a read-only viewer must not snapshot"
+        with pytest.raises(SaveRefusedError):
+            tab.save()
+    finally:
+        tab.destroy()
+
+
+def test_a_file_under_the_edit_cap_is_editable(tmp_path):
+    path = tmp_path / "half.txt"
+    path.write_text("y" * (512 * 1024), encoding="utf-8")
+    tab = ViewerTab(str(path), "y" * (512 * 1024))
+    try:
+        assert tab.is_editable() is True
+    finally:
+        tab.destroy()

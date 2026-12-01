@@ -210,11 +210,13 @@ class Debouncer:
             self._source = None
 
 
-# D-14 decided by the owner 2026-12-01: editable up to the cap; EDIT_CAP_BYTES
-# stays equal to MAX_FILE_BYTES; PRF-01 (0.3.0) addresses the first-keystroke-
-# after-pause relayout. MAX_FILE_BYTES itself is defined with the undo budget
-# above, so the two cannot drift apart.
-EDIT_CAP_BYTES = MAX_FILE_BYTES
+# D-14, revised by the owner 2026-12-01: a large file is still shown, but only
+# text up to 1 MiB is editable. Editing has its own named limit rather than
+# inheriting the open cap, so raising what ATerm will open can never silently
+# raise what it will edit. Above this limit the viewer is read-only in every
+# respect: the banner says so, Save is disabled, and no undo snapshots are
+# taken. PRF-01 (0.3.0) addresses the first-keystroke-after-pause relayout.
+EDIT_CAP_BYTES = 1 * 1024 * 1024
 
 
 class ViewerTab:

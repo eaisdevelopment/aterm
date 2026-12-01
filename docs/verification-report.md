@@ -548,6 +548,27 @@ rather than reasoned.
 - **Still not run 2.** This repeats run 1's host, as 1b-1d did; the audit reserved "run 2" for a
   different machine, and this section does not claim it.
 
+## Edit cap and undo budget (D-14, revised 2026-12-01)
+
+The owner revised D-14 after the first implementation: ATerm still opens text files up to
+`MAX_FILE_BYTES` (16 MiB), but **only text up to `EDIT_CAP_BYTES` (1 MiB) is editable**.
+
+- Above the edit cap the viewer is read-only in every respect: the status banner names the file's
+  size and the limit, `Save` is disabled, and `_record_snapshot` returns early so the undo and
+  redo stacks stay empty. `save()` refuses even when called directly. Covered by
+  `test_a_file_over_the_edit_cap_is_read_only_in_every_respect`.
+- `EDIT_CAP_BYTES` is its own constant, no longer derived from `MAX_FILE_BYTES`, so raising what
+  ATerm will open cannot raise what it will edit; the two are asserted different in
+  `test_the_edit_cap_is_one_mebibyte_on_its_own`.
+- `UNDO_BYTES_LIMIT` (one file's worth, 16 MiB) is unchanged. Because editing stops at 1 MiB,
+  that bound is now a guard rather than a limit anyone will meet: no editable buffer can produce
+  a snapshot large enough to trip it. It stays because a later change to the edit cap must not
+  make undo unbounded.
+
+What this does **not** claim: that a 1 MiB buffer is comfortable to edit. The run 1d measurement
+above shows a keystroke costing seconds at 10 MiB, which is the editor widget's cost and
+independent of this cap; PRF-01 (0.3.0) addresses it.
+
 ## Constitution compliance summary
 
 - **I. Scope:** editing and saving were added by owner approval and supersede §1.2's "code

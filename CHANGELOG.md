@@ -4,6 +4,20 @@ All notable changes to ATerm are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **Editing is limited to 1 MiB; a larger file opens read-only.** The owner revised D-14 on
+  2026-12-01: ATerm still opens text files up to 16 MiB, but only text up to **1 MiB** is
+  editable. Above it the viewer shows a banner naming the size and the limit, Save is disabled,
+  and no undo snapshots are taken. `EDIT_CAP_BYTES` is now its own constant rather than a copy of
+  the open cap, so raising what ATerm will open can never silently raise what it will edit.
+- **Undo keeps a byte budget that the 1 MiB edit limit can no longer reach.** The snapshot stack
+  is still bounded at one file's worth of text (16 MiB). With editing capped at 1 MiB the bound
+  is a guard rather than a limit anyone will meet; it stays so that a future change to the edit
+  cap cannot make undo unbounded (D-14 a2, STB-06).
+
 ## [0.2.1] — 2026-11-30
 
 ### Added
