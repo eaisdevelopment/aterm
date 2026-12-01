@@ -58,6 +58,8 @@ from aterm.sets import (  # noqa: E402
     save_set,
 )
 from aterm.terminal import (  # noqa: E402
+    TerminalDiscardedError,
+    TerminalKeptError,
     TerminalTab,
     create_session_for,
     register_terminal,
@@ -70,6 +72,7 @@ from aterm.tmux import (  # noqa: E402
     ensure_server_options,
     classify_session_probe,
     has_session_argv,
+    pane_start_path_argv,
     is_no_server,
     kill_session_argv,
     list_panes_argv,
@@ -1676,6 +1679,12 @@ class AtermApplication(Gtk.Application):
                     has_session_argv(self.tmux_path, session_name)
                 ).returncode
                 == 0,
+                pane_start_path=lambda session_name: run_metadata(
+                    pane_start_path_argv(self.tmux_path, session_name)
+                ).stdout.strip(),
+                kill_session=lambda session_name: run_metadata(
+                    kill_session_argv(self.tmux_path, session_name)
+                ),
                 directory=directory,
             )
             return terminal
@@ -1717,6 +1726,24 @@ class AtermApplication(Gtk.Application):
                 )
                 return False
             project, terminal = live
+            if isinstance(outcome, TerminalDiscardedError):
+                # The session is gone for a reason ATerm established itself, so
+                # no probe is needed and none could help it: ending the last
+                # session stops the server and "no server running" reads as
+                # unknown (SEC-11 audit, acodex's sole-measured.log).
+                self._forget_terminal(project, terminal)
+                dialogs.show_error(
+                    self.window, "Could not create terminal", str(outcome)
+                )
+                return False
+            if isinstance(outcome, TerminalKeptError):
+                # The session exists and could not be ended, so removing the
+                # record would leave it live and untracked (SEC-11).
+                self._keep_terminal_as_unknown(project, terminal)
+                dialogs.show_error(
+                    self.window, "Could not create terminal", str(outcome)
+                )
+                return False
             if not self.tmux_path:
                 self._keep_terminal_as_unknown(project, terminal)
                 dialogs.show_error(

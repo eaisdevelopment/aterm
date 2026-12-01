@@ -26,9 +26,28 @@ from aterm.tmux import CommandResult, attach_session_argv  # noqa: E402
 SCROLLBACK_LINES = 5000
 
 
+class TerminalKeptError(Exception):
+    """The session exists but could not be ended; keep the record.
+
+    Raised when the created session started somewhere unexpected *and* the
+    attempt to end it failed. Removing the record would leave a live session
+    that ATerm no longer tracks, so the caller keeps it as unverified instead
+    (SEC-11, STB-07).
+    """
+
+
 class TerminalCreationError(Exception):
     """A persisted terminal could not be turned into a live session."""
 
+
+class TerminalDiscardedError(TerminalCreationError):
+    """The session is definitely absent because ATerm ended it (SEC-11).
+
+    Distinct from a general failure so the record goes without a probe: killing
+    the last session stops the server, and the follow-up has-session then says
+    "no server running" - indistinguishable from an unreachable server, so a
+    probe would keep a record for a session that no longer exists.
+    """
 
 def clipboard_action(keyval: int, state: int, has_selection: bool) -> str | None:
     """Decide whether a keypress is our clipboard shortcut.
@@ -145,6 +164,8 @@ def create_session_for(
     create_session: Callable[[str, str], CommandResult],
     has_session: Callable[[str], bool],
     directory: str | None = None,
+    pane_start_path: Callable[[str], str] | None = None,
+    kill_session: Callable[[str], CommandResult] | None = None,
 ) -> None:
     """Create and verify the session. Runs in a worker; writes no state."""
     result = create_session(terminal.session_name, directory or project.path)
@@ -158,6 +179,38 @@ def create_session_for(
         raise TerminalCreationError(
             f"tmux session {terminal.session_name} was not created"
         )
+    if pane_start_path is not None:
+        # SEC-01 escaped the '#' in -c; this proves the shell really started
+        # there. A mismatch is a creation error, and STB-07's rule then decides
+        # whether the record is removed or kept as unverified (SEC-11).
+        expected = os.path.realpath(directory or project.path)
+        actual = pane_start_path(terminal.session_name)
+        if actual and os.path.realpath(actual) != expected:
+            # The identity is about to be removed, so a session left behind
+            # would be live and untracked. End it before reporting (SEC-11).
+            if kill_session is not None:
+                try:
+                    ended = kill_session(terminal.session_name)
+                except Exception as exc:  # noqa: BLE001 - reported below
+                    raise TerminalKeptError(
+                        f"tmux session {terminal.session_name} started in "
+                        f"{actual!r} but ATerm asked for {expected!r}, and it "
+                        f"could not be ended ({exc}). The terminal is kept as "
+                        "unverified so the session is not left untracked."
+                    ) from exc
+                if getattr(ended, "returncode", 1) != 0:
+                    detail = (getattr(ended, "stderr", "") or "").strip()
+                    raise TerminalKeptError(
+                        f"tmux session {terminal.session_name} started in "
+                        f"{actual!r} but ATerm asked for {expected!r}, and it "
+                        f"could not be ended ({detail or 'tmux refused'}). The "
+                        "terminal is kept as unverified so the session is not "
+                        "left untracked."
+                    )
+            raise TerminalDiscardedError(
+                f"tmux session {terminal.session_name} started in {actual!r} "
+                f"but ATerm asked for {expected!r}, so ATerm ended it"
+            )
 
 
 def create_terminal(

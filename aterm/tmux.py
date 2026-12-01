@@ -312,6 +312,21 @@ def classify_session_probe(result: CommandResult | None) -> str:
     return "unknown"
 
 
+def pane_start_path_argv(tmux_path: str, session_name: str) -> list[str]:
+    """Ask the pane where it actually started (SEC-11)."""
+    _validate_session_name(session_name)
+    return [
+        tmux_path,
+        "-L",
+        TMUX_SERVER,
+        "display-message",
+        "-p",
+        "-t",
+        "=" + session_name + ":",
+        "#{pane_start_path}",
+    ]
+
+
 def parse_session_list(stdout: str) -> list[str]:
     """Return session names from ``list-sessions -F '#{session_name}'``."""
     if not stdout:
