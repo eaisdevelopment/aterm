@@ -1714,7 +1714,11 @@ class AtermApplication(Gtk.Application):
             reveal=selected,
         )
         tab.attach()
-        if selected:
+        if self.workspace.grid_active():
+            # The grid is the page on screen; focusing a tab it does not show
+            # would leave the keyboard nowhere (STB-02).
+            self.workspace.focus_grid_available(tab)
+        elif selected:
             tab.grab_focus()
 
     def _on_attach_failed(self, project, terminal, tab, error) -> None:

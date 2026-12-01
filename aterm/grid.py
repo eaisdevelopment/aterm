@@ -115,7 +115,18 @@ class TerminalGrid(Gtk.Box):
     # ---- content -------------------------------------------------------
 
     def set_cells(self, cells: list[tuple[str, Gtk.Widget]]) -> None:
-        """Show ``cells`` as (title, widget) pairs, detaching them anywhere."""
+        """Show ``cells`` as (title, widget) pairs, detaching them anywhere.
+
+        The live widgets are taken out of their old cell boxes *before* the
+        boxes are removed: a removed box loses its last reference, GTK disposes
+        it, and disposing a container destroys its children - which would
+        destroy the tab's stack and the VTE inside it, killing the attach
+        client on every reflow (STB-02).
+        """
+        for _title, widget, _frame in self.cells:
+            parent = widget.get_parent()
+            if parent is not None:
+                parent.remove(widget)
         for child in list(self.area.get_children()):
             self.area.remove(child)
         self.cells = []
@@ -158,11 +169,30 @@ class TerminalGrid(Gtk.Box):
         self.reflow(*self._size)
 
     def reflow(self, width: int, height: int) -> None:
-        """Lay the cells out again when the area changes shape."""
+        """Lay the cells out again when the area changes shape.
+
+        A size-allocate arrives for reasons other than a real change, and
+        removing a frame that holds the focus widget unsets the window's focus,
+        so a layout identical to the one on screen is left alone (STB-02).
+        """
+        if self.cells:
+            wanted = grid_shape(len(self.cells), width, height)
+        else:
+            wanted = (1, 1)
+        if self._shape == wanted and self._size == (width, height):
+            return
+        # Removing a child from the grid unsets a focus held inside it, so a
+        # real shape change used to take the keyboard out of the cell the user
+        # was typing in. Remember it, re-attach, and give it back if it is
+        # still on screen (STB-02 follow-up).
+        window = self.get_ancestor(Gtk.Window)
+        focused = window.get_focus() if window is not None else None
+        keep = focused if focused is not None and self._holds(focused) else None
         for child in list(self.area.get_children()):
             self.area.remove(child)
         if not self.cells:
             self._shape = (1, 1)
+            self._size = (width, height)
             self.area.attach(self.placeholder, 0, 0, 1, 1)
             self.placeholder.show()
             return
@@ -180,6 +210,18 @@ class TerminalGrid(Gtk.Box):
             )
             frame.show_all()
         self._shape = (columns, rows)
+        self._size = (width, height)
+        if keep is not None and keep.get_mapped():
+            keep.grab_focus()
+
+    def _holds(self, widget) -> bool:
+        """True when ``widget`` is inside the grid's area."""
+        parent = widget.get_parent()
+        while parent is not None:
+            if parent is self.area:
+                return True
+            parent = parent.get_parent()
+        return False
 
     def shape(self) -> tuple[int, int]:
         return self._shape or (1, 1)

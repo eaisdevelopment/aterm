@@ -98,32 +98,46 @@ class Workspace(Gtk.Stack):
     def exit_grid(self, reveal: bool = True) -> None:
         """Put every terminal back into its own tab.
 
-        ``reveal=False`` is for a caller that is about to show a page of its
-        own: the widgets are put back, but this does not choose the page.
+        ``set_cells([])`` first: it detaches the live widgets from the cell
+        boxes, so the boxes can go without destroying the tabs inside them
+        (STB-02). Only then is each widget packed back into its page.
         """
+        self._grid.set_cells([])
         for workspace in self._projects.values():
             for entry in workspace.tabs.values():
                 widget = entry.tab.widget
-                parent = widget.get_parent()
-                if parent is not None and parent is not entry.page:
-                    parent.remove(widget)
                 if widget.get_parent() is None:
                     entry.page.pack_start(widget, True, True, 0)
                     entry.page.show_all()
                     widget.queue_draw()
-        self._grid.set_cells([])
         self._grid_group = None
         if reveal:
             self.show_project(self._visible_project_id)
         # Whoever left the grid - its own button, a project switch or a file
-        # opened over it - the app has to re-sync controls that depend on it
-        # (STB-05 audit).
+        # opened over it - the app has to re-sync controls that depend on it.
         if self._on_grid_exit is not None:
             self._on_grid_exit()
 
     def set_on_grid_exit(self, callback) -> None:
         """Register a callback run after the grid is left, by any route."""
         self._on_grid_exit = callback
+
+    def focus_grid_available(self, preferred=None) -> None:
+        """Give the keyboard to something the grid is actually showing.
+
+        A tab created while the grid is on screen is not the visible page, so
+        focusing it leaves focus nowhere at all. Prefer the new terminal's own
+        widget when the grid has mapped it, otherwise the first mapped cell,
+        and the grid's own button as a last resort (STB-02, CRIT-08).
+        """
+        if preferred is not None and preferred.widget.get_mapped():
+            preferred.grab_focus()
+            return
+        for _title, widget, _frame in self._grid.cells:
+            if widget.get_mapped():
+                widget.grab_focus()
+                return
+        self._grid.close_button.grab_focus()
 
     def grid_active(self) -> bool:
         return self._grid_group is not None
@@ -520,6 +534,19 @@ def _focus_once(workspace, project_id, entry) -> bool:
         return False
     index = current.notebook.get_current_page()
     if index < 0 or current.notebook.get_nth_page(index) is not entry.page:
+        return False
+    # A widget that is not on screen - a page hidden while the grid holds its
+    # terminals, say - cannot take the keyboard, and grabbing focus there moves
+    # the input target to nowhere (CRIT-08). Skip only when the window itself is
+    # mapped: before the window is shown nothing is mapped, and focusing is
+    # still the right thing to do.
+    widget = entry.tab.widget
+    toplevel = widget.get_toplevel()
+    if (
+        not widget.get_mapped()
+        and hasattr(toplevel, "get_mapped")
+        and toplevel.get_mapped()
+    ):
         return False
     try:
         entry.tab.grab_focus()

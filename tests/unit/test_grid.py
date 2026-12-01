@@ -261,3 +261,78 @@ def test_a_short_last_row_spans_the_remaining_columns():
         columns, _rows = grid_shape(count, 1000, 700)
         widths = cell_widths(count, columns)
         assert sum(widths) == columns * (-(-count // columns))
+
+
+@needs_display
+def test_replacing_cells_does_not_destroy_the_widgets_they_showed():
+    """STB-02: removing a cell box disposed it, and GTK destroys its children.
+
+    The box held the tab's own widget (the TerminalTab stack, and the VTE
+    inside it), so every reflow killed the attach client: the session lived on
+    but its terminal was destroyed.
+    """
+    grid = TerminalGrid()
+    first = Gtk.Label(label="first")
+    destroyed = []
+    first.connect("destroy", lambda *_: destroyed.append(True))
+    grid.set_cells([("A", first)])
+
+    grid.set_cells([("B", Gtk.Label(label="second"))])
+
+    assert destroyed == [], "a live widget must survive being shown in other cells"
+    assert first.get_parent() is None, "it should be detached, not parented to a dead box"
+
+
+@needs_display
+def test_reflow_with_the_same_size_does_not_touch_the_cells():
+    """A size-allocate must not detach the frame that holds the focus (STB-02)."""
+    workspace = Workspace()
+    group, project = _group_with_project()
+    for index in (1, 2):
+        workspace.add_terminal(
+            project,
+            Terminal(id=f"t_{index}", name=f"t{index}"),
+            _FakeTab(f"t{index}"),
+            on_close=lambda *_: None,
+        )
+    workspace.enter_grid(group)
+    grid = workspace._grid
+    grid.reflow(900, 600)
+
+    removed = []
+    original_remove = grid.area.remove
+
+    def counting_remove(child):
+        removed.append(child)
+        return original_remove(child)
+
+    grid.area.remove = counting_remove
+    try:
+        grid.reflow(900, 600)
+    finally:
+        grid.area.remove = original_remove
+
+    assert removed == [], "an unchanged size must not re-attach the cells"
+
+
+@needs_display
+def test_a_shape_change_keeps_the_keyboard_in_the_cell_that_had_it():
+    """reflow detaches every frame, which unsets a focus held inside one."""
+    grid = TerminalGrid()
+    window = Gtk.Window()
+    window.add(grid)
+    first = Gtk.Button(label="one")
+    second = Gtk.Button(label="two")
+    grid.set_cells([("one", first), ("two", second)])
+    window.show_all()
+    window.present()
+    grid.reflow(400, 300)
+
+    first.grab_focus()
+    assert window.get_focus() is first
+
+    # A real shape change: two cells side by side become two stacked.
+    grid.reflow(200, 600)
+
+    assert window.get_focus() is first, "the focused cell lost the keyboard"
+    window.destroy()
