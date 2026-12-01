@@ -13,5 +13,8 @@ exec /usr/bin/python3 -c '
 import sys
 sys.path.insert(0, sys.argv.pop(1))
 from aterm.__main__ import main
-raise SystemExit(main(sys.argv[1:]))
+# Gtk.Application.run() treats argv[0] as the program name, so it has to be
+# there: passing only the user arguments made the first one disappear into
+# that slot (SEC-12).
+raise SystemExit(main(["aterm"] + sys.argv[1:]))
 ' "$HERE" "$@"
