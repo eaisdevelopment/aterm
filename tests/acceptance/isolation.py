@@ -49,6 +49,27 @@ def _problem(value: str, default: Path, name: str, detail: str) -> str | None:
     return None
 
 
+def _overlaps_artifact(candidate: Path, artifact: Path) -> bool:
+    """True when a path is, contains, or sits inside an owner artifact.
+
+    Containment inside the private root is not enough on its own: if the root
+    is an ancestor of the default - ``/home/dev`` for ``~/.config/aterm`` -
+    then a nested ``aterm`` symlink resolves back to the default and still
+    looks contained. The owner's artifacts are named explicitly and checked in
+    both directions (acodex, 2026-12-01).
+    """
+    try:
+        resolved = candidate.resolve()
+        forbidden = artifact.resolve()
+    except OSError:  # pragma: no cover - unresolvable is refused elsewhere
+        return False
+    return (
+        resolved == forbidden
+        or resolved in forbidden.parents
+        or forbidden in resolved.parents
+    )
+
+
 def _containment_problem(root: str, relative: str, label: str) -> str | None:
     """A child of ``root`` that must resolve to somewhere inside ``root``.
 
@@ -124,6 +145,15 @@ def isolation_problems(needs_tmux: bool = True) -> list[str]:
         if problem:
             problems.append(problem)
 
+        # The owner's own artifact, whatever the root is: a root that is an
+        # ancestor of ~/.config/aterm can contain a symlink straight back to
+        # it, which the containment check alone cannot see.
+        if _overlaps_artifact(Path(config_home), DEFAULT_CONFIG / "aterm"):
+            problems.append(
+                f"XDG_CONFIG_HOME={config_home} overlaps the owner's "
+                f"{DEFAULT_CONFIG / 'aterm'} itself"
+            )
+
         # The paths ATerm itself opens under the config home.
         for relative in (
             "aterm",
@@ -134,15 +164,35 @@ def isolation_problems(needs_tmux: bool = True) -> list[str]:
             problem = _containment_problem(config_home, relative, "XDG_CONFIG_HOME")
             if problem:
                 problems.append(problem)
+                continue
+            effective = Path(os.path.realpath(os.path.join(config_home, relative)))
+            if _overlaps_artifact(effective, DEFAULT_CONFIG / "aterm"):
+                problems.append(
+                    f"XDG_CONFIG_HOME {os.path.join(config_home, relative)} resolves "
+                    f"to {effective}, which overlaps the owner's configuration"
+                )
 
     if needs_tmux and tmux_dir:
         # tmux creates <TMUX_TMPDIR>/tmux-<uid>/ and the socket inside it; the
         # directory name carries the tmux- prefix, not the bare uid.
         socket_dir = f"tmux-{os.getuid()}"
+        owner_socket = DEFAULT_TMUX / socket_dir
+        if _overlaps_artifact(Path(tmux_dir), owner_socket):
+            problems.append(
+                f"TMUX_TMPDIR={tmux_dir} overlaps the owner's socket directory "
+                f"{owner_socket}"
+            )
         for relative in (socket_dir, os.path.join(socket_dir, "aterm")):
             problem = _containment_problem(tmux_dir, relative, "TMUX_TMPDIR")
             if problem:
                 problems.append(problem)
+                continue
+            effective = Path(os.path.realpath(os.path.join(tmux_dir, relative)))
+            if _overlaps_artifact(effective, owner_socket):
+                problems.append(
+                    f"TMUX_TMPDIR {os.path.join(tmux_dir, relative)} resolves to "
+                    f"{effective}, which overlaps the owner's socket directory"
+                )
 
     if "TMUX" in os.environ:
         problems.append(

@@ -254,3 +254,54 @@ def test_the_actual_socket_directory_is_the_one_checked(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(private_config))
 
     assert isolation.isolation_problems() == []
+
+
+def test_a_config_home_that_is_an_ancestor_of_the_default_is_refused(
+    monkeypatch, tmp_path
+):
+    """acodex, 2026-12-01: containment alone cannot see this case.
+
+    If the root contains the default, a nested `aterm` symlink pointing at the
+    owner's configuration resolves *inside* the root, so every containment
+    check passes while ATerm reads the owner's setup.
+    """
+    _private(monkeypatch, tmp_path)
+    root = tmp_path / "home"
+    default = root / ".config"
+    (default / "aterm").mkdir(parents=True)
+    monkeypatch.setattr(isolation, "DEFAULT_CONFIG", default)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(root))
+
+    problems = isolation.isolation_problems()
+
+    assert any("overlaps the owner's" in problem for problem in problems), problems
+
+
+def test_a_symlink_back_to_the_default_is_refused_even_when_contained(
+    monkeypatch, tmp_path
+):
+    _private(monkeypatch, tmp_path)
+    root = tmp_path / "home"
+    default = root / ".config"
+    (default / "aterm").mkdir(parents=True)
+    monkeypatch.setattr(isolation, "DEFAULT_CONFIG", default)
+    (root / "aterm").symlink_to(default / "aterm")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(root))
+
+    problems = isolation.isolation_problems()
+
+    assert any("overlaps the owner's" in problem for problem in problems), problems
+
+
+def test_a_tmux_dir_inside_the_owner_socket_directory_is_refused(
+    monkeypatch, tmp_path
+):
+    _private(monkeypatch, tmp_path)
+    owner_socket = tmp_path / "tmux-owner" / f"tmux-{os.getuid()}"
+    owner_socket.mkdir(parents=True)
+    monkeypatch.setattr(isolation, "DEFAULT_TMUX", tmp_path / "tmux-owner")
+    monkeypatch.setenv("TMUX_TMPDIR", str(owner_socket))
+
+    problems = isolation.isolation_problems()
+
+    assert any("socket directory" in problem for problem in problems), problems
