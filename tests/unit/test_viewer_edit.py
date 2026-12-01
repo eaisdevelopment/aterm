@@ -586,3 +586,63 @@ def test_a_file_under_the_edit_cap_is_editable(tmp_path):
         assert tab.is_editable() is True
     finally:
         tab.destroy()
+
+
+def _sized_tab(tmp_path, size, content=None):
+    path = tmp_path / "big.txt"
+    path.write_text(content if content is not None else "x" * size, encoding="utf-8")
+    return path, ViewerTab(str(path), path.read_text(encoding="utf-8"))
+
+
+def test_exactly_one_mebibyte_is_editable(tmp_path):
+    """The cap is inclusive: 1 MiB edits, 1 MiB + 1 does not (D-14)."""
+    from aterm.viewer import EDIT_CAP_BYTES
+
+    path, tab = _sized_tab(tmp_path, EDIT_CAP_BYTES)
+    try:
+        assert tab.is_editable() is True
+    finally:
+        tab.destroy()
+
+
+def test_a_reload_that_grows_past_the_cap_turns_the_viewer_read_only(tmp_path):
+    """Editability follows the content, not the size when the file was opened."""
+    tab = ViewerTab(str(tmp_path / "notes.txt"), "small")
+    path = tmp_path / "notes.txt"
+    path.write_text("small", encoding="utf-8")
+    try:
+        assert tab.is_editable() is True
+        assert tab.undo() is False
+
+        big = "x" * (2 * 1024 * 1024)
+        path.write_text(big, encoding="utf-8")
+        assert tab.apply_external_text(big) is True
+
+        assert tab.is_editable() is False
+        assert tab.save_button.get_sensitive() is False
+        assert "Read-only" in tab.status_label.get_text()
+        assert "2 MiB edit limit" not in tab.status_label.get_text()
+        assert tab._undo_stack == [] and tab._redo_stack == []
+    finally:
+        tab.destroy()
+
+
+def test_a_reload_that_shrinks_below_the_cap_restores_editing(tmp_path):
+    from aterm.viewer import EDIT_CAP_BYTES
+
+    path = tmp_path / "notes.txt"
+    big = "x" * (2 * 1024 * 1024)
+    path.write_text(big, encoding="utf-8")
+    tab = ViewerTab(str(path), big)
+    try:
+        assert tab.is_editable() is False
+        assert "Read-only" in tab.status_label.get_text()
+
+        small = "y" * (EDIT_CAP_BYTES // 2)
+        path.write_text(small, encoding="utf-8")
+        assert tab.apply_external_text(small) is True
+
+        assert tab.is_editable() is True
+        assert tab.status_label.get_visible() is False
+    finally:
+        tab.destroy()

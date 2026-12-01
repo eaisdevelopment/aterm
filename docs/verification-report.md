@@ -560,6 +560,13 @@ The owner revised D-14 after the first implementation: ATerm still opens text fi
 - `EDIT_CAP_BYTES` is its own constant, no longer derived from `MAX_FILE_BYTES`, so raising what
   ATerm will open cannot raise what it will edit; the two are asserted different in
   `test_the_edit_cap_is_one_mebibyte_on_its_own`.
+- The cap is re-evaluated from the content on every reload, not from the size the file had when
+  it was opened: a reload that grows a file past 1 MiB turns the viewer read-only and clears the
+  undo and redo stacks, and one that shrinks it turns editing back on. A viewer that starts
+  read-only also keeps its toolbar packed, so it can become editable later; a widget that was
+  never packed cannot be shown. Covered by
+  `test_a_reload_that_grows_past_the_cap_turns_the_viewer_read_only` and
+  `test_exactly_one_mebibyte_is_editable`.
 - `UNDO_BYTES_LIMIT` (one file's worth, 16 MiB) is unchanged. Because editing stops at 1 MiB,
   that bound is now a guard rather than a limit anyone will meet: no editable buffer can produce
   a snapshot large enough to trip it. It stays because a later change to the edit cap must not

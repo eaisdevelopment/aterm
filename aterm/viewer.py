@@ -243,13 +243,9 @@ class ViewerTab:
         except OSError:
             size = None
         too_big_to_edit = size is not None and size > EDIT_CAP_BYTES
+        # Provisional, so the widget tree can be built; _apply_editability
+        # below is the authority and recomputes from the content itself.
         self._editable = content is not None and not too_big_to_edit
-        if content is not None and too_big_to_edit and status is None:
-            status = (
-                f"Read-only: {size:,} bytes is above the "
-                f"{EDIT_CAP_BYTES // (1024 * 1024)} MiB edit limit. "
-                "The file is shown, not edited."
-            )
         self._dirty = False
         self._applying = False
         # Spec 003 FR-1 promises undo/redo, and this GTK build offers no
@@ -334,8 +330,10 @@ class ViewerTab:
         self.view_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
         self.view_box.pack_start(self.scrolled, True, True, 0)
 
-        if self._editable:
-            self.widget.pack_start(self.toolbar, False, False, 0)
+        # Packed unconditionally: a viewer that starts read-only can become
+        # editable later (a reload below the cap), and a widget that was never
+        # packed cannot be shown then (D-14).
+        self.widget.pack_start(self.toolbar, False, False, 0)
         self.widget.pack_start(self.status_label, False, False, 0)
         self.widget.pack_start(self.watch_warning, False, False, 0)
         self.widget.pack_start(self.view_box, True, True, 0)
@@ -346,6 +344,8 @@ class ViewerTab:
             self._set_status(status)
         else:
             self.status_label.hide()
+
+        self._apply_editability(content)
 
         self._debouncer = Debouncer(debounce_ms, self._reload)
         self._start_monitor()
@@ -388,6 +388,39 @@ class ViewerTab:
 
     def is_dirty(self) -> bool:
         return self._dirty
+
+    def _set_editable(self, editable: bool) -> None:
+        """Apply an editability decision to every control that reflects it."""
+        self._editable = editable
+        self.text_view.set_editable(editable)
+        self.text_view.set_cursor_visible(editable)
+        self.toolbar.set_visible(editable)
+        if not editable:
+            self._undo_stack.clear()
+            self._redo_stack.clear()
+            self._undo_sizes.clear()
+        self.save_button.set_sensitive(editable and self._dirty)
+
+    def _apply_editability(self, text: str | None) -> None:
+        """Decide from the content whether this buffer may be edited (D-14).
+
+        The decision follows the encoded size of the text the viewer now holds,
+        not the size on disk when the viewer was opened, so a reload that grows
+        a file past the cap turns it read-only and one that shrinks it turns
+        editing back on. A file that did not decode stays read-only.
+        """
+        if text is None:
+            self._set_editable(False)
+            return
+        size = len(text.encode("utf-8"))
+        over = size > EDIT_CAP_BYTES
+        self._set_editable(not over)
+        if over:
+            self._set_status(
+                f"Read-only: {size:,} bytes is above the "
+                f"{EDIT_CAP_BYTES // (1024 * 1024)} MiB edit limit. "
+                "The file is shown, not edited."
+            )
 
     def _refresh_dirty(self) -> None:
         dirty = self._editable and self.text() != self._saved_text
@@ -802,6 +835,10 @@ class ViewerTab:
         if upper > page:
             adjustment.set_value(min(value, upper - page))
         self._set_status(None)
+        # The size of the document changed with the reload, so the cap has to be
+        # re-evaluated; doing it after the reset lets a read-only banner stand
+        # instead of being hidden by it (D-14).
+        self._apply_editability(text)
 
     def _set_status(self, message: str | None) -> None:
         if message:
