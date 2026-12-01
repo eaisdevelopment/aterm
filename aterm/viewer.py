@@ -192,13 +192,11 @@ class Debouncer:
             self._source = None
 
 
-# D-14 is with the owner: read-only above 1 MiB (recommended), read-only above
-# 5 MiB, or editable up to 16 MiB. The mechanism is the same for all three, so
-# the answer is one line: set EDIT_CAP_BYTES to 1 << 20 or 5 << 20. A file
-# between the edit cap and MAX_FILE_BYTES opens read-only; above the cap it is
-# not opened at all.
+# D-14 decided by the owner 2026-12-01: editable up to the cap; EDIT_CAP_BYTES
+# stays equal to MAX_FILE_BYTES; PRF-01 (0.3.0) addresses the first-keystroke-
+# after-pause relayout.
 MAX_FILE_BYTES = 16 * 1024 * 1024
-EDIT_CAP_BYTES = MAX_FILE_BYTES  # D-14 pending: 1 << 20, 5 << 20, or this
+EDIT_CAP_BYTES = MAX_FILE_BYTES
 
 
 class ViewerTab:
