@@ -273,6 +273,59 @@ Owner-approved 2026-11-30 (`specs/006-tab-menu/`).
   being created; and the startup reconciliation orchestration and the Save/Discard and
   Overwrite/Reload mappings gained tests instead of being stubbed.
 
+## Large-file viewer measurement, run 1b - keystroke split (PRF-07, 2026-12-01)
+
+Measured at **commit `5e8f61e`** on the owner's Wayland session, with the instrumented script in
+`tests/acceptance/viewer_measure.py`. Host INOTIFY state, which the monitor tests depend on
+(QLT-53): `fs.inotify.max_user_watches` is 2,097,152 and the quota is **not** exhausted — the
+three viewer-reload tests pass, and the full suite is 429 passed, 0 failed.
+
+**The keystroke cost is not in the viewer's Python code.** Splitting one keystroke at each size:
+
+| MiB | `insert` only | `text()` (one whole-buffer read) | `_record_snapshot` | `_refresh_dirty` | main-loop pump after the insert | keystroke total |
+|---|---|---|---|---|---|---|
+| 1 | — | 0.00 s | 0.00 s | 0.00 s | — | 1.17 s |
+| 10 | 0.011 s | 0.021 s | 0.015 s | 0.013 s | **5.10 s** | 7.81 s |
+| 50 | 0.067 s | 0.070 s | 0.070 s | 0.072 s | **27.42 s** | 53.78 s |
+
+Every Python step is tens of milliseconds at 50 MiB; the time goes into GTK re-laying out and
+redrawing the whole `Gtk.TextView` once the buffer changes. **Correction to run 1's hypothesis:**
+that report named "the whole-buffer undo snapshot and dirty check" as the likely cause. The split
+above refutes it — those two account for about 0.14 s of a 53.78 s keystroke. A byte-bounded undo
+stack (D-14 a2) would not fix typing latency; PRF-01's problem is the editor widget, not the
+snapshot.
+
+Peak RSS (`VmHWM`, the whole measurement process):
+
+| MiB | peak RSS |
+|---|---|
+| 1 | 55,896 kB after 20 typing pauses |
+| 10 | 150,132 kB after 20 typing pauses |
+| 50 | 494,500 kB after one keystroke |
+
+**Every keystroke, or only the first after a pause?** Only the first. Measured on the same
+Wayland session with a bare `ViewerTab` (no window, the same pump the table uses), pausing 1 s so
+the 0.6 s undo-coalescing window has passed, then typing five characters in a row:
+
+| MiB | first keystroke after a pause | four consecutive keystrokes |
+|---|---|---|
+| 1 | 0.322 s | 0.001, 0.001, 0.001, 0.001 s |
+| 10 | 3.226 s | 0.014, 0.006, 0.006, 0.006 s |
+
+So the cost scales at roughly 0.32 s per MiB and is paid **once per pause**, not once per key.
+That reframes the defect: continuous typing is already fast, and the stall is the first relayout
+after the view has been idle. It also means the two candidate causes separate cleanly - the
+whole-buffer `text()` read is measured at 0.021 s on this file, two orders below the 3.2 s stall,
+so neither the snapshot nor the dirty check explains it; the first relayout after a pause does.
+A fix worth costing before choosing a cap: take the undo snapshot without re-reading the buffer
+(the buffer reports the change before applying it), and find what invalidates the view's layout
+across an idle period.
+
+**Not measured, and said so rather than filled in:** twenty typing pauses at 50 MiB. Each pause
+costs about 27 s of GTK relayout there, so the row would take roughly nine minutes of wall clock;
+the single-keystroke peak is recorded instead. If the owner needs the 20-pause figure at 50 MiB, it
+is one command away and belongs in this table when it exists.
+
 ## Resource use (measured 2026-11-30)
 
 A single observation of the running application, recorded as data rather than a budget. No
@@ -340,6 +393,52 @@ Consequences: a local red run of those three tests says nothing about the code, 
 `Gio.File.monitor_file` probe on this host observes nothing for the same reason. Closing PyCharm
 or raising `fs.inotify.max_user_watches` restores them. They are not to be "fixed" here; CI
 (`.github/workflows/tests.yml`) exercises them on every push and fails on any skip.
+
+## Large files measured (PRF-07, run 1, 2026-12-01)
+
+Measured with `PYTHONPATH=$PWD python3 tests/acceptance/viewer_measure.py` on the owner's desktop
+session (native Wayland), Python 3.12.3, GTK 3.24.41, VTE 0.76.0. One file per size, generated from
+the same line; each step timed on the same open viewer. A timeout would be reported as `>Ns`.
+
+| MiB | bytes | read | open (set_text) | keystroke | reload | save |
+|---|---|---|---|---|---|---|
+| 1 | 1,048,629 | 0.00 s | 0.04 s | 0.47 s | 0.01 s | 0.00 s |
+| 10 | 10,485,777 | 0.01 s | 0.12 s | 5.36 s | 0.22 s | 0.02 s |
+| 50 | 52,428,828 | 0.07 s | 0.98 s | 53.78 s | 1.46 s | 0.16 s |
+
+What the numbers say:
+
+- **Reading, opening, reloading and saving are all cheap** - linear and well under two seconds even
+  at 50 MiB. The atomic save writes 52 MB in 0.16 s.
+- **A keystroke is not.** 0.47 s at 1 MiB, 5.36 s at 10 MiB, 53.78 s at 50 MiB: the cost grows with
+  the whole buffer, so typing in a large file freezes the window for as long as it takes to touch
+  every line. This run *hypothesised* that the viewer's own undo snapshot and dirty check were the
+  cause. **Run 1b tested that and refuted it** (see the section above): both together account for
+  about 0.14 s of a 53.78 s keystroke, and the time is GTK re-laying out and redrawing the whole
+  `Gtk.TextView`. This table is still PRF-01's baseline; its explanation was replaced, not its
+  numbers.
+- The 16 MiB cap (D-14 a1) still bounds what can be saved, and at 10 MiB a keystroke already costs
+  five seconds - but that is the editor widget's cost, not the snapshot's. Bounding the undo stack
+  does not make a large file typeable.
+
+Run 1 covers one machine and one display server. A second run on a different host, or after the
+undo stack is byte-bounded, belongs beside this table rather than replacing it.
+
+**The 1 MiB keystroke reads 0.47 s here and 1.17 s in run 1b, and the difference is noise, not a
+different method.** The `keystroke` function is byte-identical in both runs (insert one character,
+then drain the main context), so the two numbers measure the same work. Re-measured three times in
+one process against the same file on 2026-12-01:
+
+| attempt | 1 MiB keystroke |
+|---|---|
+| 1 | 1.30 s |
+| 2 | 0.63 s |
+| 3 | 0.55 s |
+
+A 2.4x spread on the same work in the same process is the first-touch cost of the render path, and
+it is the width of the 1 MiB row. The 10 and 50 MiB rows are stable enough to quote (50 MiB is
+53.78 s in both runs); treat the 1 MiB figure as "about half a second to a second", not as a
+measurement precise to 0.01 s.
 
 ## Constitution compliance summary
 
