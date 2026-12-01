@@ -286,6 +286,24 @@ Peak RSS (`VmHWM`, the whole measurement process):
 | 10 | 150,132 kB after 20 typing pauses |
 | 50 | 494,500 kB after one keystroke |
 
+**Every keystroke, or only the first after a pause?** Only the first. Measured on the same
+Wayland session with a bare `ViewerTab` (no window, the same pump the table uses), pausing 1 s so
+the 0.6 s undo-coalescing window has passed, then typing five characters in a row:
+
+| MiB | first keystroke after a pause | four consecutive keystrokes |
+|---|---|---|
+| 1 | 0.322 s | 0.001, 0.001, 0.001, 0.001 s |
+| 10 | 3.226 s | 0.014, 0.006, 0.006, 0.006 s |
+
+So the cost scales at roughly 0.32 s per MiB and is paid **once per pause**, not once per key.
+That reframes the defect: continuous typing is already fast, and the stall is the first relayout
+after the view has been idle. It also means the two candidate causes separate cleanly - the
+whole-buffer `text()` read is measured at 0.021 s on this file, two orders below the 3.2 s stall,
+so neither the snapshot nor the dirty check explains it; the first relayout after a pause does.
+A fix worth costing before choosing a cap: take the undo snapshot without re-reading the buffer
+(the buffer reports the change before applying it), and find what invalidates the view's layout
+across an idle period.
+
 **Not measured, and said so rather than filled in:** twenty typing pauses at 50 MiB. Each pause
 costs about 27 s of GTK relayout there, so the row would take roughly nine minutes of wall clock;
 the single-keystroke peak is recorded instead. If the owner needs the 20-pause figure at 50 MiB, it

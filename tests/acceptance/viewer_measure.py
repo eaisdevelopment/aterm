@@ -29,6 +29,13 @@ from aterm.viewer import ViewerTab, read_text_file  # noqa: E402
 
 TIMEOUT = 120.0
 SIZES = (1, 10, 50)
+# PRF-07 asks for both file shapes the plan names: a few very long lines, and
+# many short ones. The viewer lays out one paragraph per line, so the shape is
+# a real variable and not a detail.
+SHAPES = {
+    "few long lines": "A" * 4000 + "\n",
+    "many short lines": "2026-12-01 INFO an ordinary log line for the measurement\n",
+}
 
 
 class _Timeout(Exception):
@@ -53,17 +60,17 @@ def timed(label, action):
         signal.setitimer(signal.ITIMER_REAL, 0)
 
 
-def one_size(mebibytes: int) -> list[str]:
+def one_size(mebibytes: int, shape: str) -> dict:
+    line = SHAPES[shape]
     directory = tempfile.mkdtemp(prefix=f"aterm-prf07-{mebibytes}m-")
     path = os.path.join(directory, "log.txt")
-    line = "2026-12-01 INFO an ordinary log line for the measurement\n"
     with open(path, "w", encoding="utf-8") as handle:
         written = 0
         while written < mebibytes * 1024 * 1024:
             handle.write(line)
             written += len(line)
 
-    result = {"MiB": str(mebibytes), "bytes": str(os.path.getsize(path))}
+    result = {"shape": shape, "MiB": str(mebibytes), "bytes": str(os.path.getsize(path))}
     content = {}
 
     def open_it():
@@ -121,9 +128,9 @@ def one_size(mebibytes: int) -> list[str]:
 
 
 def main() -> None:
-    rows = [one_size(size) for size in SIZES]
+    rows = [one_size(size, shape) for shape in SHAPES for size in SIZES]
     columns = [
-        "MiB", "bytes", "read", "open (set_text)", "keystroke",
+        "shape", "MiB", "bytes", "read", "open (set_text)", "keystroke",
         "text() one read", "_record_snapshot", "_refresh_dirty",
         "peak RSS after 20 pauses", "reload", "save",
     ]
@@ -133,8 +140,30 @@ def main() -> None:
         print("| " + " | ".join(row.get(column, "") for column in columns) + " |")
 
 
+def _inotify_watches() -> int:
+    """Watches held by every process this user can read (usage, not the limit)."""
+    total = 0
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        directory = f"/proc/{pid}/fdinfo"
+        try:
+            names = os.listdir(directory)
+        except OSError:
+            continue
+        for name in names:
+            try:
+                with open(os.path.join(directory, name), encoding="utf-8") as handle:
+                    for line in handle:
+                        if line.startswith("inotify wd:"):
+                            total += 1
+            except OSError:
+                continue
+    return total
+
+
 def host_state() -> str:
-    """The commit measured and the inotify usage the monitor tests depend on."""
+    """The commit, display server and inotify usage the numbers depend on."""
     def run(*args):
         try:
             return subprocess.run(
@@ -145,19 +174,12 @@ def host_state() -> str:
 
     commit = run("git", "rev-parse", "--short", "HEAD") or "unknown"
     limit = run("cat", "/proc/sys/fs/inotify/max_user_watches") or "?"
-    used = 0
-    try:
-        for pid in os.listdir("/proc"):
-            if not pid.isdigit():
-                continue
-            try:
-                with open(f"/proc/{pid}/fdinfo/0", encoding="utf-8"):
-                    pass
-            except OSError:
-                continue
-    except OSError:
-        pass
-    return f"commit {commit}; inotify max_user_watches {limit}"
+    used = _inotify_watches()
+    display = os.environ.get("GDK_BACKEND") or os.environ.get("WAYLAND_DISPLAY") or "?"
+    return (
+        f"commit {commit}; display {display}; "
+        f"inotify watches {used:,} used of {int(limit):,}"
+    )
 
 
 if __name__ == "__main__":
