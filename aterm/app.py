@@ -1886,6 +1886,10 @@ def build_menu_bar(app: AtermApplication) -> Gtk.MenuBar:
                     # and can still delete it; loading it could only fail (STB-09).
                     broken = item(f"{saved_set.name} (unreadable)", lambda: None)
                     broken.set_sensitive(False)
+                    broken.set_tooltip_text(
+                        "This layout file could not be read, so it cannot be "
+                        "loaded. Delete it to clear the entry."
+                    )
                     load_menu.append(broken)
                 else:
                     load_menu.append(

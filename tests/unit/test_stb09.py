@@ -121,13 +121,24 @@ def test_the_load_menu_shows_an_unreadable_layout_as_unreadable(tmp_path, monkey
         def walk(menu):
             for child in menu.get_children():
                 if isinstance(child, Gtk.MenuItem):
-                    labels.append((child.get_label(), child.get_sensitive()))
+                    labels.append(
+                        (
+                            child.get_label(),
+                            child.get_sensitive(),
+                            child.get_tooltip_text(),
+                        )
+                    )
                     if child.get_submenu() is not None:
                         walk(child.get_submenu())
 
         walk(app.menu_bar.get_children()[0].get_submenu())
-        assert ("Good", True) in labels
-        assert ("set_ffffffffffffffff (unreadable)", False) in labels
+        assert any(label == "Good" and sensitive for label, sensitive, _ in labels)
+        broken = [
+            tip for label, sensitive, tip in labels
+            if label == "set_ffffffffffffffff (unreadable)" and not sensitive
+        ]
+        assert broken, "the unreadable layout must be listed and insensitive"
+        assert "could not be read" in (broken[0] or "")
     finally:
         window.destroy()
 
