@@ -7,10 +7,8 @@ from PIL import Image
 
 from aterm import icons  # noqa: E402
 from display_marker import needs_display  # noqa: E402
-from display_marker import display_available  # noqa: E402
 
 REQUIRED_SIZES = (16, 24, 32, 48, 64, 128, 256, 512)
-
 
 
 def test_every_required_size_exists_as_a_transparent_png():
