@@ -7,6 +7,7 @@ directory, then replace) and preserve the target's permission bits.
 
 from __future__ import annotations
 
+import errno
 import os
 import stat as stat_module
 import time
@@ -627,6 +628,12 @@ class ViewerTab:
                     f"{self.path}: the file is read-only, so ATerm will not "
                     "write it. Change its permissions or use Save As."
                 )
+            if info.st_uid != os.geteuid():
+                raise SaveRefusedError(
+                    f"{self.path}: the file is owned by uid {info.st_uid}, not "
+                    "by you. Replacing it would change the owner, so ATerm "
+                    "will not write it; use Save As."
+                )
             if info.st_nlink > 1:
                 raise SaveRefusedError(
                     f"{self.path}: the file has {info.st_nlink} hard links, so "
@@ -647,7 +654,21 @@ class ViewerTab:
         # Write through a symlink instead of replacing it: os.replace onto the
         # link path would turn the link into a regular file.
         target = os.path.realpath(self.path) if os.path.islink(self.path) else self.path
-        write_text_atomic(target, text, mode)
+        try:
+            write_text_atomic(target, text, mode)
+        except OSError as exc:
+            if exc.errno in (
+                errno.EACCES,
+                errno.EPERM,
+                errno.EROFS,
+                errno.ENOSPC,
+            ):
+                raise SaveError(
+                    f"{self.path}: the directory "
+                    f"{os.path.dirname(target)} is not writable "
+                    f"({exc.strerror or exc})"
+                ) from exc
+            raise
         self._saved_text = text
         self._content = text.encode("utf-8")
         self._disk = disk_signature(self.path)
