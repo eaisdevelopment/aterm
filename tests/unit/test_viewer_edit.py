@@ -425,3 +425,29 @@ def test_an_oversize_stream_is_refused_at_cap_plus_one(tmp_path):
         assert "too large" in (tab.status_label.get_text() or "").lower()
     finally:
         tab.destroy()
+
+
+def test_the_undo_budget_is_measured_in_bytes_not_characters(tmp_path, monkeypatch):
+    """STB-06 a2: a byte budget must count encoded bytes.
+
+    A character budget lets a multibyte file keep twice the memory it was
+    promised: acodex measured 13.18 MiB of snapshots against an 8 MiB limit.
+    """
+    import aterm.viewer as viewer_module
+
+    monkeypatch.setattr(viewer_module, "UNDO_BYTES_LIMIT", 4096)
+    text = "ü" * 1000  # 1000 characters, 2000 bytes
+    path = tmp_path / "wide.txt"
+    path.write_text(text, encoding="utf-8")
+    tab = ViewerTab(str(path), text)
+    try:
+        tab.UNDO_COALESCE_SECONDS = 0.0
+        buffer = tab.text_view.get_buffer()
+        for _ in range(10):
+            buffer.insert(buffer.get_end_iter(), "ü" * 100)
+
+        total = sum(len(snapshot.encode("utf-8")) for snapshot in tab._undo_stack)
+        assert total <= 4096, f"{total} bytes of snapshots kept"
+        assert tab._undo_stack, "one snapshot must survive the trim"
+    finally:
+        tab.destroy()
