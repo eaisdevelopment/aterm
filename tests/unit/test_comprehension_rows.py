@@ -28,7 +28,7 @@ def test_the_rows_name_the_behaviour_this_release_built():
     # on a different project hands it over.
     assert "the cursor is not a choice" in flat
     assert "moving the cursor with the arrow keys does not" in flat
-    assert "Clicking a *different* project hands the keyboard" in flat
+    assert "the selected project is no exception" in flat
     assert "+ in Billing API" in flat
     # C-02 must not blur Detached into Ended.
     assert "It is not Ended, which means the session is gone" in flat

@@ -16,11 +16,11 @@ can be pointed at on screen.
 press the Down arrow once, so the list highlights project C. If you type a letter now, where does
 it go?"
 
-**Right answer:** nowhere near C — it stays in the project list. Clicking a *different* project
-hands the keyboard to that project's terminal; moving the cursor with the arrow keys does not,
-because the cursor is not a choice. Pressing Enter on C, clicking C itself, or opening a file does
-hand the keyboard over. (A click on the project that is already selected changes nothing, and a
-click on a group row does nothing either.)
+**Right answer:** nowhere near C — it stays in the project list. A click on a project hands the
+keyboard to that project's terminal, and the selected project is no exception: clicking the row
+that is already selected gives its terminal the keyboard; moving the cursor with the arrow keys
+does not, because the cursor is not a choice. Pressing Enter on C, or opening a file, hands the
+keyboard over as well. (A click on a group row changes nothing.)
 
 **Point at:** type one letter — with C merely highlighted it does not reach C's terminal; then
 click C and type again, and it does.
