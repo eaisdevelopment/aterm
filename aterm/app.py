@@ -1752,16 +1752,6 @@ class AtermApplication(Gtk.Application):
         self._clear_bar_if_recovered()
         return False
 
-    def _clear_bar_if_recovered(self) -> None:
-        """Drop the degraded bar once no tab is waiting to be resolved."""
-        if self.info_bar is None:
-            return
-        for tab in self.workspace.tabs():
-            state = getattr(tab, "state", None)
-            if state is not None and state() == "unknown":
-                return
-        self.clear_info_bar()
-
     def _reattach(self, project: Project, terminal: Terminal, tab) -> None:
         if self._closing or not self.tmux_path:
             return
