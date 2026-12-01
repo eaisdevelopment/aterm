@@ -11,11 +11,8 @@ from gi.repository import GLib, Gtk
 from aterm.app import create_application
 from aterm.config import save_config
 from aterm.model import AppState, Group, Project
+from display_marker import needs_display  # noqa: E402
 
-
-def _display_available() -> bool:
-    result = Gtk.init_check()
-    return bool(result[0]) if isinstance(result, tuple) else bool(result)
 
 
 def _pump(milliseconds=600):
@@ -24,7 +21,7 @@ def _pump(milliseconds=600):
     loop.run()
 
 
-pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
+pytestmark = needs_display
 
 
 def _app(tmp_path):

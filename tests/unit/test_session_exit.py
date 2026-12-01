@@ -11,14 +11,10 @@ from aterm.app import build_window, create_application
 from aterm.config import load_config, save_config
 from aterm.dialogs import about_details, close_all_sessions_text
 from aterm.model import AppState, Group, Project, Terminal
+from display_marker import needs_display  # noqa: E402
 
 
-def _display_available() -> bool:
-    result = Gtk.init_check()
-    return isinstance(result, tuple) and bool(result[0]) or bool(result)
-
-
-pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
+pytestmark = needs_display
 
 
 class _Future:

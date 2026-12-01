@@ -12,14 +12,10 @@ from aterm.app import create_application
 from aterm.config import ConfigError, load_config, save_config
 from aterm.model import AppState, Group, Project, Terminal, find_project
 from aterm.sets import list_sets, save_set
+from display_marker import needs_display  # noqa: E402
 
 
-def _display_available() -> bool:
-    result = Gtk.init_check()
-    return bool(result[0]) if isinstance(result, tuple) else bool(result)
-
-
-pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
+pytestmark = needs_display
 
 
 class FakeTab:

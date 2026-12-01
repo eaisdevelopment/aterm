@@ -13,15 +13,10 @@ from aterm.app import (
     next_terminal_name,
 )
 from aterm.model import AppState, Group, Project, Terminal
+from display_marker import needs_display  # noqa: E402
 
 
-def _display_available() -> bool:
-    # PyGObject 3.48 binds Gtk.init_check() as (initialized, argv).
-    result = Gtk.init_check()
-    return bool(result[0]) if isinstance(result, tuple) else bool(result)
-
-
-pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
+pytestmark = needs_display
 
 
 def test_application_id_is_valid_and_handles_command_line():

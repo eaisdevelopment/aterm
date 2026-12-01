@@ -10,9 +10,10 @@ import pytest
 from gi.repository import Gdk, Gtk, Vte
 
 from aterm.terminal import TerminalClipboard, clipboard_action
+from display_marker import display_available  # noqa: E402
 
 
-def _display_available() -> bool:
+def display_available() -> bool:
     result = Gtk.init_check()
     return bool(result[0]) if isinstance(result, tuple) else bool(result)
 
@@ -114,7 +115,7 @@ def _ctrl(keyval, state):
 
 
 pytestmark_menu = pytest.mark.skipif(
-    not _display_available(), reason="no display available"
+    not display_available(), reason="no display available"
 )
 
 
