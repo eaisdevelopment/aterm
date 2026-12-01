@@ -273,6 +273,12 @@ dbus-run-session -- bin/aterm
 tmux -L aterm kill-server
 ```
 
+Run once as written, that recipe writes about 3 KB to stderr — all of it from the session bus and
+the services it activates (`dbus-daemon`, the portal, the a11y registry), none of it from ATerm. If
+you want a quiet log, add the variables CI uses: `env NO_AT_BRIDGE=1 GTK_A11Y=none
+GSETTINGS_BACKEND=memory`. A non-empty log is therefore not evidence that ATerm misbehaved; the
+application's own rule is that it prints nothing.
+
 ## Layout
 
 ```text
