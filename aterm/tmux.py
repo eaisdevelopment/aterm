@@ -94,6 +94,7 @@ def escape_format(value: str) -> str:
     return value.replace("#", "##")
 
 
+SCOPE_SLICE = "aterm.slice"
 SCOPE_UNIT = "aterm-tmux"
 
 
@@ -131,7 +132,15 @@ def _probe_scope() -> bool:
         return False
     try:
         probe = subprocess.run(
-            ["systemd-run", "--user", "--scope", "--collect", "true"],
+            [
+                "systemd-run",
+                "--user",
+                "--scope",
+                "--collect",
+                f"--slice={SCOPE_SLICE}",
+                "--expand-environment=no",
+                "true",
+            ],
             capture_output=True,
             timeout=10,
         )
@@ -162,6 +171,10 @@ def scope_argv(argv: list[str], unit: str | None = None) -> list[str]:
         "--user",
         "--scope",
         "--collect",
+        f"--slice={SCOPE_SLICE}",
+        # A project directory may legitimately contain "$"; without this,
+        # systemd-run expands it and the session starts somewhere else.
+        "--expand-environment=no",
         f"--unit={name}",
         *argv,
     ]
@@ -191,18 +204,48 @@ def server_presence(
     return None
 
 
+def creation_plan(presence: bool | None, scope_available: bool) -> str:
+    """How to create a session: "plain", "scope" or "refuse" (STB-15).
+
+    A running server takes a plain creation. A definite absence is scoped when
+    a scope can be had, and plain otherwise, as before. An unclear answer is
+    the new case: one scoped attempt is allowed, because it attaches to the
+    same dedicated socket if a server is in fact there and preserves its
+    sessions, and it is never retried unscoped - an ambiguous scoped launch
+    may have started a server. With no scoping at all, an unclear answer
+    refuses: creating unscoped is the failure the scope exists to prevent.
+    """
+    if presence is True:
+        return "plain"
+    if presence is False:
+        return "scope" if scope_available else "plain"
+    return "scope" if scope_available else "refuse"
+
+
 def create_session_command(
-    tmux_path: str, session_name: str, directory: str, *, use_scope: bool
+    tmux_path: str,
+    session_name: str,
+    directory: str,
+    *,
+    plan: str | None = None,
+    use_scope: bool | None = None,
 ) -> list[str]:
     """The creation argv, wrapped in a scope only when one can be had.
 
-    ``use_scope`` is the caller's knowledge that no server exists yet, so this
-    invocation is the one that starts it. A missing systemd-run or a missing
-    user manager falls back to the plain argv silently: the session matters
-    more than the scope.
+    ``plan`` says how to create and is what the app uses: "plain", "scope" or
+    "refuse". ``use_scope`` remains for callers that only know whether to
+    scope, and is mapped onto the same decision.
     """
+    if plan is None:
+        plan = "scope" if use_scope else "plain"
+    if plan == "refuse":
+        raise TmuxError(
+            "ATerm could not tell whether its tmux server is running and "
+            "cannot start one in its own scope, so it did not create a "
+            "session outside a scope."
+        )
     argv = create_session_argv(tmux_path, session_name, directory)
-    if use_scope and systemd_run_available():
+    if plan == "scope" and systemd_run_available():
         return scope_argv(argv)
     return argv
 

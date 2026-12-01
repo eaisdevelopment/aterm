@@ -67,7 +67,9 @@ from aterm.terminal import (  # noqa: E402
 from aterm.tmux import (  # noqa: E402
     AsyncRunner,
     create_session_command,
+    creation_plan,
     server_presence,
+    systemd_run_available,
     descendant_commands,
     discover_sessions,
     ensure_server_options,
@@ -1735,7 +1737,14 @@ class AtermApplication(Gtk.Application):
                         self.tmux_path,
                         session_name,
                         target,
-                        use_scope=server_presence(self.tmux_path) is not True,
+                        # Decided here, in the worker, at the moment of
+                        # creation: presence now, scope availability now, and
+                        # "refuse" when the answer is unclear and there is no
+                        # scope to make the attempt safe (STB-15).
+                        plan=creation_plan(
+                            server_presence(self.tmux_path),
+                            systemd_run_available(),
+                        ),
                     )
                 ),
                 has_session=lambda session_name: run_metadata(

@@ -25,8 +25,12 @@ def test_the_creation_command_is_scoped_when_a_manager_exists(monkeypatch):
     argv = tmux.create_session_command(TMUX, NAME, "/tmp/project", use_scope=True)
 
     assert argv[:4] == ["systemd-run", "--user", "--scope", "--collect"]
-    assert argv[4].startswith("--unit=aterm-tmux-")
-    assert argv[5:] == tmux.create_session_argv(TMUX, NAME, "/tmp/project")
+    # The explicit slice puts the server outside app.slice, and environment
+    # expansion is off so a "$" in a project path reaches tmux literally.
+    assert argv[4] == "--slice=aterm.slice"
+    assert argv[5] == "--expand-environment=no"
+    assert argv[6].startswith("--unit=aterm-tmux-")
+    assert argv[7:] == tmux.create_session_argv(TMUX, NAME, "/tmp/project")
 
 
 def test_without_systemd_run_the_command_is_unchanged(monkeypatch):
@@ -220,7 +224,7 @@ def test_creation_is_scoped_again_after_the_last_session_exits(tmp_path, monkeyp
     monkeypatch.setattr(
         app_module,
         "create_session_command",
-        lambda path, name, target, *, use_scope: scopes.append(use_scope) or ["true"],
+        lambda path, name, target, *, plan=None, use_scope=None: scopes.append(plan) or ["true"],
     )
     monkeypatch.setattr(
         app_module, "run_metadata", lambda argv, timeout=5.0: CommandResult(0, "", "")
@@ -234,7 +238,7 @@ def test_creation_is_scoped_again_after_the_last_session_exits(tmp_path, monkeyp
     # The session existed, then exited: nothing is running any more.
     app._create_terminal_tab(None)
 
-    assert scopes == [True, True], scopes
+    assert scopes == ["scope", "scope"], scopes
 
 
 class _FakeFuture:
