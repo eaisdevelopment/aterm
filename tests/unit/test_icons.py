@@ -5,7 +5,8 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk
 from PIL import Image
 
-from aterm import icons
+from aterm import icons  # noqa: E402
+from display_marker import needs_display  # noqa: E402
 from display_marker import display_available  # noqa: E402
 
 REQUIRED_SIZES = (16, 24, 32, 48, 64, 128, 256, 512)
@@ -28,9 +29,8 @@ def test_icon_path_is_none_for_unsupported_sizes():
     assert icons.icon_path(17) is None
 
 
+@needs_display
 def test_default_icon_is_applied_when_a_display_is_available():
-    if not display_available():
-        return
     assert icons.apply_default_icon() is True
     applied = Gtk.Window.get_default_icon_list()
     assert applied

@@ -1,5 +1,6 @@
 import json
 
+from display_marker import needs_display  # noqa: E402
 from aterm.windowstate import (
     MIN_HEIGHT,
     MIN_WIDTH,
@@ -61,15 +62,13 @@ def test_the_file_is_written_privately(tmp_path):
     assert (path.stat().st_mode & 0o777) == 0o600
 
 
+@needs_display
 def test_the_window_restores_its_saved_size_and_is_saved_back(tmp_path):
     import gi
 
     gi.require_version("Gtk", "3.0")
     gi.require_version("Vte", "2.91")
     from gi.repository import Gtk
-
-    if not Gtk.init_check()[0]:
-        return
 
     from aterm.app import build_window, create_application
 
@@ -87,15 +86,13 @@ def test_the_window_restores_its_saved_size_and_is_saved_back(tmp_path):
     window.destroy()
 
 
+@needs_display
 def test_the_positioning_probe_never_raises(tmp_path):
     import gi
 
     gi.require_version("Gtk", "3.0")
     gi.require_version("Vte", "2.91")
     from gi.repository import Gtk
-
-    if not Gtk.init_check()[0]:
-        return
 
     from aterm.app import create_application
 
