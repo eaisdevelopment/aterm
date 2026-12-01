@@ -39,7 +39,8 @@ for n in "$@"; do
     exit 2
   fi
 
-  gh pr merge "$n" -R "$OPS_REPO" --merge >/dev/null
+  # Merge only the head acodex passed: GitHub refuses if the PR moved since.
+  gh pr merge "$n" -R "$OPS_REPO" --merge --match-head-commit "$sha" >/dev/null
   echo "merged #$n"
 
   # Retarget children stacked on the branch that just merged.

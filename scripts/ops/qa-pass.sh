@@ -10,6 +10,7 @@ need gh
 
 [ $# -eq 3 ] || die "usage: $0 PR TESTED_SHA REPORT"
 n=$1 tested=$2 report=$3
+[[ "$tested" =~ ^[0-9a-f]{7,40}$ ]] || die "tested SHA must be 7-40 hex characters, got '$tested'"
 
 head=$(gh pr view "$n" -R "$OPS_REPO" --json headRefOid --jq .headRefOid)
 case "$head" in
