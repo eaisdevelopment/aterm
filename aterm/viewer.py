@@ -598,29 +598,51 @@ class ViewerTab:
             self._read_cancellable.cancel()
         self._read_cancellable = Gio.Cancellable()
         gfile = Gio.File.new_for_path(self.path)
-        gfile.load_contents_async(
-            self._read_cancellable, self._on_loaded
+        # Read through a stream with a byte bound rather than
+        # load_contents_async, which loads the whole file and only then checks
+        # its size: a growing log could take the GUI's memory with it (STB-06).
+        gfile.read_async(
+            GLib.PRIORITY_DEFAULT, self._read_cancellable, self._on_stream_ready
         )
 
-    def _on_loaded(self, gfile, result) -> None:
+    def _on_stream_ready(self, gfile, result, *_args) -> None:
         try:
-            success, contents, _etag = gfile.load_contents_finish(result)
+            stream = gfile.read_finish(result)
         except GLib.Error as exc:
-            if exc.matches(
-                Gio.io_error_quark(), int(Gio.IOErrorEnum.CANCELLED)
-            ):
-                return
-            self._set_status(f"Could not read file: {exc.message}")
-            self._discard_pending = False
+            self._read_failed(exc)
             return
-        if not success:
-            self._set_status("Could not read file.")
-            self._discard_pending = False
-            return
+        self._read_stream = stream
+        stream.read_bytes_async(
+            MAX_FILE_BYTES + 1,
+            GLib.PRIORITY_DEFAULT,
+            self._read_cancellable,
+            self._on_bytes_ready,
+        )
 
-        if hasattr(contents, "get_data"):
-            contents = contents.get_data()
-        self._apply_loaded(bytes(contents))
+    def _on_bytes_ready(self, stream, result, *_args) -> None:
+        try:
+            data = stream.read_bytes_finish(result)
+        except GLib.Error as exc:
+            self._close_read_stream()
+            self._read_failed(exc)
+            return
+        self._close_read_stream()
+        self._apply_loaded(bytes(data.get_data()))
+
+    def _close_read_stream(self) -> None:
+        stream = getattr(self, "_read_stream", None)
+        self._read_stream = None
+        if stream is not None:
+            try:
+                stream.close(None)
+            except GLib.Error:
+                pass
+
+    def _read_failed(self, exc: GLib.Error) -> None:
+        if exc.matches(Gio.io_error_quark(), int(Gio.IOErrorEnum.CANCELLED)):
+            return
+        self._set_status(f"Could not read file: {exc.message}")
+        self._discard_pending = False
 
     def _apply_loaded(self, raw: bytes) -> None:
         """Decide what a reload means; the cap applies here too (STB-06)."""
