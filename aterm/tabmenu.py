@@ -60,7 +60,7 @@ def actions_for(
             enabled=editable and dirty and exists,
             separator_before=True,
         ),
-        MenuAction(SAVE_AS, "Save As…", enabled=editable and exists),
+        MenuAction(SAVE_AS, "Save As…", enabled=editable),
         MenuAction(RELOAD, "Reload from Disk", enabled=not dirty, separator_before=True),
         MenuAction(
             DISCARD_RELOAD,
