@@ -17,7 +17,11 @@ tmp=$(mktemp -d)
 wt="$tmp/trial"
 git -C "$OPS_ROOT" worktree add -q --detach "$wt" origin/main
 cleanup() {
-  [ -n "${TMUX_TMPDIR:-}" ] && tmux -L aterm kill-server 2>/dev/null || true
+  # Kill only the private server this script started, never an inherited one:
+  # a TMUX_TMPDIR left over in the caller's shell could point at a real server.
+  if [ "$run_tests" = 1 ]; then
+    TMUX_TMPDIR="$tmp/tmux" tmux -L aterm kill-server 2>/dev/null || true
+  fi
   git -C "$OPS_ROOT" worktree remove --force "$wt" 2>/dev/null || true
   rm -rf "$tmp"
 }
