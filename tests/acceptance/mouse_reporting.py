@@ -20,6 +20,12 @@ from __future__ import annotations
 import sys
 import time
 
+import _isolate
+
+# A private root before anything can reach the owner's tmux server.
+_isolate.ensure_private_environment()
+
+
 ENABLE = "\x1b[?1000h\x1b[?1002h\x1b[?1006h"
 DISABLE = "\x1b[?1000l\x1b[?1002l\x1b[?1006l"
 

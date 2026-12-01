@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import shutil
+from pathlib import Path
 
 import pytest
 
@@ -21,13 +22,21 @@ from aterm.tmux import TMUX_SERVER, create_session_argv, resolve_tmux_path
 def isolated_env(tmp_path, monkeypatch):
     """Point XDG_CONFIG_HOME and TMUX_TMPDIR at throwaway directories.
 
-    Nothing outside ``tmp_path`` is touched: no real configuration, no real
-    tmux socket. The previous values are restored by ``monkeypatch``.
+    They live *under the session root* (`tests/conftest.py`), not under
+    ``tmp_path``: a socket in a per-test directory is a socket nobody's
+    cleanup owns, and the audit that followed the 2026-12-01 incident found
+    21 of them outside the root. The previous values are restored by
+    ``monkeypatch``.
     """
-    config_home = tmp_path / "config"
-    tmux_dir = tmp_path / "tmux"
-    config_home.mkdir()
-    tmux_dir.mkdir()
+    root = os.environ.get("ATERM_TEST_ISOLATED")
+    if root:
+        config_home = Path(root) / "config" / tmp_path.name
+        tmux_dir = Path(root) / "tmux" / tmp_path.name
+    else:  # a fixture used outside pytest: still never the owner's files
+        config_home = tmp_path / "config"
+        tmux_dir = tmp_path / "tmux"
+    config_home.mkdir(parents=True, exist_ok=True)
+    tmux_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(config_home))
     monkeypatch.setenv("TMUX_TMPDIR", str(tmux_dir))
     monkeypatch.delenv("TMUX", raising=False)

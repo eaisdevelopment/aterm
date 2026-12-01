@@ -18,6 +18,12 @@ from gi.repository import GLib, Gtk  # noqa: E402
 from aterm.app import build_window, create_application  # noqa: E402
 from aterm.tmux import resolve_tmux_path  # noqa: E402
 
+import _isolate
+
+# A private root before anything can reach the owner's tmux server.
+_isolate.ensure_private_environment()
+
+
 app = create_application(resolve_tmux_path())
 window = build_window(app)
 window.show_all()
