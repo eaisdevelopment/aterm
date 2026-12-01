@@ -28,8 +28,8 @@ class ViewerError(Exception):
     """A file cannot be shown as text."""
 
 
-# One number for the cap: the owner's answer to D-14(a1) changes this line and
-# nothing else (STB-06).
+# One number for the cap: D-14(a1) was decided by the owner 2026-12-01, so this
+# line is the answer, not a placeholder (STB-06).
 # Undo keeps as many snapshots as fit in this budget, newest first; the newest
 # is always kept so undo still works on a file at the cap.
 UNDO_BYTES_LIMIT = 8 * 1024 * 1024
