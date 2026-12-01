@@ -119,3 +119,57 @@ def test_a_refused_operation_does_not_hold_the_slot(tmp_path, monkeypatch):
     app._create_terminal_tab(None)
 
     assert app._lifecycle_op == "loading a layout", "a refusal must not clear another's slot"
+
+
+def _app_with_live_terminal(tmp_path):
+    from aterm.model import Terminal as _Terminal
+
+    app, project = _app(tmp_path)
+    terminal = _Terminal(id="t_1", name="T1", session_name="aterm_t_1")
+    project.terminals.append(terminal)
+    save_config(app.config_path, app.state)
+    return app, project, terminal
+
+
+def test_a_load_attempted_while_a_kill_is_in_flight_is_refused(tmp_path, monkeypatch):
+    """The close token is held through the kill, not released before it (ARC-50)."""
+    app, project, terminal = _app_with_live_terminal(tmp_path)
+    pending = []
+    monkeypatch.setattr(
+        app, "_run_background", lambda work, done, *args: pending.append((work, done, args))
+    )
+    monkeypatch.setattr(dialogs, "confirm_close", lambda *a, **k: True)
+    errors = []
+    monkeypatch.setattr(dialogs, "show_error", lambda *a, **k: errors.append(a))
+    class _LiveTab:
+        def state(self):
+            return "terminal"
+
+    tab = _LiveTab()
+    monkeypatch.setattr(app.workspace, "tab_for", lambda pid, tid: tab)
+
+    app.close_terminal(project, terminal)
+    # The process query is in flight; run it to reach the confirmation.
+    work, done, args = pending.pop(0)
+    app._finish_process_query(_Future(["bash"]), *args)
+    assert app._lifecycle_op == "closing a terminal"
+    assert pending, "the kill must have been started"
+
+    from aterm.sets import save_set
+
+    saved = save_set(
+        app.config_path,
+        "Other",
+        AppState(groups=[Group(id="g_2", name="N", projects=[Project(id="p_9", name="New", path=str(tmp_path))])]),
+    )
+    app.load_named_set(saved.id)
+
+    assert errors, "the load must be refused while the kill is in flight"
+    assert [p.name for p in app.state.groups[0].projects] == ["One"]
+
+    # The kill completion is what releases the slot.
+    kill_work, kill_done, kill_args = pending.pop(0)
+    from aterm.tmux import CommandResult
+
+    app._finish_close(_Future(CommandResult(0, "", "")), *kill_args)
+    assert app._lifecycle_op is None
