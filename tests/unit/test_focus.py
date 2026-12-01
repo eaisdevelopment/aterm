@@ -14,7 +14,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Vte", "2.91")
 
 import pytest
-from gi.repository import Gtk
+from gi.repository import GLib, Gtk
 
 from aterm.app import build_window, create_application
 from aterm.config import save_config
@@ -48,6 +48,13 @@ class _Tab:
     def disconnect_handlers(self):
         pass
 
+
+
+def _pump():
+    """Drain the idle queue: focus is deferred there since C-01."""
+    context = GLib.MainContext.default()
+    while context.pending():
+        context.iteration(False)
 
 def _app(tmp_path):
     app = create_application()
@@ -86,6 +93,7 @@ def test_keyboard_browsing_makes_no_focus_call_and_enter_makes_one(tmp_path):
     app.navigator.view.emit(
         "row-activated", app.navigator.store.get_path(model_iter), None
     )
+    _pump()
     assert tab2.calls == 1
 
 
@@ -96,6 +104,7 @@ def test_no_focus_call_targets_an_unmapped_widget(tmp_path):
 
     app.show_group_grid("g_1")
     app.workspace.exit_grid()
+    _pump()
 
     assert tab1.mapped_at_call in (None, True), (
         "grab_focus was called on a widget that was not mapped"
@@ -118,3 +127,33 @@ def test_a_background_file_open_does_not_move_the_focus(tmp_path):
         time.sleep(0.05)
 
     assert tab1.calls == 0, "a file opened in another project must not steal focus"
+
+
+def test_a_background_reattach_does_not_move_the_focused_widget(tmp_path):
+    """Acceptance 3: reconciliation and a Retry in another project stay quiet."""
+    from aterm.model import Terminal as ModelTerminal
+
+    app, p1, p2, tab1 = _app(tmp_path)
+    _pump()  # the setup's own deferred focus, before the counter is reset
+    tab1.calls = 0
+    background = _Tab("two")
+    # A reattach in a project that is not on screen: reconciliation adds the
+    # tab without revealing it.
+    app.workspace.add_terminal(
+        p2,
+        ModelTerminal(id="t_2", name="Two"),
+        background,
+        on_close=lambda *_: None,
+        reveal=False,
+    )
+    _pump()
+
+    assert background.calls == 0, "a background reattach must not take focus"
+    assert tab1.calls == 0, "it must not disturb the focused terminal either"
+    assert app.workspace.visible_project_id() == p1.id
+
+    # Retrying a tab in that background project is a choice inside its own
+    # project, not a move of the visible one.
+    app._show_unknown_terminal(p2, p2.terminals[0]) if p2.terminals else None
+    _pump()
+    assert app.workspace.visible_project_id() == p1.id
