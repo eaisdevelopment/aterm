@@ -181,6 +181,13 @@ class TerminalGrid(Gtk.Box):
             wanted = (1, 1)
         if self._shape == wanted and self._size == (width, height):
             return
+        # Removing a child from the grid unsets a focus held inside it, so a
+        # real shape change used to take the keyboard out of the cell the user
+        # was typing in. Remember it, re-attach, and give it back if it is
+        # still on screen (STB-02 follow-up).
+        window = self.get_ancestor(Gtk.Window)
+        focused = window.get_focus() if window is not None else None
+        keep = focused if focused is not None and self._holds(focused) else None
         for child in list(self.area.get_children()):
             self.area.remove(child)
         if not self.cells:
@@ -204,6 +211,17 @@ class TerminalGrid(Gtk.Box):
             frame.show_all()
         self._shape = (columns, rows)
         self._size = (width, height)
+        if keep is not None and keep.get_mapped():
+            keep.grab_focus()
+
+    def _holds(self, widget) -> bool:
+        """True when ``widget`` is inside the grid's area."""
+        parent = widget.get_parent()
+        while parent is not None:
+            if parent is self.area:
+                return True
+            parent = parent.get_parent()
+        return False
 
     def shape(self) -> tuple[int, int]:
         return self._shape or (1, 1)

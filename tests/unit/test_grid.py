@@ -313,3 +313,26 @@ def test_reflow_with_the_same_size_does_not_touch_the_cells():
         grid.area.remove = original_remove
 
     assert removed == [], "an unchanged size must not re-attach the cells"
+
+
+@needs_display
+def test_a_shape_change_keeps_the_keyboard_in_the_cell_that_had_it():
+    """reflow detaches every frame, which unsets a focus held inside one."""
+    grid = TerminalGrid()
+    window = Gtk.Window()
+    window.add(grid)
+    first = Gtk.Button(label="one")
+    second = Gtk.Button(label="two")
+    grid.set_cells([("one", first), ("two", second)])
+    window.show_all()
+    window.present()
+    grid.reflow(400, 300)
+
+    first.grab_focus()
+    assert window.get_focus() is first
+
+    # A real shape change: two cells side by side become two stacked.
+    grid.reflow(200, 600)
+
+    assert window.get_focus() is first, "the focused cell lost the keyboard"
+    window.destroy()
