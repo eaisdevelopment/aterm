@@ -72,6 +72,17 @@ def _gi_failure(exc: Exception) -> DependencyFailure:
     )
 
 
+def _tmux_failure() -> DependencyFailure:
+    return DependencyFailure(
+        name="tmux",
+        problem="was not found on PATH or in common locations.",
+        remedy=(
+            "Install it with 'sudo apt install tmux' (Ubuntu 24.04 provides "
+            "tmux 3.4), or add your tmux directory to PATH."
+        ),
+    )
+
+
 def _version_failure(exc: Exception) -> DependencyFailure:
     return DependencyFailure(
         name="GTK 3 / VTE 2.91",
@@ -115,10 +126,46 @@ def _probe_tmux(tmux_path: str) -> str | None:
     return probe_tmux_version(tmux_path)
 
 
+def show_dependency_dialog(
+    failures: Iterable[DependencyFailure], parent=None
+) -> None:
+    """Show startup failures in a dialog, when a display can carry one.
+
+    ``bootstrap_environment`` writes to stderr because gi or the typelibs may
+    be missing, and then no GTK call is possible. A missing tmux is different:
+    the toolkit is there and the owner launched this from the desktop entry,
+    where stderr goes nowhere. The package name is in the remedy, so the
+    dialog is actionable on its own (STB-04).
+    """
+    failures = tuple(failures)
+    if not failures:
+        return
+    import gi
+
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gtk
+
+    detail = "\n\n".join(format_failure(failure) for failure in failures)
+    dialog = Gtk.MessageDialog(
+        transient_for=parent,
+        modal=True,
+        destroy_with_parent=True,
+        message_type=Gtk.MessageType.ERROR,
+        buttons=Gtk.ButtonsType.CLOSE,
+        text="ATerm cannot start every part of itself",
+        secondary_text=detail,
+    )
+    dialog.run()
+    dialog.destroy()
+
+
 def bootstrap_environment(
     *,
     import_gi: Callable[[], object] = _import_gi,
     require_versions: Callable[[], object] = _require_versions,
+    resolve_tmux: Callable[[], str | None] = _resolve_tmux,
+    display_ok: Callable[[], bool] = lambda: _display_ok(_init_display()),
+    show_dialog: Callable[[tuple, object], None] = show_dependency_dialog,
     stream: TextIO | None = None,
 ) -> int:
     """Check only the imports needed before loading the GUI modules.
@@ -137,7 +184,18 @@ def bootstrap_environment(
             require_versions()
         except Exception as exc:
             failures.append(_version_failure(exc))
-    return report_failures(failures, stream=stream)
+    if failures:
+        return report_failures(failures, stream=stream)
+
+    # The toolkit works from here, so a missing tmux can be reported where a
+    # desktop launch will see it. Starting continues: the window opens and
+    # says what is wrong when a terminal is asked for.
+    if resolve_tmux() is None and display_ok():
+        try:
+            show_dialog((_tmux_failure(),), None)
+        except Exception:  # noqa: BLE001 - a dialog must never stop the start
+            pass
+    return 0
 
 
 def run_checks(

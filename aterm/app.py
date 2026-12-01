@@ -129,6 +129,8 @@ class AtermApplication(Gtk.Application):
         self.add_project_button: Gtk.Button | None = None
         self.add_group_button: Gtk.Button | None = None
         self.add_terminal_button: Gtk.Button | None = None
+        self.workspace_pane: Gtk.Box | None = None
+        self.info_bar: Gtk.InfoBar | None = None
         self.refresh_files_button: Gtk.Button | None = None
         self._creating = False
         self._closing = False
@@ -464,14 +466,49 @@ class AtermApplication(Gtk.Application):
             lambda: discover_sessions(self.tmux_path), self._finish_discovery
         )
 
+    def show_info_bar(self, message: str, on_retry=None) -> None:
+        """Report a degraded state without blocking the window (STB-04).
+
+        A modal dialog on a discovery timeout stops the operator working while
+        the app is perfectly usable: the terminals are Unknown with Retry, and
+        the same Retry is offered here, non-modally.
+        """
+        if self.workspace_pane is None:
+            dialogs.show_error(self.window, "Could not inspect tmux sessions", message)
+            return
+        if self.info_bar is not None:
+            self.workspace_pane.remove(self.info_bar)
+            self.info_bar = None
+        bar = Gtk.InfoBar()
+        bar.set_message_type(Gtk.MessageType.WARNING)
+        bar.set_show_close_button(True)
+        label = Gtk.Label(label=message, xalign=0.0)
+        label.set_line_wrap(True)
+        bar.get_content_area().add(label)
+        if on_retry is not None:
+            bar.add_button("Retry", Gtk.ResponseType.OK)
+
+        def respond(_bar, response):
+            if response == Gtk.ResponseType.OK and on_retry is not None:
+                on_retry()
+            _bar.hide()
+
+        bar.connect("response", respond)
+        self.workspace_pane.pack_start(bar, False, False, 0)
+        self.workspace_pane.reorder_child(bar, 0)
+        bar.show_all()
+        self.info_bar = bar
+
     def _finish_discovery(self, future) -> bool:
         if self._closing:
             return False
         try:
             discovery = future.result()
         except Exception as exc:  # noqa: BLE001
-            dialogs.show_error(
-                self.window, "Could not inspect tmux sessions", str(exc)
+            self.show_info_bar(
+                f"Could not inspect tmux sessions: {exc}. "
+                "Terminals are shown unverified; Retry when tmux responds.",
+                on_retry=self._start_reconciliation,
             )
             # A timeout leaves the state unknown, not the terminals missing:
             # each configured terminal still gets a tab with a Retry, so the
@@ -480,10 +517,10 @@ class AtermApplication(Gtk.Application):
             self._reconcile(None)
             return False
         if discovery.error:
-            dialogs.show_error(
-                self.window,
-                "Could not inspect tmux sessions",
-                discovery.error,
+            self.show_info_bar(
+                f"Could not inspect tmux sessions: {discovery.error}. "
+                "Terminals are shown unverified; Retry when tmux responds.",
+                on_retry=self._start_reconciliation,
             )
             self._reconcile(discovery)
             return False
@@ -1964,6 +2001,7 @@ def build_window(app: AtermApplication) -> Gtk.ApplicationWindow:
     _split_evenly(left)
 
     workspace_pane = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    app.workspace_pane = workspace_pane
     toolbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
     app.add_terminal_button = Gtk.Button(label="+")
     app.add_terminal_button.set_tooltip_text("New terminal in the selected project")

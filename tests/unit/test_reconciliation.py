@@ -149,3 +149,34 @@ def test_a_discovery_timeout_still_gives_every_terminal_a_tab(tmp_path, monkeypa
 
     assert errors
     assert unknown == ["t_1"]
+
+
+def test_a_discovery_error_is_a_bar_with_retry_and_never_a_modal(tmp_path, monkeypatch):
+    """STB-04: the window stays usable while tmux is unreachable."""
+    app = _app(tmp_path)
+    from aterm.app import build_window
+
+    app.window = build_window(app)
+    errors = []
+    monkeypatch.setattr(
+        dialogs, "show_error", lambda *args, **kwargs: errors.append(args)
+    )
+    unknown = []
+    monkeypatch.setattr(
+        app,
+        "_show_unknown_terminal",
+        lambda project, terminal: unknown.append(terminal.id),
+    )
+    retried = []
+    monkeypatch.setattr(
+        app, "_start_reconciliation", lambda: retried.append(True)
+    )
+
+    app._finish_discovery(_Future(Discovery(False, {}, error="tmux is unreachable")))
+
+    assert errors == [], "a discovery error must not block the window"
+    assert app.info_bar is not None
+    assert app.info_bar.get_visible() is True
+    assert unknown == ["t_1"], "the terminals still get unverified tabs"
+    app.info_bar.emit("response", -5)  # Retry
+    assert retried == [True]
