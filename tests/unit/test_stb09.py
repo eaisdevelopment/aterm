@@ -92,3 +92,79 @@ def test_the_conflict_text_names_the_save_as_route(tmp_path):
     _title, detail = conflict_text(str(tmp_path / "notes.txt"))
 
     assert "Save As" in detail
+
+
+def test_the_load_menu_shows_an_unreadable_layout_as_unreadable(tmp_path, monkeypatch):
+    import gi
+
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gtk
+
+    from aterm.app import build_window, create_application
+
+    result = Gtk.init_check()
+    if not (result[0] if isinstance(result, tuple) else result):
+        pytest.skip("no display")
+
+    config = tmp_path / "aterm" / "config.json"
+    config.parent.mkdir(parents=True)
+    good = save_set(config, "Good", _state("Good"))
+    (good.path.parent / "set_ffffffffffffffff.json").write_bytes(b"\xff\xfe")
+
+    app = create_application()
+    app.config_path = config
+    app.state = _state()
+    window = build_window(app)
+    try:
+        labels = []
+
+        def walk(menu):
+            for child in menu.get_children():
+                if isinstance(child, Gtk.MenuItem):
+                    labels.append((child.get_label(), child.get_sensitive()))
+                    if child.get_submenu() is not None:
+                        walk(child.get_submenu())
+
+        walk(app.menu_bar.get_children()[0].get_submenu())
+        assert ("Good", True) in labels
+        assert ("set_ffffffffffffffff (unreadable)", False) in labels
+    finally:
+        window.destroy()
+
+
+def test_a_config_nested_too_deeply_is_a_config_error_not_a_crash(tmp_path):
+    """RecursionError from json.loads must not escape as a crash (STB-09)."""
+    from aterm.config import ConfigError, load_config
+
+    path = tmp_path / "aterm" / "config.json"
+    path.parent.mkdir(parents=True)
+    depth = 4000
+    path.write_text("[" * depth + "]" * depth, encoding="utf-8")
+
+    with pytest.raises(ConfigError):
+        load_config(path)
+
+
+def test_save_as_after_a_deletion_writes_the_new_file_and_follows_it(tmp_path):
+    """The real path, not the menu text: save refuses, save_as rescues (STB-09)."""
+    from aterm.viewer import SaveError, ViewerTab
+
+    original = tmp_path / "notes.txt"
+    original.write_text("kept\n", encoding="utf-8")
+    tab = ViewerTab(str(original), "kept\n")
+    try:
+        buffer = tab.text_view.get_buffer()
+        buffer.insert(buffer.get_end_iter(), "edited\n")
+        original.unlink()
+
+        with pytest.raises(SaveError):
+            tab.save()
+
+        elsewhere = tmp_path / "rescued.txt"
+        tab.save_as(str(elsewhere))
+
+        assert elsewhere.read_text(encoding="utf-8") == "kept\nedited\n"
+        assert tab.path == str(elsewhere)
+        assert tab.is_dirty() is False
+    finally:
+        tab.destroy()

@@ -1881,14 +1881,21 @@ def build_menu_bar(app: AtermApplication) -> Gtk.MenuBar:
                 menu.append(empty)
         else:
             for saved_set in saved:
-                load_menu.append(
-                    item(
-                        saved_set.name,
-                        lambda set_id=saved_set.id, name=saved_set.name: app.on_load_set(
-                            set_id, name
-                        ),
+                if saved_set.unreadable:
+                    # It is listed so the user can see it exists and is broken,
+                    # and can still delete it; loading it could only fail (STB-09).
+                    broken = item(f"{saved_set.name} (unreadable)", lambda: None)
+                    broken.set_sensitive(False)
+                    load_menu.append(broken)
+                else:
+                    load_menu.append(
+                        item(
+                            saved_set.name,
+                            lambda set_id=saved_set.id, name=saved_set.name: app.on_load_set(
+                                set_id, name
+                            ),
+                        )
                     )
-                )
                 delete_menu.append(
                     item(
                         saved_set.name,

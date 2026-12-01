@@ -156,8 +156,16 @@ def save_set(
 ) -> SavedSet:
     """Save the hierarchy under ``name``; an existing name is overwritten."""
     clean = _clean_name(name)
+    # An unreadable entry is listed under its file stem, not its name, and it
+    # must never be adopted as the target of a new save: its contents are
+    # unknown, and overwriting it by name would be a guess (STB-09).
     existing = next(
-        (item for item in list_sets(config_path) if item.name == clean), None
+        (
+            item
+            for item in list_sets(config_path)
+            if not item.unreadable and item.name == clean
+        ),
+        None,
     )
     set_id = existing.id if existing is not None else new_id("set")
     path = _set_path(config_path, set_id)

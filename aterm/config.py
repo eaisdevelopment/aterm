@@ -233,6 +233,8 @@ def load_config(path: str | os.PathLike) -> AppState:
         data = json.loads(text)
     except json.JSONDecodeError as exc:
         raise ConfigError(path, f"invalid JSON: {exc}") from exc
+    except RecursionError as exc:
+        raise ConfigError(path, "configuration is nested too deeply") from exc
 
     version = data.get("version", 1) if isinstance(data, dict) else 1
     if isinstance(version, bool) or not isinstance(version, int) or version < 1:
@@ -246,7 +248,7 @@ def load_config(path: str | os.PathLike) -> AppState:
 
     try:
         return validate_config_data(data)
-    except (ValueError, TypeError) as exc:
+    except (ValueError, TypeError, RecursionError) as exc:
         raise ConfigError(path, f"invalid configuration: {exc}") from exc
 
 
@@ -304,7 +306,7 @@ def save_config(path: str | os.PathLike, state: AppState) -> None:
         data = serialize_config(state)
         try:
             validate_config_data(data)
-        except (ValueError, TypeError) as exc:
+        except (ValueError, TypeError, RecursionError) as exc:
             raise ConfigError(
                 path, f"refusing to write invalid configuration: {exc}"
             ) from exc
