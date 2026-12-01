@@ -17,6 +17,12 @@ Run from the repository root:
 
 import sys
 
+# A script run by hand has no pytest isolation; refuse to touch the owner's
+# server or configuration unless the shell points at a private root.
+from isolation import require_isolated_environment
+
+require_isolated_environment(__file__)
+
 import gi
 
 gi.require_version("Gtk", "3.0")

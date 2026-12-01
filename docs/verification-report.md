@@ -418,8 +418,18 @@ or raising `fs.inotify.max_user_watches` restores them. They are not to be "fixe
 
 ## Large files measured (PRF-07, run 1, 2026-12-01)
 
-Measured with `PYTHONPATH=$PWD python3 tests/acceptance/viewer_measure.py` on the owner's desktop
-session (native Wayland), Python 3.12.3, GTK 3.24.41, VTE 0.76.0. One file per size, generated from
+Measured with a **historical** command, kept as recorded and not to be re-run as it stands:
+`PYTHONPATH=$PWD python3 tests/acceptance/viewer_measure.py` (no isolation, 2026-12-01). The current
+equivalent creates a private root first - the script now refuses to start without one
+(`tests/acceptance/isolation.py`):
+
+```sh
+TMUX_TMPDIR=$(mktemp -d) XDG_CONFIG_HOME=$(mktemp -d) \
+  PYTHONPATH=$PWD python3 tests/acceptance/viewer_measure.py
+```
+
+Host: the owner's desktop session (native Wayland), Python 3.12.3, GTK 3.24.41, VTE 0.76.0.
+One file per size, generated from
 the same line; each step timed on the same open viewer. A timeout would be reported as `>Ns`.
 
 | MiB | bytes | read | open (set_text) | keystroke | reload | save |

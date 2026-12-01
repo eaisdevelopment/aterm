@@ -14,8 +14,17 @@ from __future__ import annotations
 import os
 import signal
 import subprocess
+import sys
 import tempfile
 import time
+
+# Before any ATerm or gi import. This script starts neither the app nor tmux,
+# so it needs no private TMUX_TMPDIR, but it must not read the owner's
+# configuration either (2026-12-01).
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from isolation import require_isolated_environment  # noqa: E402
+
+require_isolated_environment("viewer_measure.py", needs_tmux=False)
 
 import gi
 
@@ -66,11 +75,13 @@ def one_size(mebibytes: int, shape: str) -> dict:
     line = SHAPES[shape]
     directory = tempfile.mkdtemp(prefix=f"aterm-prf07-{mebibytes}m-")
     path = os.path.join(directory, "log.txt")
-    with open(path, "w", encoding="utf-8") as handle:
-        written = 0
-        while written < mebibytes * 1024 * 1024:
-            handle.write(line)
-            written += len(line)
+    # Exactly the named size. The editing cap is 1 MiB, and a fixture that
+    # overshoots by one line makes the 1 MiB row read-only for the wrong
+    # reason (acodex, 2026-12-01).
+    size = mebibytes * 1024 * 1024
+    payload = (line * (size // len(line) + 1)).encode("utf-8")[:size]
+    with open(path, "wb") as handle:
+        handle.write(payload)
 
     result = {"shape": shape, "MiB": str(mebibytes), "bytes": str(os.path.getsize(path))}
     content = {}
@@ -95,6 +106,26 @@ def one_size(mebibytes: int, shape: str) -> dict:
 
     result["open (set_text)"] = timed("open", build)
     viewer = tab["viewer"]
+
+    if not viewer.is_editable():
+        # Above the editing cap the viewer opens read-only on purpose: there is
+        # no buffer to type into and nothing to save. Report that rather than
+        # attempting a Save As that must fail and turn the row into an exit
+        # code (acodex, 2026-12-01).
+        for column in (
+            "keystroke",
+            "text() one read",
+            "_record_snapshot",
+            "_refresh_dirty",
+            "peak RSS after 20 pauses",
+            "save",
+        ):
+            result[column] = "unavailable (read-only, over the editing cap)"
+        result["reload"] = timed(
+            "reload", lambda: viewer._apply_text(content["text"])
+        )
+        viewer.destroy()
+        return result
 
     def keystroke():
         buffer = viewer.text_view.get_buffer()
