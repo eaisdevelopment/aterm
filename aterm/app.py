@@ -543,7 +543,6 @@ class AtermApplication(Gtk.Application):
             )
             self._reconcile(discovery)
             return False
-        self.clear_info_bar()
         if discovery.server_present:
             self._run_background(
                 lambda: ensure_server_options(self.tmux_path),
@@ -622,6 +621,24 @@ class AtermApplication(Gtk.Application):
         # Reconciliation builds every project's tabs; do not leave the last
         # restored project visible when no project is selected.
         self.workspace.show_project(self.state.selected_project_id)
+        # The warning goes only after a discovery that verified every session
+        # and left nothing Unknown. Clearing it at the start of a successful
+        # discovery told the user they had recovered while their tabs still
+        # said Unknown (STB-04 audit, acodex's bar.log); a failed discovery has
+        # nothing to clear and keeps its own bar.
+        if discovery is not None and not discovery.error:
+            self._clear_bar_if_recovered()
+
+    def _clear_bar_if_recovered(self) -> None:
+        """Retire the warning only when every tab has left the Unknown state."""
+        if self.info_bar is None:
+            return
+        for project in iter_projects(self.state):
+            for terminal in project.terminals:
+                tab = self.workspace.tab_for(project.id, terminal.id)
+                if tab is not None and tab.state() == "unknown":
+                    return
+        self.clear_info_bar()
 
     def _show_unknown_terminal(self, project: Project, terminal: Terminal) -> None:
         if self.workspace.tab_for(project.id, terminal.id) is not None:

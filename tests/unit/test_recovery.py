@@ -19,7 +19,7 @@ from gi.repository import Gtk
 from aterm.app import build_window, create_application
 from aterm.config import save_config
 from aterm.model import AppState, Group, Project, Terminal
-from aterm.tmux import Discovery
+from aterm.tmux import CommandResult, Discovery
 
 
 def _display_available() -> bool:
@@ -156,3 +156,41 @@ class _Done:
         if self._error:
             raise self._error
         return self._value
+
+
+def test_the_bar_retry_keeps_the_warning_until_the_tabs_recover(tmp_path, monkeypatch):
+    """acodex in the real app: bar Retry cleared the bar while both tabs stayed Unknown."""
+    app, project, terminal, tab = _app(tmp_path)
+    try:
+        app._reconcile(None)
+        app.show_info_bar("Could not inspect tmux sessions", on_retry=app._start_reconciliation)
+        # A retry whose upgrade cannot take effect: the tab stays Unknown.
+        monkeypatch.setattr(tab, "reattach", lambda: None)
+        monkeypatch.setattr(
+            app, "_run_background", lambda work, done, *args: done(_Done(work()), *args)
+        )
+        monkeypatch.setattr(
+            "aterm.app.ensure_server_options",
+            lambda path: CommandResult(0, "", ""),
+        )
+
+        app._finish_discovery(_Done(Discovery(True, {"aterm_t_1": False})))
+
+        assert tab.state() == "unknown"
+        assert app.info_bar is not None, "the bar must not clear while a tab is Unknown"
+    finally:
+        app.window.destroy()
+
+
+def test_the_bar_clears_once_every_tab_has_recovered(tmp_path):
+    app, project, terminal, tab = _app(tmp_path)
+    try:
+        app._reconcile(None)
+        app.show_info_bar("Could not inspect tmux sessions", on_retry=app._start_reconciliation)
+
+        app._reconcile(Discovery(True, {"aterm_t_1": False}))
+
+        assert tab.state() == "terminal"
+        assert app.info_bar is None
+    finally:
+        app.window.destroy()
