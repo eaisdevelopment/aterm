@@ -131,6 +131,7 @@ class AtermApplication(Gtk.Application):
         self.add_terminal_button: Gtk.Button | None = None
         self.refresh_files_button: Gtk.Button | None = None
         self._creating = False
+        self._creating_terminals: set[str] = set()
         self._closing = False
         self._bulk_pending = False
 
@@ -613,6 +614,10 @@ class AtermApplication(Gtk.Application):
                     self.workspace.tab_for(project.id, terminal.id)
                     is not None
                 ):
+                    continue
+                if terminal.id in self._creating_terminals:
+                    # Its worker has not returned yet: Ended would be a guess,
+                    # and the completion will build the tab (STB-17).
                     continue
                 try:
                     if discovery is None or discovery.error:
@@ -1583,6 +1588,7 @@ class AtermApplication(Gtk.Application):
             )
             return terminal
 
+        self._creating_terminals.add(terminal.id)
         self._run_background(
             work, self._finish_terminal_creation, project, terminal
         )
@@ -1591,6 +1597,8 @@ class AtermApplication(Gtk.Application):
         self, future, project: Project, terminal=None
     ) -> bool:
         self._creating = False
+        if terminal is not None:
+            self._creating_terminals.discard(terminal.id)
         if self._closing:
             return False
         self._sync_add_terminal_button()
@@ -1827,6 +1835,18 @@ class AtermApplication(Gtk.Application):
             return
         project, terminal = live_terminal
         tab = self.workspace.tab_for(project.id, terminal.id)
+        if tab is not None and tab.state() == "ended" and self.tmux_path:
+            # The tab says End, which is a report, not proof: ask the server
+            # before deleting the record (STB-17).
+            self._run_background(
+                lambda: run_metadata(
+                    has_session_argv(self.tmux_path, terminal.session_name)
+                ),
+                self._finish_ended_close,
+                project,
+                terminal,
+            )
+            return
         live = not (tab is not None and tab.state() == "ended")
         if not live or not self.tmux_path:
             self._confirm_and_close(project, terminal, live, [], tab)
@@ -1883,6 +1903,36 @@ class AtermApplication(Gtk.Application):
         for pid in pids:
             commands.extend(descendant_commands(pid, table))
         return sorted(set(commands))
+
+    def _finish_ended_close(self, future, project, terminal) -> bool:
+        """An Ended tab is re-checked: alive means attach, gone means remove."""
+        if self._closing:
+            return False
+        live_terminal = self._live_terminal(terminal)
+        if live_terminal is None:
+            return False
+        project, terminal = live_terminal
+        try:
+            result = future.result()
+        except Exception:  # noqa: BLE001 - unresolved is not gone
+            # A timeout or an exec failure says nothing about whether the
+            # session exists. Deleting on that guess would claim an Ended
+            # session we never confirmed; keep the record and the tab and let
+            # the operator try again (STB-17).
+            dialogs.show_error(
+                self.window,
+                "Could not check the session",
+                "ATerm could not tell whether this session still exists, so the "
+                "terminal was kept. Try again.",
+            )
+            return False
+        if result.returncode == 0:
+            self.workspace.remove_terminal(project.id, terminal.id)
+            self._attach_terminal(project, terminal)
+            return False
+        tab = self.workspace.tab_for(project.id, terminal.id)
+        self._confirm_and_close(project, terminal, False, [], tab)
+        return False
 
     def _finish_process_query(
         self, future, project: Project, terminal: Terminal, live: bool, tab

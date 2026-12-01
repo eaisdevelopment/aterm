@@ -294,9 +294,11 @@ def test_window_destroy_does_not_touch_tmux_or_save_state(monkeypatch):
 
 
 def test_ended_close_removes_without_tmux(monkeypatch):
+    """Without tmux there is nothing to ask, so the record is removed directly."""
     import aterm.app as app_module
 
     app, project = _app_with_state()
+    app.tmux_path = None
     terminal = project.terminals[0]
     tab = FakeTab()
     tab._state = "ended"
