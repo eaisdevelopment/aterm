@@ -48,3 +48,88 @@ def test_a_session_a_test_creates_uses_the_private_socket(tmp_path):
             capture_output=True,
             timeout=10,
         )
+
+
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def test_the_parent_conftest_covers_every_entry_point():
+    """Isolation must not depend on which directory pytest was pointed at."""
+    assert os.path.exists(os.path.join(REPO, "tests", "conftest.py"))
+
+
+def test_the_reuse_path_repairs_a_polluted_environment(tmp_path):
+    """A nested pytest inherits the root, but not the rest of the env."""
+    import subprocess
+    import sys
+
+    root = tmp_path / "root"
+    (root / "tmux").mkdir(parents=True)
+    (root / "config").mkdir()
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in ("ATERM_TEST_ISOLATED", "TMUX")
+    }
+    env["ATERM_TEST_ISOLATED"] = str(root)
+    env["TMUX_TMPDIR"] = "/tmp"  # what an unisolated shell looks like
+    env["XDG_CONFIG_HOME"] = "/tmp"
+    env["TMUX"] = "/tmp/tmux-1000/default,123,0"
+    code = (
+        "import os, sys; sys.path.insert(0, 'tests'); import conftest;"
+        "print(os.environ['TMUX_TMPDIR']);"
+        "print(os.environ['XDG_CONFIG_HOME']);"
+        "print('TMUX' in os.environ)"
+    )
+
+    completed = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        cwd=REPO,
+        env=env,
+        timeout=60,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    lines = completed.stdout.split()
+    assert lines[0] == str(root / "tmux")
+    assert lines[1] == str(root / "config")
+    assert lines[2] == "False", "an inherited TMUX must not survive"
+
+
+def test_cleanup_kills_the_private_server_before_removing_the_tree(tmp_path):
+    """A stray server without a socket directory is unreachable for ever."""
+    import importlib.util
+    import subprocess
+
+    tmux = shutil.which("tmux") or resolve_tmux_path()
+    if not tmux:
+        pytest.skip("tmux is not installed")
+    root = tmp_path / "root"
+    (root / "tmux").mkdir(parents=True)
+    (root / "config").mkdir()
+    env = {key: value for key, value in os.environ.items() if key != "TMUX"}
+    env["TMUX_TMPDIR"] = str(root / "tmux")
+    started = subprocess.run(
+        [
+            tmux, "-L", TMUX_SERVER, "new-session", "-d",
+            "-s", "aterm_t_cleanup", "-c", str(tmp_path),
+        ],
+        capture_output=True, text=True, env=env, timeout=10,
+    )
+    assert started.returncode == 0, started.stderr
+
+    spec = importlib.util.spec_from_file_location(
+        "aterm_tests_conftest", os.path.join(REPO, "tests", "conftest.py")
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module._cleanup(str(root))
+
+    assert not root.exists()
+    gone = subprocess.run(
+        [tmux, "-L", TMUX_SERVER, "has-session", "-t", "=aterm_t_cleanup"],
+        capture_output=True, text=True, env=env, timeout=10,
+    )
+    assert gone.returncode != 0, "the private server outlived its directory"
