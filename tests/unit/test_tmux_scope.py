@@ -298,29 +298,3 @@ def test_creation_is_plain_in_both_attempts_without_a_user_manager(tmp_path, mon
     assert plans == ["plain", "plain"]
 
 
-def test_a_project_directory_containing_a_dollar_is_accepted(tmp_path):
-    """tmux 3.4 reports "$" as "\\$"; the directory on disk has no backslash.
-
-    The start-path check is what decides whether a creation succeeded, so the
-    escaped report must not be read as a wrong target and kill the session.
-    """
-    from aterm.model import Project, Terminal
-    from aterm.terminal import create_session_for
-    from aterm.tmux import CommandResult
-
-    directory = tmp_path / "project-$HOME"
-    directory.mkdir()
-    project = Project(id="p_1", name="One", path=str(directory))
-    terminal = Terminal(id="t_1", name="T1", session_name="aterm_t_1")
-    killed = []
-
-    create_session_for(
-        terminal,
-        project,
-        create_session=lambda name, target: CommandResult(0, "", ""),
-        has_session=lambda name: True,
-        pane_start_path=lambda name: str(directory).replace("$", "\\$"),
-        kill_session=lambda name: killed.append(name) or CommandResult(0, "", ""),
-    )
-
-    assert killed == [], "the escaped report is not a wrong target"

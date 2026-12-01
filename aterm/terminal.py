@@ -157,27 +157,6 @@ def register_terminal(
     return terminal
 
 
-def _unescape_tmux_format(value: str) -> str:
-    """Undo tmux's backslash escaping of "$" and "\\" in format output.
-
-    tmux 3.4 reports a pane path containing "$" with a backslash in front of
-    it, even though the directory on disk has no backslash. Only the two
-    characters tmux escapes in this context are unescaped, so a genuine
-    backslash in a path is left alone unless it precedes one of them.
-    """
-    out = []
-    index = 0
-    while index < len(value):
-        char = value[index]
-        if char == "\\" and index + 1 < len(value) and value[index + 1] in "$\\":
-            out.append(value[index + 1])
-            index += 2
-            continue
-        out.append(char)
-        index += 1
-    return "".join(out)
-
-
 def create_session_for(
     terminal: Terminal,
     project: Project,
@@ -206,14 +185,6 @@ def create_session_for(
         # whether the record is removed or kept as unverified (SEC-11).
         expected = os.path.realpath(directory or project.path)
         actual = pane_start_path(terminal.session_name)
-        if actual and os.path.realpath(actual) != expected:
-            # tmux escapes "$" as "\\$" in format output (3.4 does, seen with
-            # a project directory named project-$HOME), so the literal string
-            # can be right while the text is not. If the unescaped form is the
-            # directory ATerm asked for, that is a match, not a wrong target.
-            unescaped = _unescape_tmux_format(actual)
-            if unescaped != actual and os.path.realpath(unescaped) == expected:
-                actual = unescaped
         if actual and os.path.realpath(actual) != expected:
             # The identity is about to be removed, so a session left behind
             # would be live and untracked. End it before reporting (SEC-11).
