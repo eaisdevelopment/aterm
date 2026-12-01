@@ -80,19 +80,17 @@ def read_text_file(path: str) -> str:
         raise ViewerError(f"{path}: {exc.strerror or exc}") from exc
     try:
         info = os.fstat(fd)
-        if info.st_size > MAX_FILE_BYTES:
-            raise ViewerError(
-                f"{path}: {info.st_size:,} bytes is above the "
-                f"{MAX_FILE_BYTES // (1024 * 1024)} MiB limit ATerm will open"
-            )
         if not stat_module.S_ISREG(info.st_mode):
             raise ViewerError(
                 f"{path}: not a regular file, so ATerm will not read it"
             )
+        # One size check, before any byte is read. cap + 1 below catches a file
+        # that grew between this fstat and the read, so a second check here
+        # would only duplicate the message.
         if info.st_size > MAX_FILE_BYTES:
             raise ViewerError(
-                f"{path}: the file is too large for ATerm ({info.st_size} bytes; "
-                f"the limit is {MAX_FILE_BYTES})"
+                f"{path}: {info.st_size:,} bytes is above the "
+                f"{MAX_FILE_BYTES // (1024 * 1024)} MiB limit ATerm will open"
             )
         with os.fdopen(fd, "rb") as handle:
             fd = -1
