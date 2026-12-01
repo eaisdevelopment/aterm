@@ -35,6 +35,9 @@ class SavedSet:
     id: str
     name: str
     path: Path
+    #: The file exists but could not be read; the menu lists it so the user
+    #: can see that a layout is there and broken, rather than lose it silently.
+    unreadable: bool = False
 
 
 def sets_directory(config_path: str | os.PathLike) -> Path:
@@ -62,13 +65,22 @@ def _set_path(config_path: str | os.PathLike, set_id: str) -> Path:
 
 def _read(path: Path) -> tuple[str, AppState]:
     try:
-        raw = path.read_text(encoding="utf-8")
+        raw_bytes = path.read_bytes()
     except OSError as exc:
         raise SetError(f"cannot read set {path.name}: {exc}") from exc
+    # Decode explicitly: read_text would raise UnicodeDecodeError, which is not
+    # a SetError, and one such file used to escape every caller.
+    try:
+        raw = raw_bytes.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise SetError(f"set {path.name} is not valid UTF-8: {exc}") from exc
     try:
         data = json.loads(raw)
     except json.JSONDecodeError as exc:
         raise SetError(f"set {path.name} is not valid JSON: {exc}") from exc
+    except RecursionError as exc:
+        # A deeply nested file is a malformed layout, not a crash.
+        raise SetError(f"set {path.name} is nested too deeply to read") from exc
     if not isinstance(data, dict):
         raise SetError(f"set {path.name} must be a JSON object")
     name = _clean_name(data.get("name"))
@@ -128,6 +140,9 @@ def list_sets(config_path: str | os.PathLike) -> list[SavedSet]:
         try:
             name, _state = _read(path)
         except SetError:
+            # Keep it in the list, marked unreadable: the alternative is a
+            # layout that disappears from the menu with no explanation (STB-09).
+            result.append(SavedSet(path.stem, path.stem, path, True))
             continue
         result.append(SavedSet(path.stem, name, path))
     result.sort(key=lambda item: (item.name.lower(), item.id))
@@ -141,8 +156,16 @@ def save_set(
 ) -> SavedSet:
     """Save the hierarchy under ``name``; an existing name is overwritten."""
     clean = _clean_name(name)
+    # An unreadable entry is listed under its file stem, not its name, and it
+    # must never be adopted as the target of a new save: its contents are
+    # unknown, and overwriting it by name would be a guess (STB-09).
     existing = next(
-        (item for item in list_sets(config_path) if item.name == clean), None
+        (
+            item
+            for item in list_sets(config_path)
+            if not item.unreadable and item.name == clean
+        ),
+        None,
     )
     set_id = existing.id if existing is not None else new_id("set")
     path = _set_path(config_path, set_id)

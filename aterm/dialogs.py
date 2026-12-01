@@ -200,7 +200,7 @@ def conflict_text(path: str) -> tuple[str, str]:
         "This file was changed by something else while you were editing it.\n\n"
         "Overwrite replaces the file with your edits. Reload discards your "
         "edits and shows the version on disk. Cancel keeps your edits and "
-        "writes nothing."
+        "writes nothing. To keep both, cancel and use Save As."
     )
     return title, detail
 

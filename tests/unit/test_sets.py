@@ -69,7 +69,8 @@ def test_saving_the_same_name_overwrites_the_same_file(tmp_path):
     assert state.groups[0].projects[0].name == "Two"
 
 
-def test_list_skips_invalid_files(tmp_path):
+def test_list_marks_invalid_files_unreadable(tmp_path):
+    """STB-09: a broken layout is listed as broken, not silently dropped."""
     config = _config(tmp_path)
     save_set(config, "Good", _state())
     directory = sets_directory(config)
@@ -78,7 +79,15 @@ def test_list_skips_invalid_files(tmp_path):
         json.dumps({"name": "", "groups": []}), encoding="utf-8"
     )
 
-    assert [item.name for item in list_sets(config)] == ["Good"]
+    listed = list_sets(config)
+
+    good = [item for item in listed if not item.unreadable]
+    broken = [item for item in listed if item.unreadable]
+    assert [item.name for item in good] == ["Good"]
+    assert {item.id for item in broken} == {
+        "set_0000000000000000",
+        "set_1111111111111111",
+    }
 
 
 @pytest.mark.parametrize("name", ["", "   ", "x" * 201, None])
