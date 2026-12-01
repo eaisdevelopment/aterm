@@ -198,3 +198,24 @@ def test_the_unknown_status_does_not_claim_it_happened_at_startup():
         assert "may still be running" in tab.status_text().lower()
     finally:
         tab.destroy()
+
+
+def test_reattach_returns_an_unknown_tab_to_the_terminal_page(tmp_path):
+    """#19: a successful reattach must leave the tab showing its terminal.
+
+    The spawn is stubbed out with _create_vte, so this exercises reattach(),
+    attach() and show_terminal() without launching tmux.
+    """
+    tab = _tab()
+    try:
+        tab.show_unknown(lambda: None, "Session state could not be verified.")
+        assert tab.state() == "unknown"
+        assert tab.widget.get_visible_child_name() == "status"
+
+        tab._create_vte = lambda: None  # no spawn, same code path after it
+        tab.reattach()
+
+        assert tab.state() == "terminal"
+        assert tab.widget.get_visible_child_name() == "terminal"
+    finally:
+        tab.destroy()

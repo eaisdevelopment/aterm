@@ -188,3 +188,56 @@ def test_bootstrap_reports_missing_typelib():
 
 def test_bootstrap_returns_zero_when_dependencies_are_present():
     assert bootstrap_environment(import_gi=_ok, require_versions=_ok) == 0
+
+
+def test_a_missing_tmux_with_a_display_is_reported_in_a_dialog():
+    """STB-04: a desktop launch has no stderr anyone reads."""
+    shown = []
+
+    code = bootstrap_environment(
+        import_gi=lambda: None,
+        require_versions=lambda: None,
+        resolve_tmux=lambda: None,
+        display_ok=lambda: True,
+        show_dialog=lambda failures, parent: shown.append(failures),
+        stream=io.StringIO(),
+    )
+
+    # ATerm cannot work without tmux, so it says so and exits rather than
+    # opening a window whose every action would fail (STB-04 audit, F4b).
+    assert code == 1, "a missing tmux stops the start, and the dialog says so"
+    assert len(shown) == 1
+    failure = shown[0][0]
+    assert failure.name == "tmux"
+    assert "apt install tmux" in failure.remedy
+    assert "will close" in failure.remedy
+
+
+def test_no_dialog_is_shown_without_a_display():
+    shown = []
+
+    bootstrap_environment(
+        import_gi=lambda: None,
+        require_versions=lambda: None,
+        resolve_tmux=lambda: None,
+        display_ok=lambda: False,
+        show_dialog=lambda failures, parent: shown.append(failures),
+        stream=io.StringIO(),
+    )
+
+    assert shown == []
+
+
+def test_no_dialog_is_shown_when_tmux_exists():
+    shown = []
+
+    bootstrap_environment(
+        import_gi=lambda: None,
+        require_versions=lambda: None,
+        resolve_tmux=lambda: "/usr/bin/tmux",
+        display_ok=lambda: True,
+        show_dialog=lambda failures, parent: shown.append(failures),
+        stream=io.StringIO(),
+    )
+
+    assert shown == []

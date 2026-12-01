@@ -147,6 +147,7 @@ Do not use an unsafe multiline shell command as the paste target.
 | F2 | Reopen with malformed config (isolated) | Visible failure; original file not overwritten |
 | F3 | Work with several projects/terminals while browsing | Responsive; no blocking index work |
 | F4 | Start with a missing dependency (isolated) | Actionable missing-dependency report |
+| F4b | Launch from the desktop entry under `dbus-run-session` with tmux absent from `PATH` (isolated `XDG_CONFIG_HOME` and `TMUX_TMPDIR`) | One dialog naming tmux and its install command; the app does not open a terminal-less window as if all were well (STB-04) |
 
 ### Supplemental (approved behaviours beyond §10)
 

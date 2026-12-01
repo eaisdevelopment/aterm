@@ -129,6 +129,8 @@ class AtermApplication(Gtk.Application):
         self.add_project_button: Gtk.Button | None = None
         self.add_group_button: Gtk.Button | None = None
         self.add_terminal_button: Gtk.Button | None = None
+        self.workspace_pane: Gtk.Box | None = None
+        self.info_bar: Gtk.InfoBar | None = None
         self.refresh_files_button: Gtk.Button | None = None
         self._creating = False
         self._creating_terminals: set[str] = set()
@@ -548,14 +550,68 @@ class AtermApplication(Gtk.Application):
             lambda: discover_sessions(self.tmux_path), self._finish_discovery
         )
 
+    def clear_info_bar(self) -> None:
+        """Remove the degraded-state bar once the state is no longer degraded.
+
+        The bar describes one failure; leaving it up after a later discovery
+        succeeds would report a problem that no longer exists (STB-04 audit).
+        """
+        if self.info_bar is None:
+            return
+        if self.workspace_pane is not None:
+            self.workspace_pane.remove(self.info_bar)
+        else:
+            self.info_bar.hide()
+        self.info_bar = None
+
+    def show_info_bar(self, message: str, on_retry=None) -> None:
+        """Report a degraded state without blocking the window (STB-04).
+
+        A modal dialog on a discovery timeout stops the operator working while
+        the app is perfectly usable: the terminals are Unknown with Retry, and
+        the same Retry is offered here, non-modally.
+        """
+        if self.workspace_pane is None:
+            dialogs.show_error(self.window, "Could not inspect tmux sessions", message)
+            return
+        if self.info_bar is not None:
+            self.workspace_pane.remove(self.info_bar)
+            self.info_bar = None
+        bar = Gtk.InfoBar()
+        bar.set_message_type(Gtk.MessageType.WARNING)
+        bar.set_show_close_button(True)
+        label = Gtk.Label(label=message, xalign=0.0)
+        label.set_line_wrap(True)
+        bar.get_content_area().add(label)
+        if on_retry is not None:
+            bar.add_button("Retry", Gtk.ResponseType.OK)
+
+        def respond(_bar, response):
+            if response == Gtk.ResponseType.OK and on_retry is not None:
+                # Do not hide on the click: the retry may fail, and a bar that
+                # vanished would report a recovery that did not happen. A
+                # successful discovery clears it; a failed one replaces it
+                # (STB-04 audit).
+                on_retry()
+                return
+            _bar.hide()
+
+        bar.connect("response", respond)
+        self.workspace_pane.pack_start(bar, False, False, 0)
+        self.workspace_pane.reorder_child(bar, 0)
+        bar.show_all()
+        self.info_bar = bar
+
     def _finish_discovery(self, future) -> bool:
         if self._closing:
             return False
         try:
             discovery = future.result()
         except Exception as exc:  # noqa: BLE001
-            dialogs.show_error(
-                self.window, "Could not inspect tmux sessions", str(exc)
+            self.show_info_bar(
+                f"Could not inspect tmux sessions: {exc}. "
+                "Terminals are shown unverified; Retry when tmux responds.",
+                on_retry=self._start_reconciliation,
             )
             # A timeout leaves the state unknown, not the terminals missing:
             # each configured terminal still gets a tab with a Retry, so the
@@ -564,10 +620,10 @@ class AtermApplication(Gtk.Application):
             self._reconcile(None)
             return False
         if discovery.error:
-            dialogs.show_error(
-                self.window,
-                "Could not inspect tmux sessions",
-                discovery.error,
+            self.show_info_bar(
+                f"Could not inspect tmux sessions: {discovery.error}. "
+                "Terminals are shown unverified; Retry when tmux responds.",
+                on_retry=self._start_reconciliation,
             )
             self._reconcile(discovery)
             return False
@@ -610,10 +666,28 @@ class AtermApplication(Gtk.Application):
         """Build a tab per configured terminal; ``None`` means unverified."""
         for project in iter_projects(self.state):
             for terminal in project.terminals:
-                if (
-                    self.workspace.tab_for(project.id, terminal.id)
-                    is not None
-                ):
+                existing = self.workspace.tab_for(project.id, terminal.id)
+                if existing is not None:
+                    # An Unknown tab is a promise to ask again. Reconciliation
+                    # used to skip it, so a Retry that succeeded left every tab
+                    # Unknown for ever (STB-04 audit).
+                    if existing.state() != "unknown":
+                        continue
+                    if discovery is None or discovery.error:
+                        continue
+                    try:
+                        if discovery.is_live(terminal.session_name):
+                            existing.reattach()
+                        else:
+                            existing.show_ended(
+                                "Session ended. It was not recovered."
+                            )
+                    except Exception as exc:  # noqa: BLE001
+                        dialogs.show_error(
+                            self.window,
+                            "Could not restore terminal",
+                            f"{terminal.name} ({terminal.session_name}): {exc}",
+                        )
                     continue
                 if terminal.id in self._creating_terminals:
                     # Its worker has not returned yet: Ended would be a guess,
@@ -635,6 +709,24 @@ class AtermApplication(Gtk.Application):
         # Reconciliation builds every project's tabs; do not leave the last
         # restored project visible when no project is selected.
         self.workspace.show_project(self.state.selected_project_id)
+        # The warning goes only after a discovery that verified every session
+        # and left nothing Unknown. Clearing it at the start of a successful
+        # discovery told the user they had recovered while their tabs still
+        # said Unknown (STB-04 audit, acodex's bar.log); a failed discovery has
+        # nothing to clear and keeps its own bar.
+        if discovery is not None and not discovery.error:
+            self._clear_bar_if_recovered()
+
+    def _clear_bar_if_recovered(self) -> None:
+        """Retire the warning only when every tab has left the Unknown state."""
+        if self.info_bar is None:
+            return
+        for project in iter_projects(self.state):
+            for terminal in project.terminals:
+                tab = self.workspace.tab_for(project.id, terminal.id)
+                if tab is not None and tab.state() == "unknown":
+                    return
+        self.clear_info_bar()
 
     def _show_unknown_terminal(self, project: Project, terminal: Terminal) -> None:
         if self.workspace.tab_for(project.id, terminal.id) is not None:
@@ -649,7 +741,7 @@ class AtermApplication(Gtk.Application):
         )
         tab.show_unknown(
             lambda: self._check_session_state(
-                project, terminal, tab, None
+                project, terminal, tab, None, retry=True
             ),
         )
         self.workspace.add_terminal(
@@ -1758,7 +1850,12 @@ class AtermApplication(Gtk.Application):
         self._check_session_state(project, terminal, tab, note)
 
     def _check_session_state(
-        self, project: Project, terminal: Terminal, tab, note: str | None
+        self,
+        project: Project,
+        terminal: Terminal,
+        tab,
+        note: str | None,
+        retry: bool = False,
     ) -> None:
         """Query the session with pane_dead awareness before claiming a state."""
         if self._closing or not self.tmux_path:
@@ -1776,10 +1873,11 @@ class AtermApplication(Gtk.Application):
             terminal,
             tab,
             note,
+            retry,
         )
 
     def _finish_state_check(
-        self, future, project: Project, terminal: Terminal, tab, note
+        self, future, project: Project, terminal: Terminal, tab, note, retry=False
     ) -> bool:
         if self._closing:
             return False
@@ -1800,16 +1898,24 @@ class AtermApplication(Gtk.Application):
             )
             return False
         if discovery.is_live(terminal.session_name):
-            message = f"{note}. The session is still running." if note else None
-            tab.show_detached(
-                lambda: self._reattach(project, terminal, tab),
-                message=message,
-            )
+            if retry:
+                # Retry means "try again", not "show me a button to try again":
+                # the probe proved tmux answers, so attach now (STB-04 audit).
+                self._reattach(project, terminal, tab)
+            else:
+                # A client that exited while the session lives is Detached: the
+                # session is running, and one click brings it back.
+                message = f"{note}. The session is still running." if note else None
+                tab.show_detached(
+                    lambda: self._reattach(project, terminal, tab),
+                    message=message,
+                )
         else:
             reason = "Session ended. It was not recovered."
             if note:
                 reason = f"{note}. The session has ended."
             tab.show_ended(reason)
+        self._clear_bar_if_recovered()
         return False
 
     def _reattach(self, project: Project, terminal: Terminal, tab) -> None:
@@ -2205,6 +2311,7 @@ def build_window(app: AtermApplication) -> Gtk.ApplicationWindow:
     _split_evenly(left)
 
     workspace_pane = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    app.workspace_pane = workspace_pane
     toolbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
     app.add_terminal_button = Gtk.Button(label="+")
     app.add_terminal_button.set_sensitive(False)

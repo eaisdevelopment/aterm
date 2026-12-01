@@ -210,7 +210,7 @@ def test_on_terminal_exit_schedules_a_discovery_query(monkeypatch):
     app._on_terminal_exit(project, terminal, 7)
 
     assert calls and calls[0][1].__name__ == "_finish_state_check"
-    assert "exit 7" in (calls[0][2][-1] or "")
+    assert any("exit 7" in arg for arg in calls[0][2] if isinstance(arg, str))
 
 
 def test_reconcile_attaches_live_and_marks_missing_ended():
