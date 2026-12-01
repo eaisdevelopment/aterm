@@ -1100,14 +1100,39 @@ class AtermApplication(Gtk.Application):
         )
 
     def _collect_session_processes(self, terminals) -> dict:
+        """Processes per session, from ONE ps snapshot.
+
+        The dialog names every terminal it is about to end, so asking ps once
+        and parsing it once is both cheaper and consistent: N terminals must
+        not mean N snapshots that can disagree with each other (STB-06).
+        """
+        if not self.tmux_path:
+            return {terminal.session_name: [] for terminal in terminals}
+        try:
+            table_result = run_metadata(process_table_argv())
+        except Exception:  # noqa: BLE001 - a process list is best effort
+            table_result = None
+        table = None
+        if table_result is not None and table_result.returncode == 0:
+            table = parse_process_table(table_result.stdout)
         processes: dict[str, list[str]] = {}
         for terminal in terminals:
+            name = terminal.session_name
+            if table is None:
+                processes[name] = []
+                continue
             try:
-                processes[terminal.session_name] = self._query_processes(
-                    terminal.session_name
-                )
-            except Exception:  # noqa: BLE001 - a process list is best effort
-                processes[terminal.session_name] = []
+                panes = run_metadata(list_panes_argv(self.tmux_path, name))
+            except Exception:  # noqa: BLE001
+                processes[name] = []
+                continue
+            if panes.returncode != 0:
+                processes[name] = []
+                continue
+            commands: list[str] = []
+            for pid in parse_pane_pids(panes.stdout):
+                commands.extend(descendant_commands(pid, table))
+            processes[name] = sorted(set(commands))
         return processes
 
     def _finish_close_all_sessions(self, future, terminals) -> bool:
