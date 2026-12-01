@@ -15,6 +15,26 @@ from pathlib import Path
 DEFAULT_MODE = 0o600
 
 
+def _read_umask() -> int:
+    """The process umask, read once at startup.
+
+    Reading it is the only way to know it: the value is not exposed by any
+    query. It is read here rather than at each write so a file this process
+    creates honours it (ARC-05).
+    """
+    value = os.umask(0)
+    os.umask(value)
+    return value
+
+
+UMASK = _read_umask()
+
+
+def new_file_mode(base: int = 0o666) -> int:
+    """Mode for a file this process creates: ``base`` minus the umask."""
+    return base & ~UMASK
+
+
 def fsync_directory(directory) -> None:
     """Best-effort directory fsync so a rename survives a crash."""
     try:
@@ -41,7 +61,9 @@ def write_atomic(
     Raises :class:`OSError` on failure; the previous file is left intact and no
     temporary file is left behind.
     """
-    target = Path(path)
+    # Resolved once, here: every caller wants to write the file the
+    # link points at, never to replace the link with a regular file.
+    target = Path(os.path.realpath(path))
     directory = target.parent
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     descriptor, name = tempfile.mkstemp(

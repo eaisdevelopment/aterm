@@ -16,7 +16,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
-from aterm.atomicfile import write_atomic  # noqa: E402
+from aterm.atomicfile import new_file_mode, write_atomic  # noqa: E402
 from aterm.gutter import LineNumberGutter  # noqa: E402
 
 DEBOUNCE_MS = 120
@@ -482,7 +482,7 @@ class ViewerTab:
         if os.path.exists(target):
             mode = stat_module.S_IMODE(os.stat(target).st_mode)
         else:
-            mode = 0o644
+            mode = new_file_mode()
         write_text_atomic(target, text, mode)
         self._retarget(target)
         self._saved_text = text

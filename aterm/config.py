@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 import threading
 from pathlib import Path
 
@@ -217,6 +218,7 @@ def load_config(path: str | os.PathLike) -> AppState:
     rewritten or replaced.
     """
     path = Path(path)
+    _tighten_directory(path.parent)
     try:
         raw = path.read_bytes()
     except FileNotFoundError:
@@ -248,6 +250,25 @@ def load_config(path: str | os.PathLike) -> AppState:
         return validate_config_data(data)
     except (ValueError, TypeError) as exc:
         raise ConfigError(path, f"invalid configuration: {exc}") from exc
+
+
+def _tighten_directory(directory: Path) -> None:
+    """Make an existing configuration directory owner-only (ARC-05).
+
+    A directory created by an older build, or by hand with the default umask,
+    is world-readable; the configuration holds project paths and session
+    names, so it is tightened the moment it is loaded.
+    """
+    try:
+        mode = stat.S_IMODE(directory.stat().st_mode)
+    except OSError:
+        return
+    if mode == 0o700:
+        return
+    try:
+        directory.chmod(0o700)
+    except OSError:
+        pass
 
 
 def _keep_previous(path: Path) -> None:

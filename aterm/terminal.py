@@ -160,35 +160,6 @@ def create_session_for(
         )
 
 
-def create_terminal(
-    project: Project,
-    name: str,
-    *,
-    save: Callable[[], object],
-    create_session: Callable[[str, str], CommandResult],
-    has_session: Callable[[str], bool],
-    still_valid: Callable[[], bool] | None = None,
-    directory: str | None = None,
-) -> Terminal:
-    """Create a terminal in the required order and return it.
-
-    ``save`` must persist the identity and association. If it fails, the
-    in-memory terminal is removed and the exception propagates. If session
-    creation or verification fails, the association is kept (so startup can
-    reconcile truthfully) and :class:`TerminalCreationError` is raised.
-    """
-    terminal = register_terminal(
-        project, name, save=save, still_valid=still_valid
-    )
-    create_session_for(
-        terminal,
-        project,
-        create_session=create_session,
-        has_session=has_session,
-        directory=directory,
-    )
-    return terminal
-
 
 def build_spawn_arguments(
     project_path: str,
