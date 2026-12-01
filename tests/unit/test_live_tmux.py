@@ -193,7 +193,10 @@ def test_a_hostile_directory_name_does_not_reach_the_shell(live_server, tmp_path
 
     live_server.new_session(name, str(hostile))
 
-    shown = live_server.run("display-message", "-p", "-t", name + ":", "#{pane_current_path}")
+    # "=" too: without it aterm_t_escape could match aterm_t_escape2
+    shown = live_server.run(
+        "display-message", "-p", "-t", "=" + name + ":", "#{pane_current_path}"
+    )
     assert shown.stdout.strip() == str(hostile)
     assert not (tmp_path / "PWNED").exists()
     assert escape_format(str(hostile)) == str(hostile).replace("#", "##")
