@@ -13,7 +13,7 @@ from typing import Callable
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gtk, Pango  # noqa: E402
+from gi.repository import GLib, Gtk, Pango  # noqa: E402
 
 from aterm.model import AppState  # noqa: E402
 
@@ -126,7 +126,16 @@ class Navigator(Gtk.ScrolledWindow):
                         label = f"{project.name} — {os.path.basename(os.path.dirname(os.path.normpath(project.path))) or project.path}"
                     self.store.append(
                         group_iter,
-                        [KIND_PROJECT, project.id, label, "", project.path],
+                        [
+                            KIND_PROJECT,
+                            project.id,
+                            label,
+                            "",
+                            # The tooltip column is Pango markup: a path with
+                            # "&" or "<" is invalid markup, warns, and shows
+                            # nothing, so it is escaped on the way in (UX-13).
+                            GLib.markup_escape_text(project.path),
+                        ],
                     )
         finally:
             self._suppress_selection = False
