@@ -30,7 +30,6 @@ class ViewerError(Exception):
 
 # One number for the cap: the owner's answer to D-14(a1) changes this line and
 # nothing else (STB-06).
-MAX_FILE_BYTES = 16 * 1024 * 1024
 # Undo keeps as many snapshots as fit in this budget, newest first; the newest
 # is always kept so undo still works on a file at the cap.
 UNDO_BYTES_LIMIT = 8 * 1024 * 1024
@@ -251,6 +250,8 @@ class ViewerTab:
         self._on_save_as_requested = on_save_as_requested
         self.reload_count = 0
         self._read_cancellable: Gio.Cancellable | None = None
+        self._read_chunks: list[bytes] = []
+        self._read_total = 0
         self._monitor: Gio.FileMonitor | None = None
         self._monitor_handler: int | None = None
 
@@ -638,8 +639,25 @@ class ViewerTab:
             self._read_failed(exc)
             return
         self._read_stream = stream
+        self._read_chunks = []
+        self._read_total = 0
+        self._request_chunk()
+
+    def _request_chunk(self) -> None:
+        """Ask for the next slice, never more than cap+1 in total.
+
+        A GInputStream may return fewer bytes than requested - a short read is
+        legal, and common on FUSE and network mounts - so one read_bytes_async
+        is not the file. The loop stops at EOF or when the bytes already in
+        hand exceed the cap, which is what makes an oversize file refusable
+        without loading it (STB-06).
+        """
+        stream = self._read_stream
+        if stream is None:
+            return
+        remaining = MAX_FILE_BYTES + 1 - self._read_total
         stream.read_bytes_async(
-            MAX_FILE_BYTES + 1,
+            max(1, remaining),
             GLib.PRIORITY_DEFAULT,
             self._read_cancellable,
             self._on_bytes_ready,
@@ -652,8 +670,14 @@ class ViewerTab:
             self._close_read_stream()
             self._read_failed(exc)
             return
+        chunk = bytes(data.get_data())
+        self._read_chunks.append(chunk)
+        self._read_total += len(chunk)
+        if chunk and self._read_total <= MAX_FILE_BYTES:
+            self._request_chunk()
+            return
         self._close_read_stream()
-        self._apply_loaded(bytes(data.get_data()))
+        self._apply_loaded(b"".join(self._read_chunks))
 
     def _close_read_stream(self) -> None:
         stream = getattr(self, "_read_stream", None)
