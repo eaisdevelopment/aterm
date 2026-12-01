@@ -188,8 +188,10 @@ so the damaged file is still there:
 4. Start ATerm again. It opens the previous layout; terminals whose sessions are gone show Ended,
    and project directories and files were never touched.
 
-If `config.json.bak` is missing, ATerm has not saved successfully yet on this machine, and there is
-nothing to recover from: move the damaged file aside and start with an empty layout.
+If `config.json.bak` is missing, there are fewer than two successful saves on this machine, since
+`.bak` is written by copying the file that is about to be replaced: the first save has nothing to
+copy and creates none. With one save behind you the previous state is not recoverable, so move the
+damaged file aside and start from an empty layout.
 
 If your profile was already rewritten by 0.2.0 before this copy existed, no `config.json.pre-v2`
 will appear; make one by removing the root `"version"` key from a copy of `config.json`:
@@ -224,9 +226,11 @@ because every other terminal app behaves differently:
   the project instead, and the layout you have still describes the shape you had.
 
 If the server is lost *while* ATerm runs, the affected tabs move to Ended with
-"Session ended. It was not recovered." Measured on 2026-12-01 by killing
-`tmux -L aterm` under a running ATerm on a private `TMUX_TMPDIR`: discovery then
-reports no server and no error, and the state check classifies each terminal as
+**"Attachment client exited (exit 1). The session has ended."** — that is what the running window
+prints when its attach client dies with the server, not "Session ended. It was not recovered.",
+which is what the same terminal shows on the *next* launch, when there is no session to find.
+Measured on 2026-12-01 by killing `tmux -L aterm` under a running ATerm on a private `TMUX_TMPDIR`:
+discovery then reports no server and no error, and the state check classifies each terminal as
 ended. Nothing is relaunched, and the rest of the window keeps working.
 
 ## Security model
@@ -281,10 +285,15 @@ deliberately, which is why this is a proposal rather than a documented feature:
 python3 -m pytest -q
 ```
 
-Current result: **326 tests, all pass**. Earlier runs on this host lost two or three viewer-monitor
-tests to `inotify_add_watch` returning `ENOSPC`, because Nextcloud held 523,315 of the 524,288
-per-user watches; raising `fs.inotify.max_user_watches` to 2,097,152 cleared them. Headless:
-**149 passed, 114 skipped**.
+Current result on this host: **453 passed, 0 failed**. The viewer-monitor tests can fail with
+`inotify_add_watch` returning `ENOSPC` when another process has filled the per-user watch quota;
+count the usage in `/proc/<pid>/fdinfo` before calling it a code failure, and raise
+`fs.inotify.max_user_watches` (2,097,152 here) or close the process holding the watches.
+
+There is deliberately no quoted headless count. An earlier line here claimed "149 passed,
+114 skipped"; acodex could not reproduce it — the run died with exit 133 inside
+`test_creation_live.py` — so the number was withdrawn rather than repeated. Use the CI job, which
+runs the suite under Xvfb, as the reference for a display-less run.
 
 Destructive manual testing should use private directories, and should run under
 `dbus-run-session`. ATerm registers a `GtkApplication`, which needs a session bus to activate;
