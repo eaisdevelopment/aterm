@@ -14,6 +14,8 @@ its own PR), then use it.
 | `new-worktree.sh BRANCH [BASE]` | Start a branch in its own worktree from origin/main; refuses a branch that already exists on origin |
 | `ship-branch.sh WT SUBJECT [BODY]` | Commit a worktree, push, and open the PR if none is open; refuses main |
 | `wait-main-ci.sh [MIN]` | Wait for the CI run on origin/main's commit; exit 0 only on success |
+| `rebase-branch.sh WT [ONTO]` | Rebase a worktree's branch onto origin/main and push with lease; aborts and lists files on conflict |
+| `close-pr.sh N REASON` | Close a PR with a comment and delete its branch |
 | `release.sh VERSION` | Check version, changelog section, tag absence and green CI on main, then tag and publish the GitHub release |
 | `move-stable.sh VERSION` | Point `stable` at a released tag, after the owner's sign-off |
 
