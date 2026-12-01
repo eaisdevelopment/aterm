@@ -154,3 +154,70 @@ def test_a_link_to_the_owner_config_home_is_refused(monkeypatch, tmp_path):
     problems = isolation.isolation_problems()
 
     assert any("the default" in problem for problem in problems), problems
+
+
+def test_a_nested_symlink_out_of_the_config_root_is_refused(monkeypatch, tmp_path):
+    """acodex's guard-only repro: the root is private, its aterm child is not."""
+    private = tmp_path / "private"
+    synthetic_default = tmp_path / "synthetic-default"
+    (synthetic_default / "aterm").mkdir(parents=True)
+    private.mkdir()
+    (private / "aterm").symlink_to(synthetic_default / "aterm")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(private))
+    monkeypatch.setenv("TMUX_TMPDIR", str(tmp_path / "tmux"))
+    (tmp_path / "tmux").mkdir()
+
+    problems = isolation.isolation_problems()
+
+    assert any("outside the private root" in p for p in problems), problems
+
+
+def test_a_nested_symlink_file_out_of_the_config_root_is_refused(monkeypatch, tmp_path):
+    """The directory can be private while one file inside it points elsewhere."""
+    private = tmp_path / "private"
+    elsewhere = tmp_path / "elsewhere"
+    (private / "aterm").mkdir(parents=True)
+    elsewhere.mkdir()
+    (elsewhere / "config.json").write_text("{}", encoding="utf-8")
+    (private / "aterm" / "config.json").symlink_to(elsewhere / "config.json")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(private))
+    monkeypatch.setenv("TMUX_TMPDIR", str(tmp_path / "tmux"))
+    (tmp_path / "tmux").mkdir()
+
+    problems = isolation.isolation_problems()
+
+    assert any("config.json" in p and "outside the private root" in p for p in problems), problems
+
+
+def test_a_nested_symlink_out_of_the_tmux_root_is_refused(monkeypatch, tmp_path):
+    """The socket directory is <TMUX_TMPDIR>/<uid>; it must stay inside too."""
+    private_tmux = tmp_path / "tmux"
+    private_config = tmp_path / "config"
+    synthetic = tmp_path / "synthetic"
+    private_tmux.mkdir()
+    private_config.mkdir()
+    synthetic.mkdir()
+    (private_tmux / str(os.getuid())).symlink_to(synthetic)
+    monkeypatch.setenv("TMUX_TMPDIR", str(private_tmux))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(private_config))
+
+    problems = isolation.isolation_problems()
+
+    assert any("outside the private root" in p for p in problems), problems
+
+
+def test_a_root_that_does_not_exist_is_refused(monkeypatch, tmp_path):
+    """Fail closed: a root nobody can resolve is not evidence of privacy.
+
+    A typo in XDG_CONFIG_HOME used to pass, because the check only compared the
+    string with the default. It now refuses until the directory exists, which
+    the documented recipe creates before it prints the variables.
+    """
+    missing = tmp_path / "not-created"
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(missing))
+    monkeypatch.setenv("TMUX_TMPDIR", str(tmp_path / "tmux"))
+    (tmp_path / "tmux").mkdir()
+
+    problems = isolation.isolation_problems()
+
+    assert any("cannot be resolved" in p for p in problems), problems

@@ -49,6 +49,39 @@ def _problem(value: str, default: Path, name: str, detail: str) -> str | None:
     return None
 
 
+def _containment_problem(root: str, relative: str, label: str) -> str | None:
+    """A child of ``root`` that must resolve to somewhere inside ``root``.
+
+    Comparing only the root against the defaults is not enough: a private root
+    can contain a symlink - the `aterm` directory itself, or one of the files
+    inside it - that sends the effective path somewhere else entirely, and the
+    application follows it. Every path ATerm and tmux actually touch is checked
+    here, resolved, against the canonical root it was given; a path that cannot
+    be resolved is refused rather than assumed safe (acodex, 2026-12-01).
+    """
+    try:
+        canonical_root = Path(os.path.realpath(root, strict=True))
+    except OSError as exc:
+        return (
+            f"{label}={root} cannot be resolved ({exc.strerror}); refusing to "
+            "guess whether it is private"
+        )
+    target = os.path.join(root, relative) if relative else root
+    try:
+        resolved = Path(os.path.realpath(target, strict=False))
+    except OSError as exc:
+        return (
+            f"{label} {target} cannot be resolved ({exc.strerror}); refusing to "
+            "guess whether it points inside the private root"
+        )
+    if resolved == canonical_root or canonical_root in resolved.parents:
+        return None
+    return (
+        f"{label} {target} resolves to {resolved}, outside the private root "
+        f"{canonical_root}, so the script would use a path it was not given"
+    )
+
+
 def isolation_problems(needs_tmux: bool = True) -> list[str]:
     """Everything that would let this process reach the owner's setup.
 
@@ -89,6 +122,23 @@ def isolation_problems(needs_tmux: bool = True) -> list[str]:
         )
         if problem:
             problems.append(problem)
+
+        # tmux creates <TMUX_TMPDIR>/<uid>/ and its socket inside it.
+        for relative in (str(os.getuid()), os.path.join(str(os.getuid()), "aterm")):
+            problem = _containment_problem(tmux_dir, relative, "TMUX_TMPDIR")
+            if problem:
+                problems.append(problem)
+
+        # The paths ATerm itself opens under the config home.
+        for relative in (
+            "aterm",
+            os.path.join("aterm", "config.json"),
+            os.path.join("aterm", "window.json"),
+            os.path.join("aterm", "sets"),
+        ):
+            problem = _containment_problem(config_home, relative, "XDG_CONFIG_HOME")
+            if problem:
+                problems.append(problem)
 
     if "TMUX" in os.environ:
         problems.append(
