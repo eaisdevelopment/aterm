@@ -23,6 +23,15 @@ TMUX_SERVER = "aterm"
 # never forms a selection, and ATerm's Ctrl+C-copies-a-selection contract would
 # then interrupt the agent instead; this VTE build does not honour OSC 52, so
 # tmux's own selection could not reach the clipboard to compensate.
+# The checks behind these values, so a future proposal to change one has to
+# confront them rather than argue from taste:
+#   * tests/unit/test_vte_capabilities.py pins what this VTE does with OSC 52
+#     (it ignores it, under both terminators) and asserts that "mouse" stays
+#     out of this tuple;
+#   * the acceptance rows acodex is adding record the same two facts on the
+#     real display path.
+# Turning mouse mode on without revisiting both means Ctrl+C stops copying a
+# selection and starts interrupting the agent.
 ERGONOMIC_OPTIONS = (
     ("escape-time", "10"),
     ("status", "off"),

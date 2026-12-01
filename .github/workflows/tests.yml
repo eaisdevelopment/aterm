@@ -28,6 +28,10 @@ jobs:
       # otherwise switch the gated tests off and the run would still look green,
       # so the summary line is checked for skips.
       - name: Run the suite under Xvfb
+        env:
+          # The OSC 52 probe writes and reads the system clipboard, which is
+          # disposable on this runner and must not be touched on a real desktop.
+          ATERM_CLIPBOARD_PROBE: "1"
         run: |
           set -o pipefail
           xvfb-run -a -s "-screen 0 1600x1000x24" \
