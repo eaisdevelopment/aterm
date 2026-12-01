@@ -13,7 +13,8 @@ from aterm.config import load_config, save_config
 from aterm.model import AppState
 
 
-def test_writing_through_a_symlink_keeps_the_link(tmp_path):
+def test_the_shared_primitive_does_not_follow_a_symlink(tmp_path):
+    """A planted link must not redirect a config or layout write (CWE-59)."""
     target = tmp_path / "real.json"
     target.write_text("one", encoding="utf-8")
     link = tmp_path / "link.json"
@@ -21,8 +22,28 @@ def test_writing_through_a_symlink_keeps_the_link(tmp_path):
 
     write_atomic(link, b"two")
 
-    assert link.is_symlink(), "the link was replaced by a regular file"
-    assert target.read_text(encoding="utf-8") == "two"
+    assert not link.is_symlink(), "the entry is replaced, not followed"
+    assert link.read_text(encoding="utf-8") == "two"
+    assert target.read_text(encoding="utf-8") == "one"
+
+
+def test_save_as_through_a_symlink_writes_the_target(tmp_path):
+    """The viewer, which names the file explicitly, does follow the link."""
+    from aterm.viewer import ViewerTab
+
+    target = tmp_path / "real.txt"
+    target.write_text("one\n", encoding="utf-8")
+    link = tmp_path / "link.txt"
+    link.symlink_to(target)
+    other = tmp_path / "other.txt"
+    other.write_text("other\n", encoding="utf-8")
+    tab = ViewerTab(str(other), "other\n")
+    try:
+        tab.save_as(str(link))
+        assert link.is_symlink(), "Save As replaced the user's link"
+        assert target.read_text(encoding="utf-8") == "other\n"
+    finally:
+        tab.destroy()
 
 
 def test_a_new_file_honours_the_umask(monkeypatch, tmp_path):

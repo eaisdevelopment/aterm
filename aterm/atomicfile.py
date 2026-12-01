@@ -61,9 +61,11 @@ def write_atomic(
     Raises :class:`OSError` on failure; the previous file is left intact and no
     temporary file is left behind.
     """
-    # Resolved once, here: every caller wants to write the file the
-    # link points at, never to replace the link with a regular file.
-    target = Path(os.path.realpath(path))
+    # Deliberately NOT resolved: os.replace() replaces the directory entry,
+    # so a planted symlink cannot redirect a configuration or layout write to
+    # another file. A caller that wants to follow a link (the file viewer's
+    # save) resolves it itself and passes the target.
+    target = Path(path)
     directory = target.parent
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     descriptor, name = tempfile.mkstemp(

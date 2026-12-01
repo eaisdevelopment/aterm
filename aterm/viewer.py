@@ -476,7 +476,11 @@ class ViewerTab:
             raise SaveRefusedError(
                 "This viewer is read-only, so it will not write the file."
             )
+        # Save As is the caller that follows a link: writing somewhere the user
+        # named must land in the file the name points at, not replace the link.
         target = os.path.abspath(path)
+        if os.path.islink(target):
+            target = os.path.realpath(target)
         text = self.text()
         mode = None
         if os.path.exists(target):
