@@ -49,6 +49,26 @@ def _pump_until(condition, milliseconds=600):
     GLib.timeout_add(milliseconds, loop.quit)
     loop.run()
 
+def _pump_until_idle(milliseconds=2000):
+    """Drain the idle queue instead of sleeping for a fixed time.
+
+    Focus is deferred to the idle queue, and a window built by an earlier test
+    can still have work there. A marker queued now runs after everything queued
+    before it, so waiting for the marker proves the deferred focus either ran or
+    is not coming - which is what makes the negative assertion meaningful.
+    """
+    from gi.repository import GLib
+
+    done = []
+
+    def mark():
+        done.append(True)
+        return False
+
+    GLib.idle_add(mark)
+    _pump_until(lambda: bool(done), milliseconds)
+    return bool(done)
+
 def _pump(milliseconds=50):
     """Let the idle queue run: terminal focus is deferred on purpose (C-01)."""
     from gi.repository import GLib
@@ -210,9 +230,11 @@ def test_browsing_the_tree_with_arrow_keys_keeps_focus_out_of_the_terminal(
     # Down moves the cursor to the next project; with an agent waiting at a
     # permission prompt, the following Enter would answer it (UI-01).
     _move_cursor_to(app, "p_2")
-    # Focus is deferred to the idle queue, so a cursor move must be allowed to
-    # reach it before the absence of focus means anything (C-01 audit).
-    _pump()
+    # Focus is deferred to the idle queue, so the test waits for the queue to be
+    # drained rather than for a fixed time: with a sleep, a slow machine could
+    # assert before the (absent) focus had a chance to run, and a stray callback
+    # from an earlier test could fire during the sleep instead.
+    assert _pump_until_idle(), "the idle queue never drained"
 
     assert app.state.selected_project_id == "p_2"
     assert tab2.focus_count == 0
@@ -294,3 +316,43 @@ def test_a_click_outrun_by_the_grid_does_not_steal_focus(tmp_path, monkeypatch):
     _pump()
 
     assert tab2.focus_count == 0
+
+
+def test_a_click_then_an_arrow_key_does_not_hand_focus_to_a_terminal(tmp_path):
+    """A deferred focus from a click must not fire after the user moved on.
+
+    The click on B queues focus; the arrow that moves the selection has already
+    happened by the time the idle runs, so the terminal of a project the user
+    has left must not take the keyboard (C-01/UI-01 race).
+    """
+    app, project1, project2 = _app(tmp_path)
+    tab1 = FakeTab()
+    tab2 = FakeTab()
+    app.workspace.add_terminal(
+        project1,
+        Terminal(id="t_1", name="Terminal 1"),
+        tab1,
+        on_close=lambda *_: None,
+    )
+    app.workspace.add_terminal(
+        project2,
+        Terminal(id="t_2", name="Terminal 2"),
+        tab2,
+        on_close=lambda *_: None,
+    )
+    app.navigator.select_project("p_1")
+    tab1.focus_count = 0
+    tab2.focus_count = 0
+
+    class Click:
+        button = 1
+
+    view = app.navigator.view
+    app._on_navigator_button(view, Click())
+    _move_cursor_to(app, "p_2")  # the click's selection change queues focus
+    _move_cursor_to(app, "p_1")  # an arrow key moves away before the idle runs
+
+    _pump_until_idle()
+
+    assert tab2.focus_count == 0
+    assert tab1.focus_count == 0
