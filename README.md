@@ -252,11 +252,15 @@ as approved guidance.
 python3 -m pytest -q
 ```
 
-Current result on this machine: **455 passed, 0 skipped** on the live display, and **229 passed,
-226 skipped** with no display at all (every skip says "no display available"). The viewer-monitor
+Current result on this machine, on the live display: **464 passed, 0 skipped**. The viewer-monitor
 tests once failed with `inotify_add_watch` returning `ENOSPC` when another application had used up
 the per-user watch quota; if they fail again, check the quota (`fs.inotify.max_user_watches` against
 the usage in `/proc/*/fdinfo`) before assuming a code fault.
+
+With no display at all (`DISPLAY=` unset) the run does not complete here: it segfaults in
+`tests/unit/test_creation_live.py` and takes the session with it (reported, not yet fixed). CI does
+not exercise that path — it runs the suite under Xvfb, which is why its no-skip rule is about a
+broken display rather than about a missing one.
 
 Destructive manual testing should use private directories **and its own session bus**:
 
