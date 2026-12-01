@@ -515,6 +515,24 @@ audit found missing: the commit, the machine's inotify state, and peak RSS per s
 - **This is run 1d, not run 2.** It repeats run 1's host. The audit reserved "run 2" for a
   different machine, and this section does not claim it.
 
+## Undo above its byte budget (D-14 a2, STB-06, 2026-12-01)
+
+`aterm/viewer.py` sets `UNDO_BYTES_LIMIT = MAX_FILE_BYTES` (16 MiB), so the undo stack can never
+hold more than one file's worth of text however many snapshots it keeps. One case cannot fit:
+
+- A single snapshot larger than the budget is not kept. `_record_snapshot` clears the undo and
+  redo stacks instead, because keeping it would break the bound it exists to enforce.
+- The consequence is that **undo and redo are unavailable for a buffer above the budget**, while
+  editing still works up to `EDIT_CAP_BYTES` (the same 16 MiB). A buffer reaches that size only by
+  growing past the cap through edits, since a larger file is refused when it is opened.
+- No interface was added for this. The viewer's existing status line already states the edit
+  limit; a second message about undo would say the same thing twice.
+- The number is the file cap, not a separate constant: lowering the cap lowers this with it.
+
+What this does **not** claim: that a large buffer is comfortable to edit. Run 1d above shows a
+keystroke costing seconds at 10 MiB, which is the editor widget's cost and independent of the
+snapshot budget; PRF-01 is where that is addressed.
+
 ## Constitution compliance summary
 
 - **I. Scope:** editing and saving were added by owner approval and supersede §1.2's "code

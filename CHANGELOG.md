@@ -4,6 +4,16 @@ All notable changes to ATerm are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **Undo has a byte budget, and a buffer above it has no undo.** The snapshot stack is capped at
+  16 MiB, the same number as the file cap; a single snapshot larger than the budget is not kept,
+  so undo and redo are unavailable for a buffer over it while editing still works up to the cap
+  (D-14 a2, STB-06). The viewer's status line already reports the edit limit, so no new control
+  was added.
+
 ## [0.2.1] — 2026-11-30
 
 ### Added
