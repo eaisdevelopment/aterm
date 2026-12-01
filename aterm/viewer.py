@@ -27,6 +27,14 @@ class ViewerError(Exception):
     """A file cannot be shown as text."""
 
 
+# One number for the cap: the owner's answer to D-14(a1) changes this line and
+# nothing else (STB-06).
+MAX_FILE_BYTES = 16 * 1024 * 1024
+# Undo keeps as many snapshots as fit in this budget, newest first; the newest
+# is always kept so undo still works on a file at the cap.
+UNDO_BYTES_LIMIT = 8 * 1024 * 1024
+
+
 class SaveError(Exception):
     """A save failed."""
 
@@ -77,14 +85,25 @@ def read_text_file(path: str) -> str:
             raise ViewerError(
                 f"{path}: not a regular file, so ATerm will not read it"
             )
+        if info.st_size > MAX_FILE_BYTES:
+            raise ViewerError(
+                f"{path}: the file is too large for ATerm ({info.st_size} bytes; "
+                f"the limit is {MAX_FILE_BYTES})"
+            )
         with os.fdopen(fd, "rb") as handle:
             fd = -1
-            data = handle.read()
+            # cap + 1, so a file that grew since the stat is still caught.
+            data = handle.read(MAX_FILE_BYTES + 1)
     except OSError as exc:
         raise ViewerError(f"{path}: {exc.strerror or exc}") from exc
     finally:
         if fd >= 0:
             os.close(fd)
+    if len(data) > MAX_FILE_BYTES:
+        # It grew between the fstat and the read; cap + 1 is what catches it.
+        raise ViewerError(
+            f"{path}: the file is too large for ATerm (over {MAX_FILE_BYTES} bytes)"
+        )
     return decode_text(data)
 
 
@@ -334,8 +353,16 @@ class ViewerTab:
         ):
             self._last_snapshot_at = now
             return
-        self._undo_stack.append(self.text())
+        snapshot = self.text()
+        self._undo_stack.append(snapshot)
         del self._undo_stack[: -self.UNDO_LIMIT]
+        while (
+            len(self._undo_stack) > 1
+            and sum(map(len, self._undo_stack)) > UNDO_BYTES_LIMIT
+        ):
+            # Oldest first, and never the newest: one undo must survive on a
+            # file at the cap (STB-06 a2).
+            self._undo_stack.pop(0)
         self._redo_stack.clear()
         self._last_snapshot_at = now
 
@@ -565,7 +592,18 @@ class ViewerTab:
 
         if hasattr(contents, "get_data"):
             contents = contents.get_data()
-        raw = bytes(contents)
+        self._apply_loaded(bytes(contents))
+
+    def _apply_loaded(self, raw: bytes) -> None:
+        """Decide what a reload means; the cap applies here too (STB-06)."""
+        if len(raw) > MAX_FILE_BYTES:
+            self._set_status(
+                f"{self.path}: the file is too large for ATerm "
+                f"({len(raw)} bytes; the limit is {MAX_FILE_BYTES}). "
+                "The buffer keeps what was open."
+            )
+            self._discard_pending = False
+            return
         if raw == self._content:
             # Nothing to apply: a pending discard request must not stay armed
             # for a later external change.
