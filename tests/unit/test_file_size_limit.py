@@ -85,28 +85,37 @@ def test_a_reload_of_an_oversized_file_is_refused(tmp_path, monkeypatch):
         tab.destroy()
 
 
-def test_the_open_read_never_requests_more_than_cap_plus_one(tmp_path, monkeypatch):
-    """A buffered reader asks for more than it was told to (STB-06 audit).
+def test_the_open_read_takes_no_more_than_cap_plus_one_bytes(tmp_path, monkeypatch):
+    """The promise is about bytes read, not bytes requested (STB-06 audit).
 
-    The promise is about the bytes requested, not the bytes returned, so this
-    records every os.read size and the running total.
+    A short read is ordinary on FUSE files and pipes, so the loop may ask more
+    than once; what it must never do is take more than cap + 1 bytes in total.
+    The proxy keeps the recording inside the viewer, so unrelated reads in the
+    process are not counted.
     """
     import os
 
     monkeypatch.setattr("aterm.viewer.MAX_FILE_BYTES", 1024)
     path = tmp_path / "log.txt"
     path.write_text("x" * 64, encoding="utf-8")
-    requested = []
+    requested, returned = [], []
     real_read = os.read
 
-    def recording_read(fd, count):
-        requested.append(count)
-        return real_read(fd, count)
+    class _OsProxy:
+        def __getattr__(self, name):
+            return getattr(os, name)
 
-    monkeypatch.setattr("aterm.viewer.os.read", recording_read)
+        @staticmethod
+        def read(fd, count):
+            requested.append(count)
+            data = real_read(fd, min(count, 8))  # short reads on purpose
+            returned.append(len(data))
+            return data
 
-    read_text_file(str(path))
+    monkeypatch.setattr("aterm.viewer.os", _OsProxy())
+
+    assert read_text_file(str(path)) == "x" * 64
 
     assert requested, "the reader read through os.read"
-    assert all(size <= 1024 + 1 for size in requested), requested
-    assert sum(requested) <= 1024 + 1, requested
+    assert all(size <= 1025 for size in requested), requested
+    assert sum(returned) <= 1025, returned

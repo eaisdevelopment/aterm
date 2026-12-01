@@ -105,13 +105,16 @@ def read_text_file(path: str) -> str:
         remaining = MAX_FILE_BYTES + 1
         while remaining > 0:
             chunk = os.read(fd, remaining)
-            chunks.append(chunk)
-            if len(chunk) < remaining:
-                # A short read means the file has no more to give; asking again
-                # would request bytes beyond cap + 1 in total, which is the
-                # promise this loop exists to keep.
+            if not chunk:
+                # Only an empty read is EOF. A short read is ordinary on FUSE
+                # files and pipes, and treating it as EOF silently truncated a
+                # 4 MiB file to its first chunk (STB-06, release-blocking).
                 break
+            chunks.append(chunk)
             remaining -= len(chunk)
+        # The promise is about bytes read, not bytes requested: `remaining`
+        # only ever shrinks by what arrived, so the loop cannot take more than
+        # cap + 1 however many short reads it needs.
         os.close(fd)
         fd = -1
         data = b"".join(chunks)
@@ -255,6 +258,7 @@ class ViewerTab:
         # Encoded size of each snapshot, kept in step with the stack so the
         # budget can be checked without re-encoding every snapshot.
         self._undo_sizes: list[int] = []
+        self._redo_sizes: list[int] = []
         self._redo_stack: list[str] = []
         self._last_snapshot_at = 0.0
         self._discard_pending = False
@@ -458,6 +462,23 @@ class ViewerTab:
     # One snapshot per pause, not per keystroke: typing a word is one undo.
     UNDO_COALESCE_SECONDS = 0.6
 
+    def _enforce_budget(self) -> None:
+        """Keep undo and redo together inside UNDO_BYTES_LIMIT.
+
+        Oldest undo goes first. If only redo is left over the budget, the
+        farthest future state is dropped - redo's last entry - because the
+        first is what redo would apply next (STB-06 audit).
+        """
+        while sum(self._undo_sizes) + sum(self._redo_sizes) > UNDO_BYTES_LIMIT:
+            if self._undo_sizes:
+                self._undo_stack.pop(0)
+                self._undo_sizes.pop(0)
+            elif self._redo_sizes:
+                self._redo_stack.pop()
+                self._redo_sizes.pop()
+            else:
+                break
+
     def _record_snapshot(self, *_args) -> None:
         if self._applying or not self._editable:
             return
@@ -477,28 +498,28 @@ class ViewerTab:
             self._undo_stack.clear()
             self._undo_sizes.clear()
             self._redo_stack.clear()
+            self._redo_sizes.clear()
             self._last_snapshot_at = now
             return
         self._undo_stack.append(snapshot)
         self._undo_sizes.append(size)
         del self._undo_stack[: -self.UNDO_LIMIT]
         del self._undo_sizes[: -self.UNDO_LIMIT]
-        while self._undo_stack and sum(self._undo_sizes) > UNDO_BYTES_LIMIT:
-            # Oldest first. No exception for the newest: a snapshot can never
-            # exceed the cap, and the budget is the cap, so pruning alone keeps
-            # the total inside the bound (STB-06 audit).
-            self._undo_stack.pop(0)
-            self._undo_sizes.pop(0)
         self._redo_stack.clear()
+        self._redo_sizes.clear()
+        self._enforce_budget()
         self._last_snapshot_at = now
 
     def undo(self) -> bool:
         """Restore the previous snapshot. False when there is nothing to undo."""
         if not self._undo_stack:
             return False
-        self._redo_stack.append(self.text())
+        current = self.text()
+        self._redo_stack.append(current)
+        self._redo_sizes.append(len(current.encode("utf-8")))
         self._undo_sizes.pop()
         self._apply_edit_text(self._undo_stack.pop())
+        self._enforce_budget()
         return True
 
     def redo(self) -> bool:
@@ -507,7 +528,9 @@ class ViewerTab:
         text = self.text()
         self._undo_stack.append(text)
         self._undo_sizes.append(len(text.encode("utf-8")))
+        self._redo_sizes.pop()
         self._apply_edit_text(self._redo_stack.pop())
+        self._enforce_budget()
         return True
 
     def _apply_edit_text(self, text: str) -> None:
