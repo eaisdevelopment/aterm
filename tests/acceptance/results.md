@@ -180,3 +180,22 @@ provided the mechanism is named, and neither is described as the other.
 | D7 | PASS (physical, Wayland) | Owner pasted `PastedGroupé✓` into the Add Group dialog, created it, and deleted it again; the name round-tripped through the UI |
 
 Rows marked XTEST above remain supplemental and unchanged.
+
+### SEC-13 rows — VTE under child mouse reporting, and OSC 52 (NOT YET RUN) — 2026-12-01
+
+Two facts a decision depends on, so they are recorded here rather than left in a chat: what the
+selection does once a program in the terminal has asked for mouse events, and whether an OSC 52
+write from that program reaches the clipboard. Neither has been run on a desktop; the mechanism
+is fixed by the unit tests (`tests/unit/test_sec13.py`), the *behaviour* is what these rows ask.
+Run them from an ATerm terminal, one display server at a time, and record the server.
+
+| ID | X11 | Wayland | Procedure | What to record |
+|---|---|---|---|---|
+| S13-a | NOT RUN | NOT RUN | `python3 tests/acceptance/mouse_reporting.py`, then drag across the visible text | Whether the drag selects text in VTE at all (selection highlighted, Ctrl+C copies it) |
+| S13-b | NOT RUN | NOT RUN | Same, but drag with **Shift** held | Whether Shift+drag selects where a plain drag did not |
+| S13-c | NOT RUN | NOT RUN | Same, after the script stops (Ctrl+C), plain drag again | Whether selection returns to normal once the child stops asking for mouse events |
+| S13-d | n/a | NOT RUN | In a terminal: `printf '\033]52;c;%s\a' "$(printf OSC52_ROW | base64)"`, then `wl-paste -n` in another terminal | Whether an OSC 52 write from a child changes the clipboard; the unit probe says this VTE ignores it, so the clipboard should be unchanged |
+
+If S13-a shows that a mouse-enabled child does take the drag, that confirms the reason `mouse`
+mode stays off (`aterm/tmux.py`, decision D1): tmux would take it instead, VTE would never form a
+selection, and ATerm's Ctrl+C would send 0x03 rather than copy.
