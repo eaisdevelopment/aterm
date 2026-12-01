@@ -466,6 +466,20 @@ class AtermApplication(Gtk.Application):
             lambda: discover_sessions(self.tmux_path), self._finish_discovery
         )
 
+    def clear_info_bar(self) -> None:
+        """Remove the degraded-state bar once the state is no longer degraded.
+
+        The bar describes one failure; leaving it up after a later discovery
+        succeeds would report a problem that no longer exists (STB-04 audit).
+        """
+        if self.info_bar is None:
+            return
+        if self.workspace_pane is not None:
+            self.workspace_pane.remove(self.info_bar)
+        else:
+            self.info_bar.hide()
+        self.info_bar = None
+
     def show_info_bar(self, message: str, on_retry=None) -> None:
         """Report a degraded state without blocking the window (STB-04).
 
@@ -524,6 +538,7 @@ class AtermApplication(Gtk.Application):
             )
             self._reconcile(discovery)
             return False
+        self.clear_info_bar()
         if discovery.server_present:
             self._run_background(
                 lambda: ensure_server_options(self.tmux_path),

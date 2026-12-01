@@ -180,3 +180,22 @@ def test_a_discovery_error_is_a_bar_with_retry_and_never_a_modal(tmp_path, monke
     assert unknown == ["t_1"], "the terminals still get unverified tabs"
     app.info_bar.emit("response", -5)  # Retry
     assert retried == [True]
+
+
+def test_a_later_success_clears_the_stale_warning_bar(tmp_path, monkeypatch):
+    """STB-04 audit: the bar must not outlive the error it describes."""
+    app = _app(tmp_path)
+    from aterm.app import build_window
+
+    app.window = build_window(app)
+    monkeypatch.setattr(dialogs, "show_error", lambda *args, **kwargs: None)
+    monkeypatch.setattr(app, "_show_unknown_terminal", lambda *args: None)
+    app._finish_discovery(_Future(Discovery(False, {}, error="tmux is unreachable")))
+    assert app.info_bar is not None
+
+    # tmux answers again: the next discovery succeeds.
+    app._finish_discovery(_Future(Discovery(False, {})))
+
+    assert app.info_bar is None or app.info_bar.get_visible() is False, (
+        "the warning about the old error is still on screen"
+    )

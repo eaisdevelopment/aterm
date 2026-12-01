@@ -126,6 +126,7 @@ the Wayland path, remain outstanding.
 | F2 | PASS | Malformed config reported and preserved byte-for-byte (unit tests) |
 | F3 | PASS | Owner sign-off 2026-11-30: tab labels readable (no `…`), toolbars, empty state and close affordances accepted on the running application (`evidence/f3-tab-labels.png`) |
 | F4 | PASS | Missing display / `gi` / typelib produce actionable messages and exit 1 (observed) |
+| F4b | NOT RUN | Added by STB-04: launch from the desktop entry under `dbus-run-session` with tmux absent from `PATH`, and confirm one dialog naming tmux with its install command. Needs a human at the desktop; the dependency dialog's text is unit-tested (`test_deps.py`). |
 
 ## Supplemental
 
