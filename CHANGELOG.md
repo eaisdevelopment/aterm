@@ -4,22 +4,61 @@ All notable changes to ATerm are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.2.1] — in progress
+## [0.2.1] — 2026-11-30
 
 ### Added
 
 - **`config.json.pre-v2`**: the first rewrite of a version-less configuration keeps one copy of the
   file, so a rollback to v0.1.0 has something to restore. Written once, never rotated by later
-  saves or by `config.json.bak`. Documented in the README under "Recovering your configuration".
+  saves or by `config.json.bak`. Documented in the README under "Recovering your configuration"
+  (ARC-51).
+
+### Fixed
+
+- **The test suite no longer shares state with the machine.** `tests/unit/conftest.py` provides a
+  throwaway configuration directory and a private tmux server, and six tests now exercise the
+  lifetime promises against a real tmux instead of a mock (QLT-01, QLT-02).
+- **A server ATerm starts carries ATerm's options from its first pane.** They were applied during
+  reconciliation, and only when a server already existed, so the first terminal of a session ran
+  on tmux defaults (STB-08).
+- **A creation timeout keeps the terminal record.** An exact `has-session` decides, so a session
+  that exists is attached instead of being deleted, and an unreachable server leaves an Unknown
+  tab with Retry (STB-07).
+- **The grid `+` names its target** and refuses to launch from a grid, where no project is the
+  target (STB-05).
+- **One vocabulary: a saved snapshot is a Layout**, in the menu, the dialogs, the empty submenu and
+  the README (UX-50).
+- **The layout load dialog names what it hides**, terminal by terminal with their processes, and
+  offers "Save Current Layout and Load" first when one of them is in no saved layout (STB-10).
+- **Bulk close lists real targets**, refuses a set that changed while the dialog was open, keeps
+  killing the rest when one session times out, and holds admission while its dialog is open
+  (STB-14).
+- **A click on a project hands its terminal the keyboard, and browsing does not.** Focus is
+  deferred past the tree's own button handler, checked against what is on screen, and dropped if
+  the cursor moves again before it runs, so a click followed by an arrow key can no longer give
+  the keyboard to a project the user has already left (C-01).
+- **The disabled grid `+` says why it is disabled** in a tooltip that is reachable with the
+  keyboard, instead of leaving the control inert and unexplained (C-04).
 
 ## [0.2.0] — 2026-11-30
+
+### Security
+
+- **A project directory name could run a command.** `tmux new-session -c` expands `#` formats, so
+  a folder named `#(touch …)` executed it, and an ordinary `C#Sharp` started the shell somewhere
+  else. `#` is now escaped at the argv boundary; a real `C#Sharp` directory is tested to still
+  resolve to itself.
 
 ### Changed
 
 - **The dedicated tmux server now carries ATerm's own options** (decision D1): `escape-time 10`
   so an agent receives Escape when it is pressed instead of 500 ms later, `status off` because the
-  app draws its own tabs, and `history-limit 10000`. Applied globally at startup, so sessions that
-  already exist pick them up on the next launch. `mouse` stays off on purpose: with mouse mode on
+  app draws its own tabs, and `history-limit 10000`. `escape-time` and `status` apply to the whole
+  server and reach sessions that already exist at the next launch; `history-limit` does not work
+  that way, because tmux applies it only to panes created after it is set. A pane that already
+  existed keeps the default 2,000 lines for as long as it lives, so a terminal opened before the
+  upgrade reaches 10,000 only after it is recreated, while every terminal opened from 0.2.0
+  onwards starts there. `mouse` stays off on purpose: with mouse mode on
   tmux takes the drag, VTE never forms a selection, and Ctrl+C would interrupt the agent instead of
   copying; tmux's `set-clipboard external` cannot cover for that because this VTE build does not
   honour OSC 52. A tmux-buffer-to-clipboard bridge is the prerequisite and is recorded as such.
@@ -46,8 +85,10 @@ All notable changes to ATerm are recorded here. The format follows
 - **A tmux timeout at startup no longer leaves projects silently empty.** Every configured terminal
   now gets an *unverified* tab with a Retry, instead of no tab and no way back short of a restart.
 - **Loading a layout says how many running terminals it will hide**, and **Quit and Close All
-  Sessions states its scope**: the terminals in the current layout, not every session on the
-  server.
+  Sessions gained a sentence describing its scope** — the terminals in the current layout, not
+  every session on the server. The sentence was true of the list but not of the dialog: its
+  headline still said "This ends every ATerm tmux session" until 0.2.1 (STB-14) replaced it, and
+  only then did the dialog name each project and terminal with its own processes.
 - **Renaming a terminal no longer moves the user's place.** Every metadata save rebuilt the
   navigator, collapsed groups other than the selected one's, re-sent the selection — which re-rooted
   the file tree and left a group grid — so the most common naming action reset the layout around
@@ -72,8 +113,10 @@ All notable changes to ATerm are recorded here. The format follows
   load path now runs the same Save / Discard / Cancel guard as quit and close, covering viewers in
   background projects too, and cancelling (or a save that fails) leaves the buffers and the stored
   layout untouched.
-- **The previous configuration is kept as `config.json.bak`** before each save, so a bad write
-  cannot leave the hierarchy unrecoverable.
+- **The previous configuration is copied to `config.json.bak` before each save.** The copy is
+  best-effort: if it cannot be written the save still goes ahead, and nothing reports the missing
+  backup. It protects the common case of a bad write, not every case, and the newer
+  `config.json.pre-v2` (see Added) is the copy a rollback to v0.1.0 relies on.
 - **A maximized window remembers its normal size**, so restoring and unmaximizing no longer
   leaves a window the size of the display.
 - **A failed discard-and-reload no longer arms a silent discard.** The pending flag is cleared on
