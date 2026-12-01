@@ -324,6 +324,33 @@ Consequences: a local red run of those three tests says nothing about the code, 
 or raising `fs.inotify.max_user_watches` restores them. They are not to be "fixed" here; CI
 (`.github/workflows/tests.yml`) exercises them on every push and fails on any skip.
 
+## Large-file viewer measurement, run 1c - after STB-06 (PRF-07, 2026-12-01)
+
+Same host, same script (`tests/acceptance/viewer_measure.py`), same display as run 1b, at commit
+`620d824` (STB-06: a 16 MiB cap and a byte-bounded undo). The point of this run is what the cap
+changed, not a new speed claim.
+
+| MiB | read | open (set_text) | keystroke | text() | _record_snapshot | _refresh_dirty | peak RSS | reload | save |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | 0.00 s | 0.05 s | 0.69 s | 0.00 s | 0.00 s | 0.00 s | 55,972 kB | 0.02 s | 0.00 s |
+| 10 | 0.01 s | 0.20 s | 13.51 s | 0.02 s | 0.02 s | 0.04 s | 156,348 kB | 0.26 s | 0.03 s |
+| 20 | refused | — | — | — | — | — | — | — | — |
+
+- **The cap works, and it is cheap.** A 20 MiB file is refused on the read path with
+  `the file is too large for ATerm (20971554 bytes; the limit is 16777216)`; nothing is decoded,
+  nothing is inserted, and no viewer opens.
+- **The byte-bounded undo does not change typing cost**, which is what run 1b predicted: at
+  10 MiB the snapshot and dirty check together are 0.06 s of a 13.51 s keystroke. The time is GTK
+  relaying out and redrawing the whole TextView, not the snapshot stack.
+- **The keystroke numbers are not comparable between runs as precise figures.** Run 1 read
+  0.47 s / 5.36 s at 1 / 10 MiB; run 1b read 1.17 s / 7.81 s; this run reads 0.69 s / 13.51 s. The
+  same function measured three times in one process spread 2.4x, so these say "about a second"
+  and "ten-plus seconds", not hundredths. The conclusion stands either way: a few MiB is already
+  past what this widget can type into comfortably.
+- **Run 2 - a different host - is still not run**, and is not claimed. This section is run 1c
+  because it repeats run 1's host; naming it run 2 would overwrite the reservation the audit made
+  for another machine.
+
 ## Constitution compliance summary
 
 - **I. Scope:** editing and saving were added by owner approval and supersede §1.2's "code
