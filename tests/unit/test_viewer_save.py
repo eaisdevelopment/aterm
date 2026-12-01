@@ -1,0 +1,198 @@
+"""Saving: atomic writes, refusals, conflicts and Save As."""
+
+import os
+import stat
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+
+import pytest
+from gi.repository import Gtk
+
+from aterm.viewer import (
+    SaveConflictError,
+    SaveError,
+    SaveRefusedError,
+    ViewerTab,
+)
+
+from viewer_helpers import _display_available, _editing_tab, _type, _viewer  # noqa: E402
+
+
+def test_save_writes_the_buffer_and_clears_the_dirty_state(tmp_path):
+    tab = _viewer(tmp_path)
+    _type(tab)
+
+    tab.save()
+
+    assert (tmp_path / "file.txt").read_text(encoding="utf-8") == "one\ntwo\nthree\n"
+    assert tab.is_dirty() is False
+
+
+def test_save_preserves_permission_bits_and_leaves_no_temporary_file(tmp_path):
+    tab = _viewer(tmp_path)
+    target = tmp_path / "file.txt"
+    os.chmod(target, 0o640)
+    _type(tab)
+
+    tab.save()
+
+    assert stat.S_IMODE(target.stat().st_mode) == 0o640
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["file.txt"]
+
+
+def test_saving_unchanged_content_does_not_write(tmp_path, monkeypatch):
+    tab = _viewer(tmp_path)
+    calls = []
+    monkeypatch.setattr(os, "replace", lambda *a, **k: calls.append(a))
+
+    tab.save()
+
+    assert calls == []
+    assert tab.is_dirty() is False
+
+
+def test_an_external_change_while_editing_blocks_a_plain_save(tmp_path):
+    tab = _viewer(tmp_path)
+    _type(tab)
+    (tmp_path / "file.txt").write_text("changed by someone else\n", encoding="utf-8")
+
+    with pytest.raises(SaveConflictError):
+        tab.save()
+
+    assert tab.is_dirty() is True
+    assert (tmp_path / "file.txt").read_text(encoding="utf-8") == "changed by someone else\n"
+
+
+def test_forcing_a_save_overwrites_the_external_change(tmp_path):
+    tab = _viewer(tmp_path)
+    _type(tab)
+    (tmp_path / "file.txt").write_text("changed by someone else\n", encoding="utf-8")
+
+    tab.save(force=True)
+
+    assert (tmp_path / "file.txt").read_text(encoding="utf-8") == "one\ntwo\nthree\n"
+    assert tab.is_dirty() is False
+
+
+def test_a_viewer_that_could_not_decode_stays_read_only_and_refuses_to_save(tmp_path):
+    path = tmp_path / "blob.bin"
+    path.write_bytes(b"a\x00b")
+    tab = ViewerTab(str(path), None, status="unsupported binary file")
+    assert tab.is_editable() is False
+
+    with pytest.raises(SaveRefusedError):
+        tab.save()
+
+    assert path.read_bytes() == b"a\x00b"
+
+
+def test_a_failed_save_keeps_the_edits_and_reports_the_error(tmp_path, monkeypatch):
+    tab = _viewer(tmp_path)
+    _type(tab)
+
+    def boom(*args, **kwargs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(os, "replace", boom)
+
+    with pytest.raises(SaveError):
+        tab.save()
+
+    assert tab.is_dirty() is True
+    assert (tmp_path / "file.txt").read_text(encoding="utf-8") == "one\ntwo\n"
+
+
+def test_save_as_writes_a_new_file_and_the_tab_follows_it(tmp_path):
+    tab = _viewer(tmp_path)
+    _type(tab)
+    new_path = tmp_path / "copy.txt"
+
+    tab.save_as(str(new_path))
+
+    assert new_path.read_text(encoding="utf-8") == "one\ntwo\nthree\n"
+    assert tab.path == os.path.abspath(str(new_path))
+    assert tab.is_dirty() is False
+    assert (tmp_path / "file.txt").read_text(encoding="utf-8") == "one\ntwo\n"
+
+
+def test_a_cancelled_save_as_writes_nothing(tmp_path):
+    tab = _viewer(tmp_path)
+    _type(tab)
+
+    tab.save_as(None)
+
+    assert tab.is_dirty() is True
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["file.txt"]
+
+
+def test_saving_a_symlinked_file_writes_through_the_link(tmp_path):
+    target = tmp_path / "real.txt"
+    target.write_text("one\n", encoding="utf-8")
+    link = tmp_path / "link.txt"
+    link.symlink_to(target)
+    tab = ViewerTab(str(link), "one\n")
+    buffer = tab.text_view.get_buffer()
+    buffer.insert(buffer.get_end_iter(), "more\n")
+
+    tab.save()
+
+    assert link.is_symlink(), "saving must not replace the symlink with a regular file"
+    assert target.read_text(encoding="utf-8") == "one\nmore\n"
+
+
+def test_saving_a_file_deleted_on_disk_refuses_instead_of_recreating_it(tmp_path):
+    """Regression: a deleted file was silently recreated at its old path."""
+    tab = _viewer(tmp_path)
+    _type(tab)
+    target = tmp_path / "file.txt"
+    os.unlink(target)
+
+    with pytest.raises(SaveError):
+        tab.save()
+
+    assert not target.exists(), "saving must not resurrect a deleted file"
+    assert tab.is_dirty() is True
+
+
+def test_a_read_only_file_is_not_overwritten(tmp_path):
+    path = tmp_path / "locked.txt"
+    path.write_text("original\n", encoding="utf-8")
+    path.chmod(0o444)
+    tab = ViewerTab(str(path), "original\n")
+    try:
+        buffer = tab.text_view.get_buffer()
+        buffer.insert(buffer.get_end_iter(), "more\n")
+
+        with pytest.raises(SaveRefusedError) as info:
+            tab.save()
+
+        assert "read-only" in str(info.value)
+        assert path.read_text(encoding="utf-8") == "original\n"
+        assert tab.is_dirty() is True
+    finally:
+        path.chmod(0o644)
+        tab.destroy()
+
+
+def test_a_hard_linked_file_is_not_replaced(tmp_path):
+    """os.replace would break the link and leave the other name stale."""
+    path = tmp_path / "shared.txt"
+    path.write_text("shared\n", encoding="utf-8")
+    other = tmp_path / "elsewhere.txt"
+    os.link(path, other)
+    tab = ViewerTab(str(path), "shared\n")
+    try:
+        buffer = tab.text_view.get_buffer()
+        buffer.insert(buffer.get_end_iter(), "more\n")
+
+        with pytest.raises(SaveRefusedError) as info:
+            tab.save()
+
+        assert "link" in str(info.value)
+        assert os.stat(path).st_ino == os.stat(other).st_ino
+        assert other.read_text(encoding="utf-8") == "shared\n"
+    finally:
+        tab.destroy()
+
