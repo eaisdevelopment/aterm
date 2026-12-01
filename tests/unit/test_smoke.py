@@ -21,7 +21,10 @@ def test_launcher_is_valid_shell_and_uses_the_system_interpreter():
 
     text = launcher.read_text(encoding="utf-8")
     assert "readlink -f" in text
-    assert "/usr/bin/python3 -m aterm" in text
+    # The launcher uses the system interpreter and no longer exports
+    # PYTHONPATH; it puts the repository on sys.path for that process only.
+    assert "/usr/bin/python3 -c" in text
+    assert "from aterm.__main__ import main" in text
 
 
 def test_desktop_entry_uses_the_launcher_without_a_shell():

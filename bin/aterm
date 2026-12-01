@@ -5,6 +5,13 @@ set -eu
 # the flat package with the system interpreter that can see the GTK/VTE typelibs.
 SELF=$(readlink -f -- "$0")
 HERE=$(CDPATH= cd -- "$(dirname -- "$SELF")/.." && pwd)
-PYTHONPATH="$HERE${PYTHONPATH:+:$PYTHONPATH}"
-export PYTHONPATH
-exec /usr/bin/python3 -m aterm "$@"
+# Put the repository on sys.path for this process only. Exporting PYTHONPATH
+# here would hand ATerm's own modules to every terminal it spawns: the tmux
+# server inherits the launcher's environment, and so does each project's shell
+# (SEC-12). The caller's PYTHONPATH is left exactly as it was.
+exec /usr/bin/python3 -c '
+import sys
+sys.path.insert(0, sys.argv.pop(1))
+from aterm.__main__ import main
+raise SystemExit(main(sys.argv[1:]))
+' "$HERE" "$@"
