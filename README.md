@@ -235,7 +235,15 @@ prints when its attach client dies with the server, not "Session ended. It was n
 which is what the same terminal shows on the *next* launch, when there is no session to find.
 Measured on 2026-12-01 by killing `tmux -L aterm` under a running ATerm on a private `TMUX_TMPDIR`:
 discovery then reports no server and no error, and the state check classifies each terminal as
-ended. Nothing is relaunched, and the rest of the window keeps working.
+ended. Nothing is relaunched, and the rest of the window keeps working. That classification is
+pinned by `tests/unit/test_server_loss.py`, which also keeps it apart from the case where the
+server is *unreachable*: discovery reports an error there, and the tab is Unknown with Retry
+rather than Ended, because an unreachable server proves nothing about the session.
+
+The creation path asks a different question and answers it differently: if `new-session` times
+out and the exact `has-session` probe cannot reach the server either, the terminal is kept as
+Unknown with Retry (STB-07), not shown as ended. An uncertain creation is not evidence that a
+session died.
 
 ## Security model
 
