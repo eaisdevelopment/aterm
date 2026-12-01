@@ -11,6 +11,13 @@ reported as ">Ns" rather than as a number, because a timeout is a result too.
 
 from __future__ import annotations
 
+# A script run by hand has no pytest isolation; refuse to touch the owner's
+# server or configuration unless the shell points at a private root. This must
+# come before anything that imports ATerm or starts a process.
+from isolation import require_isolated_environment
+
+require_isolated_environment(__file__)
+
 import os
 import signal
 import subprocess

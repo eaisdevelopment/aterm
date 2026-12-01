@@ -72,6 +72,13 @@ def test_an_inherited_tmux_socket_is_refused(monkeypatch, tmp_path):
 
 def test_every_script_that_starts_the_app_is_guarded():
     """The guard is only useful if the entry points actually call it."""
-    for name in ("gui_launcher.py", "window_probe.py"):
+    for name in ("gui_launcher.py", "window_probe.py", "viewer_measure.py"):
         text = (ACCEPTANCE / name).read_text(encoding="utf-8")
         assert "require_isolated_environment" in text, name
+        # And it must be reached before anything imports ATerm or spawns a
+        # process, otherwise the guard is decoration.
+        guard = text.index("require_isolated_environment(")
+        for later in ("from aterm", "import aterm", "subprocess."):
+            first = text.find(later)
+            if first != -1:
+                assert guard < first, f"{name}: the guard comes after {later}"
