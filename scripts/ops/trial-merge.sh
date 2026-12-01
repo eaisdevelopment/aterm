@@ -45,7 +45,7 @@ if [ "$run_tests" = 1 ]; then
   status=$?
   set -e
   grep -E '^(FAILED|ERROR) ' "$log" || true
-  tail -n 1 "$log"
+  grep -E '[0-9]+ (passed|failed)' "$log" | tail -n 1 || tail -n 5 "$log"
   [ "$status" -eq 0 ] || { echo "suite FAILED (exit $status)"; exit 1; }
 fi
 exit $(( conflicts > 0 ? 2 : 0 ))

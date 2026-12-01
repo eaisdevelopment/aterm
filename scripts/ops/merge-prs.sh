@@ -20,7 +20,11 @@ for n in "$@"; do
   [ "$base" = main ] || { echo "#$n targets $base, not main: retarget or merge its base first"; exit 2; }
 
   mergeable=$(pr_mergeable "$n")
+  # Wait (up to 15 min) while CI is still pending or has not registered yet.
   ci=$(pr_ci "$n")
+  for _ in $(seq 1 60); do
+    case "$ci" in ""|*PENDING*|*IN_PROGRESS*|*QUEUED*|*EXPECTED*) sleep 15; ci=$(pr_ci "$n");; *) break;; esac
+  done
   echo "#$n ($head): $mergeable, CI $ci"
   if [ "$mergeable" != MERGEABLE ] || [ "$ci" != SUCCESS ]; then
     echo "stop at #$n"
