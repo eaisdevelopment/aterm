@@ -81,7 +81,9 @@ def test_this_vte_ignores_an_osc52_clipboard_set(terminator):
 def test_tmux_mouse_mode_stays_off_while_the_copy_path_is_unproven():
     """The documented consequence of the OSC 52 finding, kept where it can fail."""
     options = dict(ERGONOMIC_OPTIONS)
-    assert "mouse" not in options, (
+    # The value, not the presence: an explicit ("mouse", "off") entry is the same
+    # decision and must not fail this guard (SEC-13 audit).
+    assert options.get("mouse", "off") != "on", (
         "enabling tmux mouse mode needs the clipboard path proven first: with it on, "
         "tmux takes the drag, VTE keeps no selection, and Ctrl+C interrupts instead "
         "of copying (see the OSC 52 test above)"
