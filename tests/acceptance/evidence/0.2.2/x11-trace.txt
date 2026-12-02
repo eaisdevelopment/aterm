@@ -1,0 +1,56 @@
+ATerm 0.2.2 0b3a018f7735cf1e364e8e5711473eb14933fcb2. x11.
+000.68s  GTK backend GdkX11Display; isolated tmux socket
+000.80s  00-empty-workspace screenshot. Unselected workspace shows how to open a project.
+001.40s  click Billing API project at 50,125
+001.87s  01-project-tabs screenshot. Five terminals across three projects; two Billing API tab names are visible.
+002.48s  click Workers project at 50,150
+002.84s  key x
+002.97s  02-click-focus screenshot. C-01: x was echoed only by the clicked Workers terminal.
+003.58s  click empty space in Projects navigator at 95,268
+003.93s  key Down
+003.95s  key q
+004.35s  03-navigator-focus screenshot. C-01: Down selected Console while the tree held focus; q reached no terminal.
+004.96s  key Escape
+004.97s  click already highlighted Console project at 50,175
+005.34s  key z
+005.39s  C-01 PASS for actual keyboard and mouse routing
+005.39s  key ctrl+b
+005.42s  key d
+005.61s  04-detached screenshot. C-02: the UI says the process is running; the original pane is alive.
+006.22s  click Reattach Console terminal at 605,414
+006.58s  C-02 PASS for detach and same-pane reattach, %4 3459823
+006.65s  05-launch-target screenshot. C-04: the new-terminal control names Console.
+007.25s  click Development group grid icon at 196,100
+007.74s  06-grid-wide screenshot. E9: all five terminal widgets fill a 3×2 grid without overlap.
+008.34s  hover disabled + at 240,44
+009.83s  07-grid-tooltip screenshot. C-04: disabled add control; tooltip visibly mapped true.
+010.43s  C-04 PASS
+010.43s  resize the test viewport
+010.50s  08-grid-narrow screenshot. E9: the narrow viewport reflows to 2×3 and all five terminals remain visible.
+011.12s  click Back to tabs at 531,78
+011.50s  click Development group grid icon again at 196,100
+011.93s  09-grid-reopened screenshot. E9: reopening preserves the same five panes.
+012.54s  click Back to tabs at 531,78
+013.33s  E9 PASS with real grid controls and viewport resize
+013.33s  click File menu at 18,13
+013.68s  key Down
+013.80s  key Down
+013.92s  key Right
+013.94s  key Return
+014.12s  dialog Load layout "Billing and Console"? | This replaces the current project list with the saved layout. Live tmux sessions and project files are not touched. Terminals whose session has ended are shown as ended, never recreated. 2 live terminals are not in this layout and will have no tab afterwards: • Development > Workers > Front end: python3 • Development > Workers > Database shell: python3 They keep running. Loading a layout that contains one shows it again. At least one of them is in no saved layout, so saving the current one first is offered.
+014.71s  10-load-layout screenshot. painted dialog before a response
+015.67s  click dialog button Load Without Saving at 500,496
+015.82s  click File menu at 18,13
+016.20s  key Down
+016.31s  key Down
+016.43s  key Down
+016.55s  key Down
+016.67s  key Down
+016.79s  key Return
+016.97s  dialog Close 3 terminal sessions and quit? | These 3 sessions and the processes running in them will end: • Development > Billing API > Build and test: python3 • Development > Billing API > Service logs: python3 • Development > Console > Deployment checks: python3 This is the current layout, not every session on the server: a live session that a layout change left out of ATerm is not listed and keeps running. Sessions on other tmux servers and project files are not affected. ATerm's configuration loses only the entries for the sessions ended here.
+017.55s  11-bulk-close screenshot. painted dialog before a response
+018.52s  click dialog button Cancel at 338,477
+018.63s  C-03 PASS: after Cancel all five panes survive, including the two outside the loaded layout
+018.63s  click Console after loading layout at 50,150
+019.15s  12-ended screenshot. C-02: Ended has no Reattach action and says the session was not recovered.
+019.75s  F3 visual evidence and C-01–C-04 interaction trace complete

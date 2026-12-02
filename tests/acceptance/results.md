@@ -219,3 +219,32 @@ before and after each command.
 printf '\033]52;c;%s\a' "$(printf hi | base64)"
 printf '\033]52;c;%s\033\\' "$(printf hi | base64)"
 ```
+
+### 0.2.2 release candidate acceptance — 2026-12-02
+
+Tested ATerm 0.2.2 at [`0b3a018`](https://github.com/eaisdevelopment/aterm/commit/0b3a018f7735cf1e364e8e5711473eb14933fcb2) on Ubuntu 24.04 with GTK 3, VTE 0.76 and tmux 3.4. Both runs used private D-Bus, configuration and tmux sessions. X11 used Xvfb and XTEST. The native Wayland app ran on nested Sway with Xwayland disabled. XTEST input reached Sway through its outer X11 window, and some Wayland clipboard and agent checks used `wtype`.
+
+| Rows | X11 | Native Wayland | Evidence observed |
+|---|---|---|---|
+| A1–A5 | Pass | Pass | Project identity and hierarchy survived moves, renames and restart. An unavailable folder reported an error while another project stayed usable. The acceptance driver supplied project paths. |
+| B1–B7 | Pass | Pass | Nine terminals stayed isolated by project, ordinary tmux kept its sessions, and a live TUI handled resize. Two Claude Code sessions and one Codex session replied independently, exited cleanly and returned input to their shells. |
+| C1–C7 | Pass | Pass | Normal close and forced GUI exit preserved pane identities. A waiting process got input after reopen. Cancel preserved all sessions, confirmed close ended only its target, and lost sessions appeared as Ended. |
+| D1–D7 | Pass | Pass | System clipboard transfer, interrupt, context menu, Unicode and GTK entry copy and paste worked. |
+| E1–E7 | Pass | Pass | File browsing, external writes, atomic replacement and monitor cancellation worked. A collapsed 1,080-file fixture was listed only at the root, with zero watches in the tree. |
+| E8 | Save smoke passed | Save smoke passed | Saving an edit wrote to disk and cleared its dirty marker. |
+| E9 | Pass | Pass | Five tiles remained visible after resize and reopening. The grid and tab views preserved the same pane identities. |
+| F1, F2, F4, F4b | Pass | Pass | A newly created session survived forced exit, malformed config bytes were preserved, and missing dependencies produced actionable messages. |
+| F3 | Captured for review | Captured for review | Recordings show the unselected workspace, tab labels, project controls and close affordances. |
+| C-01–C-04 | Technical checks passed | Technical checks passed | Clicking focused the terminal, arrows stayed in the focused navigator, Reattach reused the pane, bulk close listed only the current layout, and the disabled grid `+` showed its tooltip. |
+
+X11 passed all 648 pytest tests. Native Wayland passed 647 and reproduced the existing synthetic focus failure. In the test fixture the top-level window mapped while its workspace stayed unmapped. In the recorded native Wayland interaction, input reached the intended pane. GitHub test and launch checks passed. [CI run](https://github.com/eaisdevelopment/aterm/actions/runs/46855733103)
+
+C-01 requires the navigator to have focus before Down. If the terminal owns the keyboard, it receives Down. The GUI trace demonstrates both input paths. Observer review and release sign-off are pending. [Release PR #59](https://github.com/eaisdevelopment/aterm/pull/59)
+
+| Evidence | X11 | Native Wayland |
+|---|---|---|
+| Screen recording | [MP4](evidence/0.2.2/x11.mp4) | [MP4](evidence/0.2.2/wayland.mp4) |
+| Timed input and results | [Trace](evidence/0.2.2/x11-trace.txt) | [Trace](evidence/0.2.2/wayland-trace.txt) |
+| C1–C3 session and pane identities | [Recovery log](evidence/0.2.2/x11-recovery.txt) | [Recovery log](evidence/0.2.2/wayland-recovery.txt) |
+| Grid after resize and reopening | [Image](evidence/0.2.2/x11-grid.png) | [Image](evidence/0.2.2/wayland-grid.png) |
+| Bulk-close confirmation | [Image](evidence/0.2.2/x11-bulk-close.png) | [Image](evidence/0.2.2/wayland-bulk-close.png) |

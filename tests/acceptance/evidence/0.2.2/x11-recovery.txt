@@ -1,0 +1,26 @@
+0b3a018f7735cf1e364e8e5711473eb14933fcb2 C123 x11
+commit 0b3a018f7735cf1e364e8e5711473eb14933fcb2 DISPLAY=:128
+session aterm_t_c1c1c1c1c1c1c1c1 rc 0
+session aterm_t_c2c2c2c2c2c2c2c2 rc 0
+session aterm_t_c3c3c3c3c3c3c3c3 rc 0
+session aterm_t_c4c4c4c4c4c4c4c4 rc 0
+panes at start:
+aterm_t_c1c1c1c1c1c1c1c1 3418905 sleep
+aterm_t_c2c2c2c2c2c2c2c2 3418911 sleep
+aterm_t_c3c3c3c3c3c3c3c3 3418920 sleep
+aterm_t_c4c4c4c4c4c4c4c4 3418933 bash
+C1 attached before close: 4/4
+C1 GUI exited rc=0 after window.close()
+C1 after close: server alive=yes sessions=4 counters 7 7 7  -> 11 11 11
+C1 reopen attached=4/4 panes identical to start=yes/yes
+C1 PASS
+C2 attached before kill: 4/4
+C2 after SIGKILL: sessions=4 panes identical=yes counters 15 15 15  -> 18 18 18
+C2 restart attached=4/4 panes identical=yes
+C2 PASS
+C3 before restart: pane aterm_t_c4c4c4c4c4c4c4c4 pid 3418933 cmd bash
+FOCUSED t_c4c4c4c4c4c4c4c4 terminal
+C3 X window id: 2097155 (ATerm)
+C3 X focus now: 2097155
+C3 result file: got:c3-marker; pane pid now 3418933 panes identical=yes
+C3 PASS
