@@ -31,6 +31,51 @@ _SAVE_LOCK = threading.Lock()
 
 CONFIG_VERSION = 2
 
+# Unknown fields are ignored on load and dropped on the next save. That is the
+# forward-compatibility rule: a newer build may add a field without making this
+# one refuse the file, and a field this build does not understand is never
+# carried forward as if it did (ARCH-01, ARCH-04).
+
+
+def config_version_of(data) -> int:
+    """The version a parsed configuration declares; version-less means 1."""
+    if not isinstance(data, dict):
+        return 1
+    version = data.get("version", 1)
+    if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+        raise ValueError("version must be a positive integer")
+    return version
+
+
+def _migrate_1_to_2(data: dict) -> dict:
+    """v1 -> v2: the schema gained a version field and the ignore rule.
+
+    No field changes shape, so this step returns the data untouched. It exists
+    so the upgrade is a named step in a chain rather than an accident of a
+    validator that happens to accept both shapes (ARCH-01).
+    """
+    return data
+
+
+# from_version -> the step that produces from_version + 1. Every version below
+# CONFIG_VERSION must have one, or a file from that version is refused rather
+# than half-read.
+MIGRATIONS = {1: _migrate_1_to_2}
+
+
+def migrate_config_data(data, target_version: int = CONFIG_VERSION):
+    """Apply the migration chain in order; return (data, versions crossed)."""
+    version = config_version_of(data)
+    crossed = []
+    while version < target_version:
+        step = MIGRATIONS.get(version)
+        if step is None:
+            raise ValueError(f"no migration from version {version}")
+        data = step(data)
+        crossed.append(version)
+        version += 1
+    return data, crossed
+
 _ALLOWED_ROOT = {"version", "groups"}
 _ALLOWED_GROUP = {"id", "name", "projects"}
 _ALLOWED_PROJECT = {"id", "name", "path", "terminals"}
@@ -247,6 +292,7 @@ def load_config(path: str | os.PathLike) -> AppState:
         )
 
     try:
+        data, _crossed = migrate_config_data(data)
         return validate_config_data(data)
     except (ValueError, TypeError, RecursionError) as exc:
         raise ConfigError(path, f"invalid configuration: {exc}") from exc
@@ -269,7 +315,17 @@ def _keep_previous(path: Path) -> None:
 PRE_V2_SUFFIX = ".pre-v2"
 
 
-def preserve_pre_v2(path: Path) -> None:
+def pre_migration_suffix(from_version: int) -> str:
+    """The copy kept before a configuration of ``from_version`` is rewritten.
+
+    Version-less files are version 1, and upgrading them produces v2, so the
+    name ARC-51 established for them — ``.pre-v2`` — is the case
+    ``from_version == 1``.
+    """
+    return f".pre-v{from_version + 1}"
+
+
+def preserve_pre_migration(path: Path) -> None:
     """Keep one copy of a version-less configuration before it is rewritten.
 
     From 0.2.0 every save writes ``"version": 2``, and v0.1.0's strict loader
@@ -278,16 +334,20 @@ def preserve_pre_v2(path: Path) -> None:
     never touched again (ARC-51).
     """
     target = Path(path)
-    copy = target.with_name(target.name + PRE_V2_SUFFIX)
-    if copy.exists() or not target.exists():
+    if not target.exists():
         return
     try:
         raw = target.read_bytes()
         data = json.loads(raw.decode("utf-8"))
+        version = config_version_of(data)
     except (OSError, ValueError):
         return
-    if isinstance(data, dict) and "version" not in data:
-        write_atomic(copy, raw)
+    if version >= CONFIG_VERSION:
+        return
+    copy = target.with_name(target.name + pre_migration_suffix(version))
+    if copy.exists():
+        return
+    write_atomic(copy, raw)
 
 
 def save_config(path: str | os.PathLike, state: AppState) -> None:
@@ -302,7 +362,7 @@ def save_config(path: str | os.PathLike, state: AppState) -> None:
     """
     path = Path(path)
     with _SAVE_LOCK:
-        preserve_pre_v2(path)
+        preserve_pre_migration(path)
         data = serialize_config(state)
         try:
             validate_config_data(data)
