@@ -135,7 +135,7 @@ work. Milestone criterion numbers below follow the roadmap's order.
 
 | Task | Deliverable | Depends on | Evidence or next action |
 | --- | --- | --- | --- |
-| ARC-06 | Finish the controller split: viewer and layout controllers | ARC-04 | Verify scope and completion against the roadmap. |
+| ARC-06 | Finish the controller split: viewer and layout controllers | ARC-04 | Viewer extraction is drafted at `766b46c` with green hosted X11, native Wayland and launch checks. The combined trial `92f8bf2` reduced `app.py` from 3,359 to 3,050 lines and full-application unit-test modules from 32 to 30. Live checks passed for viewer saves, reloads and same-pane behavior on both displays, Wayland keyboard navigation and save announcements. Broader local runs hit the host watch limit, which also affected the baseline capability probe. Isolated retries passed all four watch checks on each display. The layouts extraction and remaining application test boundaries are open. [#106](https://github.com/eaisdevelopment/aterm/pull/106), [CI](https://github.com/eaisdevelopment/aterm/actions/runs/46990949519) |
 | PRF-06 | Line numbers drawn in the view's left border window | PRF-01 | Verify scope and completion against the roadmap. |
 | PRF-04 | Growing files: append fast path, fair debounce, size threshold | STB-06 | Verify scope and completion against the roadmap. |
 | UX-15 | File tree keeps expansion, selection and scroll across refresh and project switches | PRF-02 | Verify scope and completion against the roadmap. |
