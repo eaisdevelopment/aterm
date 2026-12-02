@@ -102,6 +102,22 @@ def test_the_grid_lays_cells_out_in_the_chosen_shape():
 
 
 @needs_display
+def test_the_last_grid_cell_follows_the_wider_cell_in_its_row():
+    grid = TerminalGrid()
+    grid.set_cells([(f"t{i}", Gtk.Label(label=str(i))) for i in range(5)])
+
+    grid.reflow(1000, 700)
+
+    assert grid.shape() == (3, 2)
+    wider_frame = grid.cells[3][2]
+    last_frame = grid.cells[4][2]
+    assert grid.area.child_get_property(wider_frame, "left-attach") == 0
+    assert grid.area.child_get_property(wider_frame, "width") == 2
+    assert grid.area.child_get_property(last_frame, "left-attach") == 2
+    assert grid.area.get_child_at(2, 1) is last_frame
+
+
+@needs_display
 def test_reflowing_to_a_tall_area_stacks_cells_instead():
     grid = TerminalGrid()
     grid.set_cells([(f"t{i}", Gtk.Label(label=str(i))) for i in range(2)])

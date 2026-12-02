@@ -2462,7 +2462,9 @@ def build_window(app: AtermApplication) -> Gtk.ApplicationWindow:
     )
 
     left = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL)
-    left.pack1(navigator_pane, False, False)
+    # The compositor can resize the window after the initial even split.
+    # Let both panes grow so GTK retains the divider's proportion.
+    left.pack1(navigator_pane, True, False)
 
     file_pane = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
     file_pane.pack_start(_section_title("FILES"), False, False, 0)

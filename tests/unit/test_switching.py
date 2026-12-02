@@ -268,10 +268,11 @@ def test_renaming_a_terminal_does_not_move_the_file_tree_or_the_grid(
     terminal = Terminal(id="t_1", name="Terminal 1")
     project1.terminals.append(terminal)
     save_config(app.config_path, app.state)
+    tab = FakeTab()
     app.workspace.add_terminal(
         project1,
         terminal,
-        FakeTab(),
+        tab,
         on_close=lambda *_: None,
     )
     app.navigator.select_project("p_1")
@@ -284,7 +285,13 @@ def test_renaming_a_terminal_does_not_move_the_file_tree_or_the_grid(
         app.workspace, "exit_grid", lambda: exited.append(True)
     )
 
-    assert app.rename_terminal(project1, terminal, "Planner") is True
+    name = "Deployment checks"
+    assert app.rename_terminal(project1, terminal, name) is True
+    notebook = app.workspace.notebook_for(project1.id)
+    tab_box = notebook.get_tab_label(tab.widget.get_parent())
+    label = tab_box.get_children()[0]
+    assert label.get_text() == name
+    assert label.get_width_chars() == len(name)
 
     assert roots == []
     assert exited == []
