@@ -12,6 +12,7 @@ import os
 import sys
 import time
 from collections import Counter
+from concurrent.futures import CancelledError, Future
 
 import gi
 
@@ -24,7 +25,9 @@ from aterm import clipboard, filepaths, tabmenu  # noqa: E402
 from aterm import windowstate  # noqa: E402
 from aterm import dialogs  # noqa: E402
 from aterm import icons  # noqa: E402
-from aterm.activity import ActivityBadge, ActivityRow, ActivityStatus, Observation  # noqa: E402
+from aterm.activity import (  # noqa: E402
+    IDLE_PROMPT, ActivityBadge, ActivityRow, ActivityStatus, Observation,
+)
 from aterm.activity_dashboard import ActivityDashboard  # noqa: E402
 from aterm.config import (  # noqa: E402
     ConfigError,
@@ -70,6 +73,8 @@ from aterm.terminal import (  # noqa: E402
 )
 from aterm.tmux import (  # noqa: E402
     AsyncRunner,
+    CommandResult,
+    TmuxError,
     create_session_command,
     creation_plan,
     server_presence,
@@ -79,6 +84,7 @@ from aterm.tmux import (  # noqa: E402
     ensure_server_options,
     classify_session_probe,
     has_session_argv,
+    pane_mode_argv,
     pane_start_path_argv,
     is_no_server,
     kill_session_argv,
@@ -441,9 +447,61 @@ class AtermApplication(Gtk.Application):
 
     def _activity_tick(self) -> bool:
         if self._update_activity():
+            self._nudge_idle_terminals()
             return GLib.SOURCE_CONTINUE
         self._activity_source = None
         return GLib.SOURCE_REMOVE
+
+    def _nudge_idle_terminals(self) -> None:
+        if self._closing or not self.tmux_path:
+            return
+        now = time.monotonic()
+        for project in iter_projects(self.state):
+            for terminal in project.terminals:
+                if not (terminal.monitor_activity and terminal.slave_driver):
+                    continue
+                observation = self._observations.get(terminal.id)
+                if (
+                    observation is None
+                    or observation.nudge_pending
+                    or observation.nudge_sent
+                    or observation.status("terminal", now) is not ActivityStatus.QUIET_10M
+                ):
+                    continue
+                tab = self.workspace.tab_for(project.id, terminal.id)
+                if tab is None or not tab.idle_prompt_ready():
+                    continue
+                argv = pane_mode_argv(
+                    self.tmux_path, terminal.session_name, include_dead=True
+                )
+                observation.nudge_pending = True
+                self._run_background(
+                    lambda argv=argv: run_metadata(argv, timeout=0.75),
+                    self._on_nudge_pane_state, project.id, terminal.id, tab, observation,
+                )
+
+    def _on_nudge_pane_state(
+        self, future: Future[CommandResult], project_id: str, terminal_id: str,
+        tab: TerminalTab, observation: Observation,
+    ) -> None:
+        observation.nudge_pending = False
+        if (
+            self._closing
+            or self._observations.get(terminal_id) is not observation
+            or self.workspace.tab_for(project_id, terminal_id) is not tab
+            or observation.nudge_sent
+            or observation.status("terminal", time.monotonic()) is not ActivityStatus.QUIET_10M
+        ):
+            return
+        live = find_terminal(self.state, terminal_id)
+        if live is None or not (live[1].monitor_activity and live[1].slave_driver):
+            return
+        try:
+            pane = future.result()
+        except (CancelledError, TmuxError):
+            return
+        if pane.returncode == 0 and pane.stdout.split() == ["0", "0"]:
+            observation.nudge_sent = tab.send_idle_prompt(IDLE_PROMPT)
 
     def _queue_activity_refresh(self) -> None:
         if (
@@ -496,6 +554,8 @@ class AtermApplication(Gtk.Application):
 
         def mutate() -> None:
             terminal.monitor_activity = enabled
+            if not enabled:
+                terminal.slave_driver = False
 
         if not self._mutate_and_save(mutate, self.state.selected_project_id):
             return False
@@ -504,6 +564,20 @@ class AtermApplication(Gtk.Application):
             self._set_activity_observer(project.id, terminal_id, tab, enabled)
         self._sync_activity()
         return True
+
+    def set_terminal_slave_driver(self, terminal_id: str, enabled: bool) -> bool:
+        """Persist permission to nudge this monitored terminal."""
+        live = find_terminal(self.state, terminal_id)
+        if live is None or (enabled and not live[1].monitor_activity):
+            return False
+        terminal = live[1]
+        if terminal.slave_driver == enabled:
+            return True
+
+        def mutate() -> None:
+            terminal.slave_driver = enabled
+
+        return self._mutate_and_save(mutate, self.state.selected_project_id)
 
     def _show_terminal_menu(self, terminal_id: str, event) -> None:
         live = find_terminal(self.state, terminal_id)
@@ -516,6 +590,18 @@ class AtermApplication(Gtk.Application):
             "toggled", lambda item: self.set_terminal_monitor(terminal_id, item.get_active())
         )
         menu.append(monitor)
+        slave_driver = Gtk.CheckMenuItem(label="Slave driver")
+        slave_driver.set_active(live[1].slave_driver)
+        slave_driver.set_sensitive(live[1].monitor_activity)
+        slave_driver.set_tooltip_text(
+            "Send the idle prompt after 10 minutes of quiet."
+            if live[1].monitor_activity else "Enable Monitor activity first."
+        )
+        slave_driver.connect(
+            "toggled",
+            lambda item: self.set_terminal_slave_driver(terminal_id, item.get_active()),
+        )
+        menu.append(slave_driver)
         menu.show_all()
         menu.popup_at_pointer(event)
 

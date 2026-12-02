@@ -76,6 +76,14 @@ class ActivityObserver:
         self._frame = None
         self._pending_frame = None
 
+    def has_pending_sample(self) -> bool:
+        """Report whether new terminal output still needs to be examined."""
+        return (
+            self._pending is not None
+            or self._pending_frame is not None
+            or self._mode_proc is not None
+        )
+
     def _on_contents_changed(self, _terminal: Vte.Terminal) -> None:
         if not self._started_sampling:
             return

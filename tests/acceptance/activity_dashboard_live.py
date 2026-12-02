@@ -336,6 +336,50 @@ def main() -> None:
         check("opt-in.disable", app.set_terminal_monitor("t_b", False) and row("b") is None)
         check("opt-in.saved", load_config(config).groups[0].projects[0].terminals[0].monitor_activity)
 
+        check("slave-driver.requires-monitor", not app.set_terminal_slave_driver("t_shell", True))
+        check("slave-driver.monitor", app.set_terminal_monitor("t_shell", True))
+        check("slave-driver.baseline", until(lambda: observe("shell").baseline is not None))
+        text_update("shell", b"\rAgent waiting", "slave-driver.waiting")
+        shell_keys = args.root / "shell.keys"
+        original_focus = app.window.get_focus()
+        original_input = key_path.read_bytes()
+        prompt = (
+            b"Did you finish your job? Why are you idle? "
+            b"Sync with peers and colleagues in Slack. Check your pipeline.\r"
+        )
+        idle_since = observe("shell").last_text
+        clock.time = idle_since + 600
+        app._activity_tick()
+        check("slave-driver.default-off", not until(shell_keys.read_bytes, duration=0.25))
+        clock.time = idle_since + 599.9
+        check("slave-driver.enable", app.set_terminal_slave_driver("t_shell", True))
+        app._activity_tick()
+        check("slave-driver.before-ten-minutes", not until(shell_keys.read_bytes, duration=0.25))
+        tmux("copy-mode", "-t", "=aterm_t_shell:")
+        clock.time = idle_since + 600
+        app._activity_tick()
+        check("slave-driver.keeps-history-input", not until(shell_keys.read_bytes, duration=0.4))
+        tmux("send-keys", "-t", "=aterm_t_shell:", "-X", "cancel")
+        check("slave-driver.prompt-and-enter", until(lambda: shell_keys.read_bytes() == prompt))
+        check("slave-driver.background-target", app.window.get_focus() is original_focus
+              and key_path.read_bytes() == original_input and observe("shell").last_enter is None)
+        clock.time += 610
+        app._activity_tick()
+        check("slave-driver.once-per-quiet-period", not until(
+            lambda: shell_keys.read_bytes() != prompt, duration=0.4,
+        ))
+
+        text_update("shell", b"\x1b[?2004h\rAgent resumed", "slave-driver.rearmed")
+        clock.time = observe("shell").last_text + 600
+        app._activity_tick()
+        bracketed_prompt = b"\x1b[200~" + prompt[:-1] + b"\x1b[201~\r"
+        check("slave-driver.next-quiet-period", until(
+            lambda: shell_keys.read_bytes() == prompt + bracketed_prompt,
+        ))
+        check("slave-driver.monitor-off", app.set_terminal_monitor("t_shell", False))
+        saved_tab = load_config(config).groups[0].projects[0].terminals[1]
+        check("slave-driver.disabled-with-monitor", not saved_tab.slave_driver)
+
         if args.agent:
             clock.time = None
             app.workspace.show_terminal("p_a", "t_shell")

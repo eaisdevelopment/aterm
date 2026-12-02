@@ -6,6 +6,12 @@ from dataclasses import dataclass
 from enum import Enum
 
 
+IDLE_PROMPT = (
+    "Did you finish your job? Why are you idle? "
+    "Sync with peers and colleagues in Slack. Check your pipeline."
+)
+
+
 class ActivityStatus(Enum):
     WATCHING = (0, "Watching", "")
     UNAVAILABLE = (0, "Activity unavailable", "")
@@ -40,13 +46,17 @@ class Observation:
     baseline: float | None = None
     last_text: float | None = None
     last_enter: float | None = None
+    nudge_sent: bool = False
+    nudge_pending: bool = False
 
     def record(self, event: str, timestamp: float) -> None:
         if event == "baseline":
             self.baseline = timestamp
             self.last_text = None
+            self.nudge_sent = False
         elif event == "text" and self.baseline is not None:
             self.last_text = timestamp
+            self.nudge_sent = False
         elif event == "enter":
             self.last_enter = timestamp
 

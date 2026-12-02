@@ -411,6 +411,26 @@ class TerminalTab:
         self._activity_callback = callback
         self._sync_activity()
 
+    def idle_prompt_ready(self) -> bool:
+        """Require a live input connection and an up-to-date activity sample."""
+        return (
+            self._attached
+            and self._state == "terminal"
+            and self._vte is not None
+            and self._vte.get_pty() is not None
+            and self._vte.get_input_enabled()
+            and self._activity_observer is not None
+            and not self._activity_observer.has_pending_sample()
+        )
+
+    def send_idle_prompt(self, text: str) -> bool:
+        """Paste and submit to this tab without changing focus."""
+        if not self.idle_prompt_ready():
+            return False
+        self._vte.paste_text(text)
+        self._vte.feed_child(b"\r")
+        return True
+
     def _sync_activity(self) -> None:
         tab = self._vte
         callback = self._activity_callback

@@ -34,7 +34,7 @@ CONFIG_VERSION = 3
 _ALLOWED_ROOT = {"version", "groups"}
 _ALLOWED_GROUP = {"id", "name", "projects"}
 _ALLOWED_PROJECT = {"id", "name", "path", "terminals"}
-_ALLOWED_TERMINAL = {"id", "name", "session_name", "monitor_activity"}
+_ALLOWED_TERMINAL = {"id", "name", "session_name", "monitor_activity", "slave_driver"}
 
 
 class ConfigError(Exception):
@@ -147,6 +147,7 @@ def validate_config_data(data) -> AppState:
                     name=terminal_raw["name"],
                     session_name=session_name,
                     monitor_activity=terminal_raw.get("monitor_activity", False),
+                    slave_driver=terminal_raw.get("slave_driver", False),
                 )
                 if terminal.id in terminal_ids:
                     raise ValueError(f"duplicate terminal id: {terminal.id}")
@@ -199,6 +200,7 @@ def serialize_config(state: AppState) -> dict:
                                 "name": terminal.name,
                                 "session_name": terminal.session_name,
                                 "monitor_activity": terminal.monitor_activity,
+                                "slave_driver": terminal.slave_driver,
                             }
                             for terminal in project.terminals
                         ],

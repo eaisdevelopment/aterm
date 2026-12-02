@@ -356,3 +356,23 @@ def test_activity_switch_rejects_non_boolean_config_values(tmp_path):
 
     with pytest.raises(ConfigError, match="monitor_activity must be a boolean"):
         load_config(path)
+
+
+def test_slave_driver_is_opt_in_and_persisted_per_terminal(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(_raw_config(version=3)))
+    state = load_config(path)
+    terminal = state.groups[0].projects[0].terminals[0]
+    assert terminal.slave_driver is False
+
+    terminal.monitor_activity = True
+    terminal.slave_driver = True
+    save_config(path, state)
+    restored = load_config(path).groups[0].projects[0].terminals[0]
+    assert restored.monitor_activity and restored.slave_driver
+
+    data = json.loads(path.read_text())
+    data["groups"][0]["projects"][0]["terminals"][0]["monitor_activity"] = False
+    path.write_text(json.dumps(data))
+    with pytest.raises(ConfigError, match="slave_driver requires monitor_activity"):
+        load_config(path)
