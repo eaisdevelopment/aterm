@@ -59,7 +59,8 @@ identify that tab as ended.
 
 With an outer Xvfb display available for its keyboard integration, Orca
 also started alongside the native Wayland ATerm window. It spoke the
-project-specific launch buttons. The ended notebook utterance was
+project-specific launch buttons and the Reattach button. Return restored
+the same detached pane. The ended notebook utterance was
 “Harbor Terminal page tab.” A Wayland-only rehearsal on nested Sway
 stalled during Orca startup before speech. This records speech from the
 mixed test setup. Full G-04 acceptance, including a supported Wayland
