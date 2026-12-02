@@ -20,6 +20,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, Vte  # noqa: E402
 
 from aterm.activity_observer import ActivityObserver  # noqa: E402
 from aterm.model import Project, Terminal  # noqa: E402
+from aterm.state import TerminalState  # noqa: E402
 from aterm.tmux import CommandResult, attach_session_argv, pane_mode_argv  # noqa: E402
 
 # Explicit bound: VTE's default is larger and the specification requires
@@ -169,32 +170,52 @@ def create_session_for(
     kill_session: Callable[[str], CommandResult] | None = None,
 ) -> None:
     """Create and verify the session. Runs in a worker; writes no state."""
-    result = create_session(terminal.session_name, directory or project.path)
+    create_named_session(
+        terminal.session_name,
+        directory or project.path,
+        create_session=create_session,
+        has_session=has_session,
+        pane_start_path=pane_start_path,
+        kill_session=kill_session,
+    )
+
+
+def create_named_session(
+    session_name: str,
+    directory: str,
+    *,
+    create_session: Callable[[str, str], CommandResult],
+    has_session: Callable[[str], bool],
+    pane_start_path: Callable[[str], str] | None = None,
+    kill_session: Callable[[str], CommandResult] | None = None,
+) -> None:
+    """Create and verify the exact session using the persisted identity."""
+    result = create_session(session_name, directory)
     if result.returncode != 0:
         detail = (result.stderr or "").strip() or "no error output"
         raise TerminalCreationError(
-            f"could not create tmux session {terminal.session_name} "
+            f"could not create tmux session {session_name} "
             f"({result.returncode}): {detail}"
         )
-    if not has_session(terminal.session_name):
+    if not has_session(session_name):
         raise TerminalCreationError(
-            f"tmux session {terminal.session_name} was not created"
+            f"tmux session {session_name} was not created"
         )
     if pane_start_path is not None:
         # SEC-01 escaped the '#' in -c; this proves the shell really started
         # there. A mismatch is a creation error, and STB-07's rule then decides
         # whether the record is removed or kept as unverified (SEC-11).
-        expected = os.path.realpath(directory or project.path)
-        actual = pane_start_path(terminal.session_name)
+        expected = os.path.realpath(directory)
+        actual = pane_start_path(session_name)
         if actual and os.path.realpath(actual) != expected:
             # The identity is about to be removed, so a session left behind
             # would be live and untracked. End it before reporting (SEC-11).
             if kill_session is not None:
                 try:
-                    ended = kill_session(terminal.session_name)
+                    ended = kill_session(session_name)
                 except Exception as exc:  # noqa: BLE001 - reported below
                     raise TerminalKeptError(
-                        f"tmux session {terminal.session_name} started in "
+                        f"tmux session {session_name} started in "
                         f"{actual!r} but ATerm asked for {expected!r}, and it "
                         f"could not be ended ({exc}). The terminal is kept as "
                         "unverified so the session is not left untracked."
@@ -202,14 +223,14 @@ def create_session_for(
                 if getattr(ended, "returncode", 1) != 0:
                     detail = (getattr(ended, "stderr", "") or "").strip()
                     raise TerminalKeptError(
-                        f"tmux session {terminal.session_name} started in "
+                        f"tmux session {session_name} started in "
                         f"{actual!r} but ATerm asked for {expected!r}, and it "
                         f"could not be ended ({detail or 'tmux refused'}). The "
                         "terminal is kept as unverified so the session is not "
                         "left untracked."
                     )
             raise TerminalDiscardedError(
-                f"tmux session {terminal.session_name} started in {actual!r} "
+                f"tmux session {session_name} started in {actual!r} "
                 f"but ATerm asked for {expected!r}, so ATerm ended it"
             )
 
@@ -265,6 +286,7 @@ class TerminalTab:
         self.tmux_path = tmux_path
         self.on_exit = on_exit
         self.on_spawn_failed = on_spawn_failed
+        self.on_state_changed: Callable[[TerminalState], None] | None = None
         self._tearing_down = False
         self._state = "terminal"
         self._reattach_callback: Callable[[], object] | None = None
@@ -313,6 +335,10 @@ class TerminalTab:
     def state(self) -> str:
         return self._state
 
+    def _report_state(self, state: TerminalState) -> None:
+        if self.on_state_changed is not None:
+            self.on_state_changed(state)
+
     def show_terminal(self) -> None:
         self._state = "terminal"
         self.widget.set_visible_child_name("terminal")
@@ -331,6 +357,7 @@ class TerminalTab:
         self._reattach_button.set_label("Reattach")
         self._reattach_button.set_visible(True)
         self.widget.set_visible_child_name("status")
+        self._report_state(TerminalState.DETACHED)
 
     def show_unknown(
         self,
@@ -350,6 +377,7 @@ class TerminalTab:
         self._reattach_button.set_label("Retry")
         self._reattach_button.set_visible(True)
         self.widget.set_visible_child_name("status")
+        self._report_state(TerminalState.UNKNOWN)
 
     def show_ended(self, reason: str) -> None:
         self._stop_activity()
@@ -358,6 +386,7 @@ class TerminalTab:
         self._status_label.set_text(reason)
         self._reattach_button.set_visible(False)
         self.widget.set_visible_child_name("status")
+        self._report_state(TerminalState.ENDED)
 
     def status_text(self) -> str:
         return self._status_label.get_text()
@@ -466,6 +495,7 @@ class TerminalTab:
         self.show_terminal()
         if self._vte is None or self._cancellable is None:
             return
+        self._report_state(TerminalState.UNKNOWN)
         args = build_spawn_arguments(
             self.project.path,
             self.terminal.session_name,
@@ -490,6 +520,7 @@ class TerminalTab:
             return
         self._attached = True
         self._sync_activity()
+        self._report_state(TerminalState.ATTACHED)
 
     def _on_reattach_clicked(self, *_args) -> None:
         self.click_reattach()
@@ -519,6 +550,7 @@ class TerminalTab:
         if self._tearing_down:
             return
         self._stop_activity()
+        self._report_state(TerminalState.UNKNOWN)
         try:
             code = os.waitstatus_to_exitcode(status)
         except Exception:
@@ -559,6 +591,9 @@ class TerminalTab:
         self._tearing_down = True
         self._reattach_callback = None
         self._activity_callback = None
+        self.on_state_changed = None
+        self.on_exit = None
+        self.on_spawn_failed = None
         self._stop_activity()
         self._disconnect_vte_handlers()
         if self._cancellable is not None:
