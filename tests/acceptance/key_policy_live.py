@@ -44,7 +44,7 @@ def main() -> None:
     from aterm.model import AppState, Group, Project, Terminal
     from aterm.terminal import TerminalTab
     from aterm.tmux import create_session_argv, kill_session_argv, resolve_tmux_path
-    from gi.repository import Gdk, GLib, Gtk, Vte
+    from gi.repository import GLib, Gtk, Vte
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--keys", required=True)
@@ -248,13 +248,35 @@ def main() -> None:
                         "mousedown", "1", *move(x + cell * 11, y + row // 2),
                         "mouseup", "1", "keyup", "Shift")
                 check("wheel.clipboard-selected", until(tab._vte.get_has_selection))
-                key(window, "ctrl+c", backend, keyboard)
-                clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
-                copied_text = []
-                clipboard.request_text(lambda _clip, value: copied_text.append(value))
-                check("wheel.clipboard-copied", until(
-                    lambda: bool(copied_text) and "ready" in (copied_text[0] or "")
-                ), clipboard=copied_text)
+                copied = []
+                copy_selection = tab._clipboard.copy_selection
+
+                def trace_copy() -> bool:
+                    accepted = copy_selection()
+                    copied.append(accepted)
+                    return accepted
+
+                tab._clipboard.copy_selection = trace_copy
+                for action, button in (
+                    ("keydown", "Control_L"), ("keydown", "c"),
+                    ("keyup", "c"), ("keyup", "Control_L"),
+                ):
+                    pointer(action, button)
+                    until(lambda: False, duration=0.08)
+                check("wheel.clipboard-dispatched", until(lambda: copied == [True]),
+                      attempts=copied, input=list(record.read_bytes()[offset:]))
+                clipboard_command = (
+                    ["wl-paste", "--no-newline"] if backend == "wayland"
+                    else ["xclip", "-selection", "clipboard", "-out"]
+                )
+                with subprocess.Popen(
+                    clipboard_command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+                ) as clipboard:
+                    if not until(lambda: clipboard.poll() is not None):
+                        clipboard.kill()
+                    copied_text, clipboard_error = clipboard.communicate()
+                check("wheel.clipboard-copied", clipboard.returncode == 0 and "ready" in copied_text,
+                      clipboard=copied_text, error=clipboard_error)
                 check("wheel.clipboard-no-program-input", not until(
                     lambda: len(record.read_bytes()) != offset, duration=0.25
                 ))
