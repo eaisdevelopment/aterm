@@ -32,12 +32,6 @@ _SAVE_LOCK = threading.Lock()
 
 CONFIG_VERSION = 3
 
-# Unknown fields are ignored on load and dropped on the next save. That is the
-# forward-compatibility rule: a newer build may add a field without making this
-# one refuse the file, and a field this build does not understand is never
-# carried forward as if it did (ARCH-01, ARCH-04).
-
-
 def config_version_of(data: object) -> int:
     """Read the declared schema version, treating versionless objects as v1."""
     if not isinstance(data, dict):
@@ -128,26 +122,25 @@ def resolve_config_path(
     return Path(config_home) / APP_DIR_NAME / CONFIG_FILE_NAME
 
 
-def _require_object(value, what: str, allowed: set[str], required: set[str]) -> dict:
-    if not isinstance(value, dict):
-        raise ValueError(f"{what} must be a JSON object")
-    keys = set(value)
-    missing = required - keys
-    if missing:
-        raise ValueError(f"{what} is missing {sorted(missing)}")
-    # Fields this build does not know are ignored, so a configuration written
-    # by a newer ATerm still opens here as long as the parts we do understand
-    # are valid (ARCH-04). A version we cannot understand is refused below
-    # rather than half-read.
-    return value
+def validate_config_data(data, *, reject_unknown: bool = False) -> AppState:
+    """Validate parsed JSON and build the known hierarchy.
 
-
-def validate_config_data(data) -> AppState:
-    """Build and validate an :class:`AppState` from parsed JSON.
-
-    Raises ``ValueError`` on any structural or identity-rule violation.
+    A same-version file with extra fields can be read. Replacing it requires
+    a build that understands those fields.
     """
-    root = _require_object(data, "configuration", _ALLOWED_ROOT, {"groups"})
+    def require_object(value, what: str, allowed: set[str], required: set[str]) -> dict:
+        if not isinstance(value, dict):
+            raise ValueError(f"{what} must be a JSON object")
+        keys = set(value)
+        missing = required - keys
+        if missing:
+            raise ValueError(f"{what} is missing {sorted(missing)}")
+        unknown = keys - allowed
+        if reject_unknown and unknown:
+            raise ValueError(f"{what} contains unknown fields {sorted(unknown)}")
+        return value
+
+    root = require_object(data, "configuration", _ALLOWED_ROOT, {"groups"})
     groups_raw = root["groups"]
     if not isinstance(groups_raw, list):
         raise ValueError("groups must be a list")
@@ -160,7 +153,7 @@ def validate_config_data(data) -> AppState:
 
     for group_index, group_raw in enumerate(groups_raw):
         where = f"groups[{group_index}]"
-        group_raw = _require_object(
+        group_raw = require_object(
             group_raw, where, _ALLOWED_GROUP, {"id", "name", "projects"}
         )
         projects_raw = group_raw["projects"]
@@ -170,7 +163,7 @@ def validate_config_data(data) -> AppState:
         projects: list[Project] = []
         for project_index, project_raw in enumerate(projects_raw):
             pwhere = f"{where}.projects[{project_index}]"
-            project_raw = _require_object(
+            project_raw = require_object(
                 project_raw,
                 pwhere,
                 _ALLOWED_PROJECT,
@@ -183,7 +176,7 @@ def validate_config_data(data) -> AppState:
             terminals: list[Terminal] = []
             for terminal_index, terminal_raw in enumerate(terminals_raw):
                 twhere = f"{pwhere}.terminals[{terminal_index}]"
-                terminal_raw = _require_object(
+                terminal_raw = require_object(
                     terminal_raw,
                     twhere,
                     _ALLOWED_TERMINAL,
@@ -280,23 +273,22 @@ def load_config(path: str | os.PathLike) -> AppState:
     except OSError as exc:
         raise ConfigError(path, f"cannot read configuration: {exc}") from exc
 
+    _version, state = _load_config_bytes(path, raw)
+    return state
+
+
+def _decode_config(path: Path, raw: bytes) -> object:
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise ConfigError(path, f"configuration is not valid UTF-8: {exc}") from exc
 
     try:
-        data = json.loads(text)
+        return json.loads(text)
     except json.JSONDecodeError as exc:
         raise ConfigError(path, f"invalid JSON: {exc}") from exc
     except RecursionError as exc:
         raise ConfigError(path, "configuration is nested too deeply") from exc
-
-    try:
-        data, _crossed = migrate_config_data(data)
-        return validate_config_data(data)
-    except (ValueError, TypeError, RecursionError) as exc:
-        raise ConfigError(path, f"invalid configuration: {exc}") from exc
 
 
 def secure_config_directory(directory: Path) -> None:
@@ -315,18 +307,20 @@ def secure_config_directory(directory: Path) -> None:
         os.close(fd)
 
 
-def _keep_previous(path: Path) -> None:
-    """Copy the current file to ``*.bak`` before it is replaced."""
-    if not path.exists():
-        return
+def _backup_path(path: Path) -> Path:
+    return path.with_name(path.name + ".bak")
+
+
+def valid_config_backup(path: Path) -> Path | None:
+    """Return the backup path when the current loader can read it."""
+    backup = _backup_path(path)
+    if not backup.is_file():
+        return None
     try:
-        data = path.read_bytes()
-    except OSError:
-        return
-    try:
-        write_atomic(path.with_name(path.name + ".bak"), data, prefix=".config-bak.")
-    except OSError:
-        pass
+        _load_config_bytes(backup, backup.read_bytes())
+    except (ConfigError, OSError):
+        return None
+    return backup
 
 
 def pre_migration_suffix(from_version: int) -> str:
@@ -334,18 +328,38 @@ def pre_migration_suffix(from_version: int) -> str:
     return f".pre-v{from_version + 1}"
 
 
-def _preserve_before_upgrade(path: Path) -> None:
-    """Keep the original bytes readable by the previous version."""
+def _load_config_bytes(
+    path: Path, raw: bytes, *, reject_unknown: bool = False
+) -> tuple[int, AppState]:
+    data = _decode_config(path, raw)
+    try:
+        migrated, _crossed = migrate_config_data(data)
+        state = validate_config_data(migrated, reject_unknown=reject_unknown)
+        return config_version_of(data), state
+    except (ValueError, TypeError, RecursionError) as exc:
+        raise ConfigError(path, f"invalid configuration: {exc}") from exc
+
+
+def _prepare_rewrite(path: Path) -> None:
+    """Check the current contents before making rollback copies."""
     try:
         raw = path.read_bytes()
-        version = config_version_of(json.loads(raw.decode("utf-8")))
-    except (FileNotFoundError, ValueError, RecursionError):
+    except FileNotFoundError:
         return
-    if version >= CONFIG_VERSION:
-        return
-    copy = path.with_name(path.name + pre_migration_suffix(version))
-    if not copy.exists():
-        write_atomic(copy, raw)
+    try:
+        version, _state = _load_config_bytes(path, raw, reject_unknown=True)
+    except ConfigError as exc:
+        raise ConfigError(
+            path, f"refusing to replace the existing configuration: {exc.message}"
+        ) from exc
+    if version < CONFIG_VERSION:
+        copy = path.with_name(path.name + pre_migration_suffix(version))
+        if not copy.exists():
+            write_atomic(copy, raw)
+    try:
+        write_atomic(_backup_path(path), raw, prefix=".config-bak.")
+    except OSError:
+        pass
 
 
 def save_config(path: str | os.PathLike, state: AppState) -> None:
@@ -376,8 +390,7 @@ def save_config(path: str | os.PathLike, state: AppState) -> None:
             ) from exc
 
         try:
-            _preserve_before_upgrade(path)
-            _keep_previous(path)
+            _prepare_rewrite(path)
             payload = (
                 json.dumps(data, ensure_ascii=False, indent=2) + "\n"
             ).encode("utf-8")

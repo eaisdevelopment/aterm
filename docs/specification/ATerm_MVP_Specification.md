@@ -176,7 +176,7 @@ Use VTE's normal terminal rendering and PTY mechanisms. The terminal must suppor
 
 Resizing the window or terminal pane must update the PTY size so the attached tmux session and the foreground program receive appropriate dimensions.
 
-Switching tabs or projects must not interrupt, restart or terminate their processes. The implementation may keep terminal widgets attached or detach and reattach as appropriate, but session continuity and interactive state are mandatory. Do not replace live terminal interaction with periodic `capture-pane` snapshots. Use the terminal emulator's ordinary bounded scrollback rather than accumulating an unbounded copy of all output in application memory.
+Switching tabs or projects must not interrupt, restart or terminate their processes. The implementation may keep terminal widgets attached or detach and reattach as appropriate, but session continuity and interactive state are mandatory. Live terminal interaction uses the real VTE PTY. History can use VTE's bounded scrollback and the dedicated tmux server's bounded pane history through copy mode, as specified in [spec 009](../../specs/009-tmux-history/spec.md). ATerm must not replace the live terminal with periodic `capture-pane` snapshots or accumulate an unbounded output copy in application memory.
 
 ### 5.4 Closing a terminal tab
 

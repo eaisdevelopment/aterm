@@ -14,7 +14,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk, Pango  # noqa: E402
 
 from aterm.activity import ActivityBadge  # noqa: E402
-from aterm.model import AppState  # noqa: E402
+from aterm.model import AppState, project_path_context  # noqa: E402
 
 COL_KIND = 0
 COL_ID = 1
@@ -24,7 +24,7 @@ COL_ACTIVITY = 4
 COL_ACTIVITY_LABEL = 5
 COL_ACTIVITY_TOOLTIP = 6
 COL_STATUS_SUMMARY = 7
-COL_ROW_TOOLTIP = 8
+COL_PATH = 8
 
 GRID_ICON = "view-grid-symbolic"
 
@@ -50,11 +50,6 @@ def _render_name(_column, renderer, model, row, _data) -> None:
     if status:
         name += f"\n<small>{GLib.markup_escape_text(status)}</small>"
     renderer.set_property("markup", name)
-
-
-def _row_tooltip(status: str | None, activity: str | None) -> str | None:
-    parts = [text for text in (GLib.markup_escape_text(status) if status else None, activity) if text]
-    return "\n".join(parts) if parts else None
 
 
 class _GridCellRenderer(Gtk.CellRendererPixbuf):
@@ -93,7 +88,8 @@ class Navigator(Gtk.ScrolledWindow):
         self.store = Gtk.TreeStore(str, str, str, str, str, str, str, str, str)
         self.view = Gtk.TreeView(model=self.store)
         self.view.set_headers_visible(False)
-        self.view.set_tooltip_column(COL_ROW_TOOLTIP)
+        self.view.set_has_tooltip(True)
+        self.view.connect("query-tooltip", self._on_project_tooltip)
 
         renderer = Gtk.CellRendererText()
         renderer.set_property("ellipsize", Pango.EllipsizeMode.END)
@@ -145,6 +141,7 @@ class Navigator(Gtk.ScrolledWindow):
         selection is preserved only if ``preserve_selection`` is true.
         """
         expanded = self._expanded_group_ids()
+        contexts = project_path_context(state)
         self._suppress_selection = True
         try:
             self.store.clear()
@@ -153,17 +150,20 @@ class Navigator(Gtk.ScrolledWindow):
                 group_iter = self.store.append(
                     None,
                     [KIND_GROUP, group.id, group.name, GRID_ICON, "", None, None,
-                     group_status, _row_tooltip(group_status, None)],
+                     group_status, None],
                 )
                 for project in group.projects:
                     badge = self._activity_badges.get(project.id)
                     status = self._status_summaries.get((KIND_PROJECT, project.id))
-                    dot, label, tooltip = _activity_cell_values(badge)
+                    label = project.name
+                    if context := contexts.get(project.id):
+                        label = f"{label} — {context}"
                     self.store.append(
                         group_iter,
                         [
-                            KIND_PROJECT, project.id, project.name, "",
-                            dot, label, tooltip, status, _row_tooltip(status, tooltip),
+                            KIND_PROJECT, project.id, label, "",
+                            *_activity_cell_values(badge),
+                            status, project.path,
                         ],
                     )
         finally:
@@ -183,6 +183,24 @@ class Navigator(Gtk.ScrolledWindow):
         if not self.select_project(target):
             self._selected_project_id = None
 
+    def _on_project_tooltip(self, view, x, y, keyboard_tip, tooltip) -> bool:
+        found, _x, _y, model, path, row = view.get_tooltip_context(x, y, keyboard_tip)
+        if not found:
+            return False
+        parts = [
+            GLib.markup_escape_text(text)
+            for column in (COL_PATH, COL_STATUS_SUMMARY)
+            if (text := model.get_value(row, column))
+        ]
+        activity = model.get_value(row, COL_ACTIVITY_TOOLTIP)
+        if activity:
+            parts.append(activity)
+        if not parts:
+            return False
+        tooltip.set_markup("\n".join(parts))
+        view.set_tooltip_row(tooltip, path)
+        return True
+
     def set_activity_badges(self, badges: dict[str, ActivityBadge]) -> None:
         """Change project activity cells without rebuilding or reordering."""
         if badges == self._activity_badges:
@@ -199,9 +217,6 @@ class Navigator(Gtk.ScrolledWindow):
                     COL_ACTIVITY, dot,
                     COL_ACTIVITY_LABEL, label,
                     COL_ACTIVITY_TOOLTIP, tooltip,
-                    COL_ROW_TOOLTIP, _row_tooltip(
-                        self.store.get_value(project_iter, COL_STATUS_SUMMARY), tooltip
-                    ),
                 )
         self._activity_badges = badges
         self._describe_activity_badges()
@@ -217,11 +232,7 @@ class Navigator(Gtk.ScrolledWindow):
             find_row = self._find_group_iter if kind == KIND_GROUP else self._find_project_iter
             row = find_row(node_id)
             if row is not None:
-                activity = self.store.get_value(row, COL_ACTIVITY_TOOLTIP)
-                self.store.set(
-                    row, COL_STATUS_SUMMARY, status,
-                    COL_ROW_TOOLTIP, _row_tooltip(status, activity),
-                )
+                self.store.set_value(row, COL_STATUS_SUMMARY, status)
         self._status_summaries = summaries
         self._describe_activity_badges()
 

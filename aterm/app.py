@@ -36,6 +36,7 @@ from aterm.config import (  # noqa: E402
     resolve_config_path,
     save_config,
     secure_config_directory,
+    valid_config_backup,
 )
 from aterm.deps import report_failures, run_checks  # noqa: E402
 from aterm.files import FileTree  # noqa: E402
@@ -124,6 +125,23 @@ def next_terminal_name(project: Project) -> str:
     return f"Terminal {index}"
 
 
+def _check_project_directory(
+    path: str, candidates: tuple[tuple[str, str], ...]
+) -> str | None:
+    """Check directory access and return the ID of a matching project."""
+    if not os.path.isdir(path):
+        raise NotADirectoryError(path)
+    wanted = os.path.realpath(path)
+    return next(
+        (
+            project_id
+            for project_id, current in candidates
+            if os.path.realpath(current) == wanted
+        ),
+        None,
+    )
+
+
 class AtermApplication(Gtk.Application):
     """Single-instance application; later launches present the existing window."""
 
@@ -199,10 +217,14 @@ class AtermApplication(Gtk.Application):
             try:
                 self.state = load_config(self.config_path)
             except ConfigError as exc:
+                message = f"ATerm did not modify the file.\n\n{exc}"
+                backup = valid_config_backup(self.config_path)
+                if backup is not None:
+                    message += f"\n\nATerm can read the backup at {backup}."
                 dialogs.show_error(
                     None,
                     "Cannot read configuration",
-                    f"ATerm did not modify the file.\n\n{exc}",
+                    message,
                 )
                 self.quit()
                 return
@@ -1396,14 +1418,7 @@ class AtermApplication(Gtk.Application):
     def add_project_path(
         self, path: str, group_id: str | None = None
     ) -> bool:
-        if not os.path.isdir(path):
-            dialogs.show_error(
-                self.window,
-                "Directory unavailable",
-                f"{path} is not an accessible directory.",
-            )
-            return False
-
+        """Queue the checks for adding a directory to the current layout."""
         name = os.path.basename(os.path.normpath(path)) or path
         try:
             project = Project(
@@ -1413,17 +1428,70 @@ class AtermApplication(Gtk.Application):
             dialogs.show_error(self.window, "Cannot add project", str(exc))
             return False
 
-        def mutate(project: Project) -> None:
-            group = find_group(self.state, group_id) if group_id else None
-            if group is None:
-                group = (
-                    self.state.groups[0]
-                    if self.state.groups
-                    else add_group_metadata(self.state, "Projects")
-                )
-            group.projects.append(project)
+        self._check_add_project(project, group_id)
+        return True
 
-        return self._mutate_and_save(mutate, project.id, project)
+    def _project_paths(self) -> tuple[tuple[str, str], ...]:
+        return tuple((project.id, project.path) for project in iter_projects(self.state))
+
+    def _check_add_project(self, project: Project, group_id: str | None) -> None:
+        paths = self._project_paths()
+        path = project.path
+        self._run_file_background(
+            lambda: _check_project_directory(path, paths),
+            self._finish_add_project,
+            project,
+            group_id,
+            paths,
+            self._lifecycle_generation,
+        )
+
+    def _finish_add_project(
+        self,
+        future: Future[str | None],
+        project: Project,
+        group_id: str | None,
+        paths: tuple[tuple[str, str], ...],
+        generation: int,
+    ) -> bool:
+        if self._closing or generation != self._lifecycle_generation:
+            return False
+        try:
+            duplicate = future.result()
+        except NotADirectoryError:
+            dialogs.show_error(
+                self.window, "Directory unavailable",
+                f"{project.path} is not an accessible directory.",
+            )
+            return False
+        except Exception as exc:  # noqa: BLE001 - report a failed check
+            dialogs.show_error(self.window, "Cannot add project", str(exc))
+            return False
+        if paths != self._project_paths():
+            self._check_add_project(project, group_id)
+            return False
+        if duplicate is not None:
+            for group in self.state.groups:
+                for existing in group.projects:
+                    if existing.id == duplicate:
+                        dialogs.show_error(
+                            self.window, "Project already added",
+                            f"{existing.path} is already the project "
+                            f"{existing.name!r} in the group {group.name!r}.",
+                        )
+                        return False
+        self._mutate_and_save(self._insert_project, project.id, project, group_id)
+        return False
+
+    def _insert_project(self, project: Project, group_id: str | None) -> None:
+        group = find_group(self.state, group_id) if group_id else None
+        if group is None:
+            group = (
+                self.state.groups[0]
+                if self.state.groups
+                else add_group_metadata(self.state, "Projects")
+            )
+        group.projects.append(project)
 
     def on_add_project(self, group_id: str | None = None) -> None:
         if self.window is None:
