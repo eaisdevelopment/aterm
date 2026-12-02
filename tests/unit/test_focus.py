@@ -123,7 +123,7 @@ def test_a_background_file_open_does_not_move_the_focus(tmp_path):
     path = p2.path + "/notes.txt"
     open(path, "w").write("hello\n")
 
-    app._open_file_in(p2, path)
+    app.viewers.open_in_project(p2, path)
     assert wait_until(
         lambda: app.workspace.tab_for_viewer(p2.id, path) is not None,
         iterate=iterate_gtk,
