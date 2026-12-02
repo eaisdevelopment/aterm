@@ -15,7 +15,9 @@ from aterm.app import (
     create_application,
     next_terminal_name,
 )
+from aterm.config import load_config
 from aterm.model import AppState, Group, Project, Terminal
+from aterm.sets import save_set
 from aterm.viewer import ViewerTab
 
 
@@ -230,5 +232,40 @@ def test_the_left_panes_share_the_height_equally():
             and abs(top.get_allocated_height() - bottom.get_allocated_height()) <= 40,
             iterate=iterate_gtk,
         ), f"pane heights were {top.get_allocated_height()} and {bottom.get_allocated_height()}"
+    finally:
+        window.destroy()
+
+
+def test_file_menu_loads_readable_layout_and_disables_unreadable_one(
+    tmp_path, monkeypatch, write_non_utf8_layout,
+):
+    app = create_application()
+    app.config_path = tmp_path / "aterm" / "config.json"
+    current = Project("p_current", "Current", str(tmp_path))
+    app.state = AppState([Group("g_1", "Group", [current])])
+    app.navigator.load(app.state)
+    target = AppState([Group("g_1", "Group", [Project("p_good", "Good", str(tmp_path))])])
+    saved = save_set(app.config_path, "Good", target)
+    write_non_utf8_layout(saved.path.parent / "set_ffffffffffffffff.json")
+    window = build_test_window(app)
+    try:
+        app.navigator.select_project(current.id)
+        file_menu = app.menu_bar.get_children()[0].get_submenu()
+        load_item = next(item for item in file_menu.get_children() if item.get_label() == "Load Layout")
+        entries = {item.get_label(): item for item in load_item.get_submenu().get_children()}
+        broken = entries["set_ffffffffffffffff (unreadable)"]
+        assert not broken.get_sensitive()
+        assert "could not be read" in (broken.get_tooltip_text() or "")
+
+        monkeypatch.setattr(dialogs, "ask_load_layout", lambda *_: "load")
+        good = entries["Good"]
+        assert good.get_sensitive()
+        good.activate()
+
+        assert app.state == target
+        assert load_config(app.config_path) == target
+        assert app.workspace.visible_project_id() is None
+        app.navigator.select_project("p_good")
+        assert app.workspace.visible_project_id() == "p_good"
     finally:
         window.destroy()
