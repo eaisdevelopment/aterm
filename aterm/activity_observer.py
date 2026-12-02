@@ -232,14 +232,16 @@ class ActivityObserver:
             previous, self._frame = self._frame, frame
             if previous is None:
                 self._report("baseline", now)
+            # The first live frame after copy mode is a fresh baseline.
+            # Returning can repaint the pane with different VTE scrollback.
             elif (
-                not resized
+                not self._saw_tmux_mode
+                and not resized
                 and previous.dimensions == frame.dimensions
                 and previous.viewport == frame.viewport
             ):
                 scrolled = (
-                    not self._saw_tmux_mode
-                    and frame.has_text
+                    frame.has_text
                     and frame.origin is not None
                     and previous.origin is not None
                     and frame.origin > previous.origin
