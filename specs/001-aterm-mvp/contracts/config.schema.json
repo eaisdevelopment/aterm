@@ -76,7 +76,16 @@
         "id": { "$ref": "#/$defs/identifier" },
         "name": { "$ref": "#/$defs/displayName" },
         "session_name": { "$ref": "#/$defs/sessionName" },
-        "monitor_activity": { "type": "boolean", "default": false }
+        "monitor_activity": { "type": "boolean", "default": false },
+        "slave_driver": { "type": "boolean", "default": false }
+      },
+      "if": {
+        "required": ["slave_driver"],
+        "properties": { "slave_driver": { "const": true } }
+      },
+      "then": {
+        "required": ["monitor_activity"],
+        "properties": { "monitor_activity": { "const": true } }
       }
     }
   }

@@ -25,8 +25,9 @@ input, or investigate repeated activity.
 - Ignore cursor blinking or movement, styling-only changes, scrolling through
   history, switching tabs or projects, and text reflow caused by resizing. A
   redraw of the same text leaves the clock alone. Compare rendered text locally.
-  Keep any comparison data bounded and temporary. Store only the monitoring
-  preference, with no terminal text or submitted input in settings or logs.
+  Keep any comparison data bounded and temporary. Store per-terminal
+  preferences with no captured terminal text or submitted input in settings
+  or logs.
 - Observe attached terminals even in hidden tabs and projects. Begin a fresh
   observation interval from a text baseline on enable, startup, or reattach.
   Time before a baseline is available is unobserved. If a monitored terminal
@@ -72,7 +73,21 @@ The first version leaves the decision about how long is too long to the operator
   operator put it. Opening a row does not reset its timer or send input.
 - Keep project rows in their usual order. Give each project with monitored
   terminals a badge matching the highest-priority indicator among its terminals.
-  Supply the corresponding status in the tooltip and accessible description.
+  Supply the corresponding status and terminal name in the tooltip and
+  accessible description.
+
+## Optional idle prompt
+
+The terminal tab menu offers **Slave driver** when **Monitor activity** is
+enabled. The toggle is off by default and saved per terminal. Turning monitoring
+off also turns Slave driver off. After 600 seconds without new text, ATerm
+submits the following prompt to the live terminal and sends Enter.
+
+> Did you finish your job? Why are you idle? Sync with peers and colleagues in Slack. Check your pipeline.
+
+Send once per quiet period. New text starts a fresh countdown, and a new
+attachment starts from a fresh baseline. Delivery works in background tabs
+without changing focus or the operator's **Since last Enter** timer.
 
 ## Acceptance
 
