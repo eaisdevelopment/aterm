@@ -446,7 +446,7 @@ class TerminalTab:
         self.show_terminal()
         if self._vte is None or self._cancellable is None:
             return
-        self._report_state(TerminalState.UNKNOWN)
+        self._report_state(TerminalState.CONNECTING)
         args = build_spawn_arguments(
             self.project.path,
             self.terminal.session_name,
@@ -466,6 +466,7 @@ class TerminalTab:
         if self._tearing_down or widget is not self._vte:
             return
         if error is not None or pid <= 0:
+            self._report_state(TerminalState.UNKNOWN)
             if self.on_spawn_failed is not None:
                 self.on_spawn_failed(error)
             return
