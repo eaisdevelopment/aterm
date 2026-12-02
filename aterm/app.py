@@ -19,7 +19,7 @@ import gi
 gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 gi.require_version("Vte", "2.91")
-from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
+from gi.repository import Gdk, Gio, GLib, Gtk, Vte  # noqa: E402
 
 from aterm import clipboard, filepaths, tabmenu  # noqa: E402
 from aterm import windowstate  # noqa: E402
@@ -2181,6 +2181,7 @@ class AtermApplication(Gtk.Application):
         tab.on_state_changed = lambda state: self._store.set_terminal_state(
             terminal_id, state
         )
+        tab.history_submit = lambda argv: self.runner.submit(argv, timeout=0.75)
         self.workspace.add_terminal(
             project,
             terminal,
@@ -2758,10 +2759,19 @@ def build_menu_bar(app: AtermApplication) -> Gtk.MenuBar:
     return bar
 
 
+def _route_terminal_f10(window: Gtk.Window, event: Gdk.EventKey) -> bool:
+    """Deliver F10 before GTK applies its menu-bar accelerator."""
+    if event.keyval != Gdk.KEY_F10 or not isinstance(window.get_focus(), Vte.Terminal):
+        return False
+    window.propagate_key_event(event)
+    return True
+
+
 def build_window(app: AtermApplication) -> Gtk.ApplicationWindow:
     """Build the single primary window: navigator | files, and the workspace."""
     window = Gtk.ApplicationWindow(application=app, title=WINDOW_TITLE)
     window.set_default_size(DEFAULT_WIDTH, DEFAULT_HEIGHT)
+    window.connect("key-press-event", _route_terminal_f10)
 
     navigator_pane = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
     navigator_pane.set_size_request(-1, 220)

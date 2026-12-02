@@ -281,6 +281,17 @@ def has_session_argv(tmux_path: str, session_name: str) -> list[str]:
     return [tmux_path, "-L", TMUX_SERVER, "has-session", "-t", "=" + session_name]
 
 
+def history_page_argv(tmux_path: str, session_name: str, page: str) -> list[str]:
+    """Page on the exact session's current pane, with exit at the live bottom."""
+    _validate_session_name(session_name)
+    if page not in {"page-up", "page-down"}:
+        raise ValueError(f"invalid history page command: {page!r}")
+    return [
+        tmux_path, "-L", TMUX_SERVER, "copy-mode", "-e", "-t", "=" + session_name + ":",
+        ";", "send-keys", "-t", "=" + session_name + ":", "-X", page,
+    ]
+
+
 def list_sessions_argv(tmux_path: str) -> list[str]:
     return [
         tmux_path,
