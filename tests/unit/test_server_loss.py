@@ -97,7 +97,9 @@ def test_a_lost_server_ends_the_tab_with_the_attach_note(tmp_path):
 
     assert tab.state() == "ended"
     assert tab.status == (
-        "Attachment client exited (exit 1). The session has ended."
+        "ATerm could not find its tmux server. "
+        "Attachment client exited (exit 1). The session has ended. "
+        "Use + in the project view to start a new terminal."
     )
 
 
