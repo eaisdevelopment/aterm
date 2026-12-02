@@ -21,3 +21,15 @@ def build_test_window(app: AtermApplication) -> Gtk.ApplicationWindow:
 
     with patch.object(app_module.Gtk, "ApplicationWindow", standalone_window):
         return app_module.build_window(app)
+
+
+def wait_for_listed_file(app: AtermApplication, path: str) -> bool:
+    """Wait for an actual root file row after a project selection."""
+    from aterm.files import COL_PATH
+    from tests.waiting import iterate_gtk, wait_until
+
+    return wait_until(
+        lambda: any(row[COL_PATH] == path for row in app.file_tree.store),
+        timeout=2,
+        iterate=iterate_gtk,
+    )

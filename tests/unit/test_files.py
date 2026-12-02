@@ -1,3 +1,5 @@
+from collections import deque
+
 import gi
 
 gi.require_version("Gtk", "3.0")
@@ -5,7 +7,8 @@ gi.require_version("Gtk", "3.0")
 import pytest
 from gi.repository import Gtk
 
-from aterm.files import FileTree, FileScanError, scan_directory
+from aterm import files
+from aterm.files import FileEntry, FileTree, FileScanError, scan_directory
 
 
 def _display_available() -> bool:
@@ -193,3 +196,73 @@ def test_activating_a_directory_expands_and_never_collapses(tmp_path):
 
     tree._on_row_activated(tree.view, path, None)
     assert tree.view.row_expanded(path)
+
+
+@pytest.fixture
+def file_tree_idle_queue(monkeypatch):
+    callbacks = deque()
+
+    def add(callback, *args):
+        callbacks.append((callback, args))
+        return len(callbacks)
+
+    monkeypatch.setattr(files.GLib, "idle_add", add)
+    return callbacks
+
+
+def test_file_tree_caps_large_directories_and_batches_show_all(
+    tmp_path, monkeypatch, file_tree_idle_queue
+):
+    root = str(tmp_path)
+    # Directory placeholders exercise the maximum number of rows per entry.
+    entries = [FileEntry(f"dir-{i:04}", f"{root}/dir-{i:04}", True, False) for i in range(10_000)]
+    monkeypatch.setattr(files, "scan_directory", lambda _path: entries)
+    tree = FileTree(lambda path: None, submit=_submit)
+    insertions = []
+    tree.store.connect("row-inserted", lambda *_: insertions.append(True))
+
+    def dispatch():
+        fills = 0
+        while file_tree_idle_queue:
+            callback, args = file_tree_idle_queue.popleft()
+            insertions.clear()
+            if callback(*args):
+                file_tree_idle_queue.append((callback, args))
+            assert len(insertions) <= files.ROWS_PER_BATCH
+            fills += bool(insertions)
+        assert fills > 1
+
+    tree.set_root(root)
+    dispatch()
+    names = _child_names(tree)
+    assert names[:files.DIRECTORY_ROW_LIMIT] == [entry.name for entry in entries[:files.DIRECTORY_ROW_LIMIT]]
+    assert names[-1] == "8,000 more (show all)"
+
+    more = tree.store.iter_nth_child(None, files.DIRECTORY_ROW_LIMIT)
+    tree._on_row_activated(tree.view, tree.store.get_path(more), None)
+    dispatch()
+    assert _child_names(tree) == [entry.name for entry in entries]
+
+
+def test_batched_file_tree_fill_stops_when_root_changes(
+    tmp_path, monkeypatch, file_tree_idle_queue
+):
+    old, new = str(tmp_path / "old"), str(tmp_path / "new")
+    listings = {
+        old: [FileEntry(f"old-{i}", f"{old}/{i}", False, False) for i in range(2_000)],
+        new: [FileEntry("current", f"{new}/current", False, False)],
+    }
+    monkeypatch.setattr(files, "scan_directory", listings.__getitem__)
+    tree = FileTree(lambda path: None, submit=_submit)
+    tree.set_root(old)
+    apply, args = file_tree_idle_queue.popleft()
+    apply(*args)
+    stale_fill, args = file_tree_idle_queue.popleft()
+    assert _child_names(tree)[0] == "old-0"
+
+    tree.set_root(new)
+    assert not stale_fill(*args)
+    apply, args = file_tree_idle_queue.popleft()
+    apply(*args)
+    assert _child_names(tree) == ["current"]
+    assert not file_tree_idle_queue
