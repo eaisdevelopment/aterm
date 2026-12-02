@@ -204,11 +204,14 @@ class TerminalGrid(Gtk.Box):
             self.area.set_row_homogeneous(True)
             self.area.set_column_homogeneous(True)
         widths = cell_widths(len(self.cells), columns)
-        for index, (_title, _widget, frame) in enumerate(self.cells):
-            self.area.attach(
-                frame, index % columns, index // columns, widths[index], 1
-            )
+        column, row = 0, 0
+        for (_title, _widget, frame), span in zip(self.cells, widths, strict=True):
+            self.area.attach(frame, column, row, span, 1)
             frame.show_all()
+            column += span
+            if column == columns:
+                column = 0
+                row += 1
         self._shape = (columns, rows)
         self._size = (width, height)
         if keep is not None and keep.get_mapped():
