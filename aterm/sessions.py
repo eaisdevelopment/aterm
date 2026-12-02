@@ -14,8 +14,6 @@ from aterm.tmux import (
     create_session_command,
     creation_plan,
     descendant_commands,
-    discover_sessions as discover_sessions,
-    ensure_server_options as ensure_server_options,
     has_session_argv,
     kill_session_argv,
     list_panes_argv,

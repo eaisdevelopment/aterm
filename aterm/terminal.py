@@ -21,15 +21,28 @@ from gi.repository import Gdk, Gio, GLib, Gtk, Vte  # noqa: E402
 from aterm.activity_observer import ActivityObserver  # noqa: E402
 from aterm.model import Project, Terminal  # noqa: E402
 from aterm.sessions import (  # noqa: E402
-    TerminalCreationError as TerminalCreationError,
-    TerminalDiscardedError as TerminalDiscardedError,
-    TerminalKeptError as TerminalKeptError,
-    create_named_session as create_named_session,
-    create_session_for as create_session_for,
-    register_terminal as register_terminal,
+    TerminalCreationError,
+    TerminalDiscardedError,
+    TerminalKeptError,
+    create_named_session,
+    create_session_for,
+    register_terminal,
 )
 from aterm.state import TerminalState  # noqa: E402
 from aterm.tmux import attach_session_argv, pane_mode_argv  # noqa: E402
+
+__all__ = [
+    "TerminalClipboard",
+    "TerminalCreationError",
+    "TerminalDiscardedError",
+    "TerminalKeptError",
+    "TerminalTab",
+    "build_spawn_arguments",
+    "clipboard_action",
+    "create_named_session",
+    "create_session_for",
+    "register_terminal",
+]
 
 # Explicit bound: VTE's default is larger and the specification requires
 # bounded scrollback rather than relying on a toolkit default.
