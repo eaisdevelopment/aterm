@@ -1,6 +1,5 @@
 """Non-regular files must be refused before a byte is read (EDIT-02)."""
 
-import os
 import threading
 
 import gi
@@ -29,30 +28,24 @@ def _read_in_a_thread(path, milliseconds=2000):
     return thread, outcome
 
 
-def test_a_fifo_is_refused_instead_of_blocking_the_worker(tmp_path):
-    path = tmp_path / "pipe"
-    os.mkfifo(path)
-
-    thread, outcome = _read_in_a_thread(str(path))
+def test_a_fifo_is_refused_instead_of_blocking_the_worker(fifo_path):
+    thread, outcome = _read_in_a_thread(str(fifo_path))
 
     assert not thread.is_alive(), "opening a FIFO blocked the reader"
     assert isinstance(outcome.get("error"), ViewerError)
     assert "regular" in str(outcome["error"])
 
 
-def test_a_device_is_refused(tmp_path):
+def test_a_device_is_refused():
     with pytest.raises(ViewerError) as info:
         read_text_file("/dev/null")
 
     assert "regular" in str(info.value)
 
 
-def test_a_symlink_to_a_device_is_refused(tmp_path):
-    link = tmp_path / "null.txt"
-    os.symlink("/dev/null", link)
-
+def test_a_symlink_to_a_device_is_refused(zero_device_link):
     with pytest.raises(ViewerError) as info:
-        read_text_file(str(link))
+        read_text_file(str(zero_device_link))
 
     assert "regular" in str(info.value)
 

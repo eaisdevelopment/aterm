@@ -6,6 +6,8 @@ gi.require_version("Vte", "2.91")
 import pytest
 from gi.repository import Gtk
 
+from gui_helpers import build_test_window
+
 from aterm import dialogs
 from aterm.app import create_application
 from aterm.config import save_config
@@ -154,9 +156,8 @@ def test_a_discovery_timeout_still_gives_every_terminal_a_tab(tmp_path, monkeypa
 def test_a_discovery_error_is_a_bar_with_retry_and_never_a_modal(tmp_path, monkeypatch):
     """STB-04: the window stays usable while tmux is unreachable."""
     app = _app(tmp_path)
-    from aterm.app import build_window
 
-    app.window = build_window(app)
+    app.window = build_test_window(app)
     errors = []
     monkeypatch.setattr(
         dialogs, "show_error", lambda *args, **kwargs: errors.append(args)
@@ -185,9 +186,8 @@ def test_a_discovery_error_is_a_bar_with_retry_and_never_a_modal(tmp_path, monke
 def test_a_later_success_clears_the_stale_warning_bar(tmp_path, monkeypatch):
     """STB-04 audit: the bar must not outlive the error it describes."""
     app = _app(tmp_path)
-    from aterm.app import build_window
 
-    app.window = build_window(app)
+    app.window = build_test_window(app)
     monkeypatch.setattr(dialogs, "show_error", lambda *args, **kwargs: None)
     monkeypatch.setattr(app, "_show_unknown_terminal", lambda *args: None)
     app._finish_discovery(_Future(Discovery(False, {}, error="tmux is unreachable")))

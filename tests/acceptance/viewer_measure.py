@@ -33,6 +33,7 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("Vte", "2.91")
 
 from gi.repository import GLib  # noqa: E402
+from tests.waiting import iterate_gtk, wait_until  # noqa: E402
 
 from aterm.viewer import ViewerError, ViewerTab, read_text_file  # noqa: E402
 
@@ -183,15 +184,12 @@ def refusal_on_reload(mebibytes: int = 50) -> str:
             handle.write(line)
             written += len(line)
     viewer.reload()
-    deadline = time.monotonic() + TIMEOUT
-    status = ""
-    while time.monotonic() < deadline:
-        while GLib.MainContext.default().pending():
-            GLib.MainContext.default().iteration(False)
-        status = viewer.status_label.get_text() or ""
-        if "too large" in status:
-            break
-        time.sleep(0.01)
+    wait_until(
+        lambda: "too large" in viewer.status_label.get_text(),
+        timeout=TIMEOUT,
+        iterate=iterate_gtk,
+    )
+    status = viewer.status_label.get_text() or ""
     kept = viewer.text() == before
     viewer.destroy()
     return (

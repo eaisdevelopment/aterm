@@ -5,6 +5,8 @@ gi.require_version("Gtk", "3.0")
 import pytest
 from gi.repository import Gtk
 
+from tests.waiting import iterate_gtk, wait_until
+
 from aterm.activity import ActivityBadge, ActivityStatus
 from aterm.model import AppState, Group, Project
 from aterm.navigator import GRID_ICON, Navigator
@@ -61,19 +63,6 @@ def test_activating_the_icon_on_a_project_row_does_nothing():
     assert shown == []
 
 
-def _pump(window, milliseconds=300):
-    import time
-
-    from gi.repository import GLib
-
-    loop = GLib.MainLoop()
-    GLib.timeout_add(milliseconds, loop.quit)
-    loop.run()
-    while Gtk.events_pending():
-        Gtk.main_iteration_do(False)
-    time.sleep(0.01)
-
-
 def test_the_grid_icon_never_squeezes_the_project_names():
     """Regression: a FIXED icon column swallowed the row and names became '…'."""
     window = Gtk.Window()
@@ -84,7 +73,18 @@ def test_the_grid_icon_never_squeezes_the_project_names():
     window.add(navigator)
     window.show_all()
     navigator.view.expand_all()
-    _pump(window)
+    painted = False
+
+    def after_paint(_clock):
+        nonlocal painted
+        painted = True
+
+    navigator.view.get_frame_clock().connect("after-paint", after_paint)
+    navigator.view.queue_draw()
+    assert wait_until(
+        lambda: painted and navigator.view.get_column(0).get_width() > 120,
+        iterate=iterate_gtk,
+    )
 
     name_width = navigator.view.get_column(0).get_width()
     icon_width = navigator.view.get_column(1).get_width()

@@ -16,7 +16,6 @@ import signal
 import subprocess
 import sys
 import tempfile
-import time
 from pathlib import Path
 
 from isolation import require_isolated_environment
@@ -24,6 +23,7 @@ from isolation import require_isolated_environment
 from aterm.config import resolve_config_path, save_config
 from aterm.model import AppState, Group, Project, Terminal
 from aterm.tmux import TMUX_SERVER, create_session_argv, resolve_tmux_path
+from tests.waiting import wait_until
 
 
 def tmux_output(argv: list[str]) -> str:
@@ -34,15 +34,22 @@ def tmux_output(argv: list[str]) -> str:
 
 
 def wait_for_attach(app: subprocess.Popen, log: Path, tmux: list[str], name: str) -> int:
-    deadline = time.monotonic() + 12
-    while time.monotonic() < deadline:
+    client_pid: int | None = None
+
+    def attached() -> bool:
+        nonlocal client_pid
         output = log.read_text(errors="replace")
         if app.poll() is not None or "ERROR:" in output:
             raise RuntimeError(f"ATerm startup failed (exit {app.returncode}):\n{output}")
         clients = tmux_output([*tmux, "list-clients", "-t", "=" + name, "-F", "#{client_pid}"])
         if clients.isdecimal() and "window mapped" in output:
-            return int(clients)
-        time.sleep(0.05)
+            client_pid = int(clients)
+            return True
+        return False
+
+    if wait_until(attached, timeout=12, interval=0.05):
+        assert client_pid is not None
+        return client_pid
     raise RuntimeError(f"ATerm did not map and attach to {name}:\n{log.read_text(errors='replace')}")
 
 
