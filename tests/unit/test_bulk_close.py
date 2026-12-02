@@ -106,7 +106,7 @@ def test_a_changed_target_set_is_not_killed(tmp_path, monkeypatch):
     monkeypatch.setattr(
         app, "_collect_session_processes", lambda terminals: {}
     )
-    monkeypatch.setattr(app, "_confirm_dirty_viewers", lambda *a, **k: True)
+    monkeypatch.setattr(app.viewers, "confirm_dirty", lambda *a, **k: True)
 
     def confirm_and_change(window, title, detail, label):
         # A terminal appears between the confirmation and the apply.
@@ -192,7 +192,7 @@ def test_a_dirty_viewer_cancel_also_releases_the_guard(tmp_path, monkeypatch):
     _inline(app, monkeypatch)
     monkeypatch.setattr(app, "_collect_session_processes", lambda terminals: {})
     monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: True)
-    monkeypatch.setattr(app, "_confirm_dirty_viewers", lambda *a, **k: False)
+    monkeypatch.setattr(app.viewers, "confirm_dirty", lambda *a, **k: False)
 
     app.on_quit_and_close_sessions()
 

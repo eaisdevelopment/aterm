@@ -139,7 +139,7 @@ def test_every_reset_is_guarded_by_the_dirty_viewer_prompt():
     offenders = []
     for path, number in _callers("self.workspace.reset"):
         window = "\n".join(_text(path).splitlines()[max(0, number - 30):number])
-        if "_confirm_dirty_viewers" not in window:
+        if "self.viewers.confirm_dirty(" not in window:
             offenders.append(f"{path.name}:{number}")
     assert offenders == [], offenders
 
@@ -150,7 +150,7 @@ def test_every_viewer_destruction_is_guarded():
     for path, number in _callers("self.workspace.remove_viewer"):
         window = "\n".join(_text(path).splitlines()[max(0, number - 40):number])
         guarded = (
-            "_confirm_dirty_viewers" in window
+            "self.viewers.confirm_dirty(" in window
             or "ask_save_changes" in window
             or "discard_edits" in window
         )
