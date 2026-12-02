@@ -18,7 +18,7 @@ require_isolated_environment(__file__)
 from aterm import app as app_module, activity_observer  # noqa: E402
 from aterm.config import load_config, resolve_config_path, save_config  # noqa: E402
 from aterm.model import AppState, Group, Project, Terminal  # noqa: E402
-from aterm.navigator import COL_ACTIVITY_LABEL  # noqa: E402
+from aterm.navigator import COL_ACTIVITY_LABEL, COL_STATUS_SUMMARY  # noqa: E402
 from aterm.terminal import GLib, Gtk, Vte  # noqa: E402
 from aterm.tmux import resolve_tmux_path  # noqa: E402
 
@@ -80,18 +80,19 @@ def key(window, name: str, backend: str, keyboard: list[str]) -> None:
             )
             return
         focus = os.environ.get("AD_TEST_FOCUS")
-        if focus and not window.is_active():
+        if focus and not until(window.is_active, 1.0):
             subprocess.run(
                 [*shlex.split(focus), f'[title="^{window.get_title()}$"] focus'],
                 check=True, timeout=5, capture_output=True,
             )
             check("wayland.focus", until(window.is_active), title=window.get_title())
-        if name == "ctrl+b":
-            chord = ["-M", "ctrl", "-k", "b", "-m", "ctrl"]
-        elif name == "shift+Return":
-            chord = ["-M", "shift", "-k", "Return", "-m", "shift"]
-        else:
-            chord = ["-k", name]
+        *modifiers, key_name = name.split("+")
+        chord = []
+        for modifier in modifiers:
+            chord.extend(["-M", modifier.lower()])
+        chord.extend(["-k", key_name])
+        for modifier in reversed(modifiers):
+            chord.extend(["-m", modifier.lower()])
         subprocess.run([*keyboard, *chord], check=True, timeout=5)
         return
     import gi
@@ -329,10 +330,33 @@ def main() -> None:
         tmux("detach-client", "-s", "=aterm_t_a")
         check("lifecycle.detach", until(lambda: tab("a").state() == "detached")
               and row("a").status.label == "Activity unavailable")
+        status_label = app.workspace._projects["p_a"].tabs["t_a"].status_label
+        project_row = app.navigator._find_project_iter("p_a")
+        group_row = app.navigator._find_group_iter("g_a")
+        check("terminal-status.detached", status_label.get_text() == "○ Detached"
+              and app.navigator.store[project_row][COL_STATUS_SUMMARY] == "1 Detached"
+              and app.navigator.store[group_row][COL_STATUS_SUMMARY] == "1 Detached"
+              and app.window.get_title() == "Agents - ATerm · 1 Detached")
+        app.show_group_grid("g_a")
+        grid_status = app.workspace._grid._cell_status[tab("a").widget]
+        grid_parent = tab("a").widget.get_parent()
+        check("terminal-status.grid-detached", grid_status.get_text() == "○ Detached")
+        emit("a", b"\r\nStreaming through detach\r\n")
+        check("terminal-status.streaming", until(lambda: "Streaming through detach" in tmux(
+            "capture-pane", "-p", "-t", "=aterm_t_a:"
+        )))
         tab("a").click_reattach()
         check("lifecycle.reattach", until(lambda: row("a").status.label == "Watching") and pane("a") == original)
+        check("terminal-status.reattached", status_label.get_text() == "● Attached"
+              and grid_status.get_text() == "● Attached"
+              and tab("a").widget.get_parent() is grid_parent
+              and app.navigator.store[project_row][COL_STATUS_SUMMARY] is None
+              and app.window.get_title() == "Agents - ATerm")
+        app.workspace.exit_grid()
         tmux("kill-session", "-t", "=aterm_t_b")
         check("lifecycle.ended", until(lambda: row("b").status.label == "Ended"))
+        check("terminal-status.ended", app.workspace._projects["p_b"].tabs["t_b"].status_label.get_text() == "× Ended"
+              and app.navigator.store[app.navigator._find_project_iter("p_b")][COL_STATUS_SUMMARY] == "1 Ended")
         check("opt-in.disable", app.set_terminal_monitor("t_b", False) and row("b") is None)
         check("opt-in.saved", load_config(config).groups[0].projects[0].terminals[0].monitor_activity)
 

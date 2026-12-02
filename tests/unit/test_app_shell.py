@@ -6,6 +6,7 @@ gi.require_version("Vte", "2.91")
 import pytest
 from gi.repository import Gio, Gtk
 
+from aterm import dialogs
 from aterm.app import (
     APP_ID,
     build_window,
@@ -29,6 +30,25 @@ def test_application_id_is_valid_and_handles_command_line():
     app = create_application()
     assert app.get_application_id() == APP_ID
     assert app.get_flags() & Gio.ApplicationFlags.HANDLES_COMMAND_LINE
+
+
+@pytest.mark.parametrize("backup", [None, b'invalid', b'{"groups": []}'])
+def test_startup_error_names_only_a_readable_config_backup(tmp_path, monkeypatch, backup):
+    app = create_application()
+    app.config_path = tmp_path / "config.json"
+    app.config_path.write_bytes(b"broken")
+    backup_path = tmp_path / "config.json.bak"
+    if backup is not None:
+        backup_path.write_bytes(backup)
+    messages = []
+    monkeypatch.setattr(dialogs, "show_error", lambda *_args: messages.append(_args))
+
+    app.do_activate()
+
+    assert len(messages) == 1
+    assert messages[0][1] == "Cannot read configuration"
+    assert (str(backup_path) in messages[0][2]) == (backup == b'{"groups": []}')
+    assert app.config_path.read_bytes() == b"broken"
 
 
 def test_window_layout_is_nested_panes_with_navigator_and_workspace():

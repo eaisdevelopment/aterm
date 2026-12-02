@@ -10,7 +10,9 @@ from __future__ import annotations
 import os
 import re
 import secrets
+from collections import Counter
 from dataclasses import dataclass, field
+from pathlib import PurePosixPath
 
 ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 SESSION_PREFIX = "aterm_"
@@ -151,6 +153,32 @@ class AppState:
 def iter_projects(state: AppState):
     for group in state.groups:
         yield from group.projects
+
+
+def project_path_context(state: AppState) -> dict[str, str]:
+    """Return directory context for display names that need disambiguation."""
+    projects = list(iter_projects(state))
+    names = Counter(project.name for project in projects)
+    parents = {
+        project.id: PurePosixPath(project.path).parent
+        for project in projects
+        if names[project.name] > 1
+    }
+    labels = {project_id: parent.name or str(parent) for project_id, parent in parents.items()}
+    contexts = Counter(
+        (project.name, labels[project.id])
+        for project in projects
+        if project.id in labels
+    )
+    return {
+        project.id: (
+            labels[project.id]
+            if contexts[project.name, labels[project.id]] == 1
+            else project.path
+        )
+        for project in projects
+        if project.id in labels
+    }
 
 
 def find_group(state: AppState, group_id: str) -> Group | None:
