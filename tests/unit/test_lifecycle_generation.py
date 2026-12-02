@@ -72,7 +72,7 @@ def test_a_discovery_from_a_replaced_layout_is_discarded(tmp_path, monkeypatch):
             Project(id="p_9", name="New", path="/tmp/nine")
         ])]),
     )
-    assert app.load_named_set(other.id) is True
+    assert app.layouts.load(other.id) is True
 
     # The old discovery now completes, still carrying the layout it described.
     app._finish_discovery(
@@ -104,7 +104,7 @@ def test_a_creation_finishing_after_a_layout_load_is_dropped_silently(
             Project(id="p_9", name="New", path="/tmp/nine")
         ])]),
     )
-    assert app.load_named_set(other.id) is True
+    assert app.layouts.load(other.id) is True
     errors = []
     monkeypatch.setattr(
         "aterm.app.dialogs.show_error", lambda *args, **kwargs: errors.append(args)
@@ -175,7 +175,7 @@ def test_a_close_finishing_after_a_layout_load_is_dropped(tmp_path, monkeypatch)
             Project(id="p_9", name="New", path="/tmp/nine")
         ])]),
     )
-    assert app.load_named_set(other.id) is True
+    assert app.layouts.load(other.id) is True
     assert app._lifecycle_generation > stale
 
     done(_Future(value=CommandResult(0, "", "")), *args)
@@ -205,7 +205,7 @@ def test_a_bulk_kill_finishing_after_a_layout_load_is_dropped(tmp_path, monkeypa
             Project(id="p_9", name="New", path="/tmp/nine")
         ])]),
     )
-    assert app.load_named_set(other.id) is True
+    assert app.layouts.load(other.id) is True
 
     # The kill completion, carrying the generation it was started under.
     app._after_kill_sessions(_Future(value=({"aterm_t_1"}, [])), stale)

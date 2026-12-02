@@ -227,8 +227,8 @@ def test_a_layout_load_is_refused_while_the_dialog_is_open(tmp_path, monkeypatch
     app._lifecycle_op = "closing every terminal session"
     loaded = []
     monkeypatch.setattr(
-        "aterm.app.load_set", lambda *a, **k: loaded.append(True) or ("s", app.state)
+        "aterm.layouts_controller.load_set", lambda *a, **k: loaded.append(True) or ("s", app.state)
     )
 
-    assert app.load_named_set("set_123") is False
+    assert app.layouts.load("set_123") is False
     assert loaded == [], "a load must not even read the target while the guard is held"
