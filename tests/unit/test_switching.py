@@ -7,8 +7,10 @@ gi.require_version("Vte", "2.91")
 import pytest
 from gi.repository import Gtk
 
+from gui_helpers import build_test_window
+
 import aterm.app as app_module
-from aterm.app import build_window, create_application
+from aterm.app import create_application
 from aterm.config import save_config
 from aterm.model import AppState, Group, Project, Terminal
 
@@ -196,7 +198,7 @@ def _focus_counts(app, project1, project2):
         tab2,
         on_close=lambda *_: None,
     )
-    build_window(app).show_all()
+    build_test_window(app).show_all()
     app.navigator.select_project("p_1")
     # Drain whatever the setup queued on the idle loop, *then* zero the
     # counters: otherwise a callback left over from setup focuses the tab

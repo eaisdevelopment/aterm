@@ -1,5 +1,6 @@
 import os
 import stat
+from types import SimpleNamespace
 
 import gi
 
@@ -47,6 +48,57 @@ def test_typing_marks_the_buffer_dirty(tmp_path):
     tab = _viewer(tmp_path)
     _type(tab)
     assert tab.is_dirty() is True
+
+
+def test_typing_reads_the_buffer_only_for_a_dirty_snapshot_after_a_pause(tmp_path, monkeypatch):
+    from aterm import viewer
+
+    tab = _viewer(tmp_path)
+    now = 10.0
+    monkeypatch.setattr(viewer, "time", SimpleNamespace(monotonic=lambda: now))
+    get_text = tab.text
+    reads = []
+
+    def record_read():
+        reads.append(now)
+        return get_text()
+
+    monkeypatch.setattr(tab, "text", record_read)
+    try:
+        _type(tab, "a")
+        now = 11.0
+        _type(tab, "b")
+        now = 11.1
+        _type(tab, "c")
+        assert tab.is_dirty()
+        assert reads == [11.0]
+    finally:
+        tab.destroy()
+
+
+def test_undo_and_redo_to_a_save_boundary_clear_dirty_state(tmp_path):
+    tab = _viewer(tmp_path)
+    try:
+        _type(tab, "saved revision\n")
+        tab.save()
+        _type(tab, "next revision\n")
+        assert tab.is_dirty()
+
+        assert tab.undo()
+        assert tab.text().endswith("saved revision\n")
+        assert not tab.is_dirty()
+
+        assert tab.undo()
+        assert tab.is_dirty()
+
+        assert tab.redo()
+        assert tab.text().endswith("saved revision\n")
+        assert not tab.is_dirty()
+
+        assert tab.redo()
+        assert tab.is_dirty()
+    finally:
+        tab.destroy()
 
 
 def test_save_writes_the_buffer_and_clears_the_dirty_state(tmp_path):
@@ -213,10 +265,8 @@ def test_saving_a_file_deleted_on_disk_refuses_instead_of_recreating_it(tmp_path
     assert tab.is_dirty() is True
 
 
-def test_a_read_only_file_is_not_overwritten(tmp_path):
-    path = tmp_path / "locked.txt"
-    path.write_text("original\n", encoding="utf-8")
-    path.chmod(0o444)
+def test_a_read_only_file_is_not_overwritten(make_read_only_file):
+    path = make_read_only_file("original\n")
     tab = ViewerTab(str(path), "original\n")
     try:
         buffer = tab.text_view.get_buffer()
@@ -233,12 +283,9 @@ def test_a_read_only_file_is_not_overwritten(tmp_path):
         tab.destroy()
 
 
-def test_a_hard_linked_file_is_not_replaced(tmp_path):
+def test_a_hard_linked_file_is_not_replaced(hard_linked_file):
     """os.replace would break the link and leave the other name stale."""
-    path = tmp_path / "shared.txt"
-    path.write_text("shared\n", encoding="utf-8")
-    other = tmp_path / "elsewhere.txt"
-    os.link(path, other)
+    path, other = hard_linked_file
     tab = ViewerTab(str(path), "shared\n")
     try:
         buffer = tab.text_view.get_buffer()

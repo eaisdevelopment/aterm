@@ -146,11 +146,9 @@ def test_an_unwritable_directory_still_says_so(tmp_path, monkeypatch):
         tab.destroy()
 
 
-def test_a_file_that_is_read_only_on_disk_says_so_on_its_tab(tmp_path):
+def test_a_file_that_is_read_only_on_disk_says_so_on_its_tab(make_read_only_file):
     """STB-12: the viewer must not look editable when the file is not."""
-    path = tmp_path / "locked.txt"
-    path.write_text("locked\n", encoding="utf-8")
-    path.chmod(0o444)
+    path = make_read_only_file("locked\n")
     tab = ViewerTab(str(path), "locked\n")
     try:
         assert tab.warning_text() == (
@@ -173,11 +171,9 @@ def test_a_writable_file_has_no_warning(tmp_path):
         tab.destroy()
 
 
-def test_save_as_from_a_read_only_file_enables_save_for_the_new_path(tmp_path):
-    path = tmp_path / "locked.txt"
+def test_save_as_from_a_read_only_file_enables_save_for_the_new_path(tmp_path, make_read_only_file):
+    path = make_read_only_file("locked\n")
     destination = tmp_path / "draft.txt"
-    path.write_text("locked\n", encoding="utf-8")
-    path.chmod(0o444)
     tab = ViewerTab(str(path), "locked\n")
     try:
         buffer = tab.text_view.get_buffer()

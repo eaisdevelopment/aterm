@@ -17,8 +17,8 @@ then send 0x03 instead of copying - which is the fact the acceptance row records
 
 from __future__ import annotations
 
+import signal
 import sys
-import time
 
 ENABLE = "\x1b[?1000h\x1b[?1002h\x1b[?1006h"
 DISABLE = "\x1b[?1000l\x1b[?1002l\x1b[?1006l"
@@ -34,7 +34,7 @@ def main() -> int:
         )
         sys.stdout.flush()
         while True:
-            time.sleep(0.2)
+            signal.pause()
     except KeyboardInterrupt:
         return 0
     finally:

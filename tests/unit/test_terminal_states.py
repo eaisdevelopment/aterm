@@ -130,12 +130,18 @@ def test_show_ended_clears_a_previous_reattach_action():
 
 def test_vte_scrollback_is_bounded():
     tab = _tab()
+    window = Gtk.Window()
+    window.add(tab.widget)
+    window.show_all()
     try:
+        # VTE 0.76 emits a critical on teardown without a window hierarchy.
+        # Parent the fixture the same way as a terminal in the app.
         tab._create_vte()
         assert tab._vte is not None
         assert tab._vte.get_scrollback_lines() == 5000
     finally:
         tab.destroy()
+        window.destroy()
 
 
 def test_a_show_all_does_not_bring_back_the_reattach_button_on_an_ended_tab():

@@ -6,6 +6,8 @@ gi.require_version("Vte", "2.91")
 import pytest
 from gi.repository import Gtk
 
+from gui_helpers import build_test_window
+
 from aterm.app import create_application
 from aterm.config import save_config
 from aterm.model import AppState, Group, Project, Terminal
@@ -114,10 +116,9 @@ def test_opening_a_file_while_the_grid_is_open_restores_the_terminals(tmp_path):
 
 
 def _built(tmp_path):
-    from aterm.app import build_window
 
     app, group, project = _app(tmp_path)
-    app.window = build_window(app)
+    app.window = build_test_window(app)
     app.navigator.select_project(project.id)
     return app, group, project
 

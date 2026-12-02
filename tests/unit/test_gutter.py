@@ -34,16 +34,33 @@ def test_the_gutter_follows_the_buffer_as_lines_are_added():
     buffer = view.get_buffer()
     buffer.set_text("one\ntwo\nthree")
     gutter = LineNumberGutter(view)
+    row = Gtk.Box()
+    row.add(gutter)
+    row.add(view)
+    window = Gtk.Window()
+    window.add(row)
+    window.show_all()
+    numbers = gutter.get_buffer()
+    changes = []
+    numbers.connect("changed", lambda *_: changes.append(True))
+    try:
+        assert numbers.get_text(numbers.get_start_iter(), numbers.get_end_iter(), True) == "1\n2\n3"
 
-    assert gutter.get_buffer().get_text(
-        gutter.get_buffer().get_start_iter(),
-        gutter.get_buffer().get_end_iter(),
-        True,
-    ) == "1\n2\n3"
+        buffer.insert(buffer.get_end_iter(), "!")
+        assert changes == []
 
-    buffer.insert(buffer.get_end_iter(), "\nfour")
+        buffer.insert(buffer.get_end_iter(), "\nfour")
+        assert numbers.get_line_count() == 4
+        changes.clear()
 
-    assert gutter.get_buffer().get_line_count() == 4
+        gutter.hide()
+        buffer.insert(buffer.get_end_iter(), "\nfive")
+        assert changes == []
+
+        gutter.show()
+        assert numbers.get_line_count() == 5
+    finally:
+        window.destroy()
 
 
 @needs_display
@@ -67,3 +84,8 @@ def test_the_gutter_is_clipped_so_it_cannot_dictate_window_height(tmp_path):
     assert horizontal == Gtk.PolicyType.NEVER
     assert vertical == Gtk.PolicyType.EXTERNAL
     assert tab.show_line_numbers() is True
+
+    tab.set_show_line_numbers(False)
+    tab.widget.show_all()
+    assert tab.show_line_numbers() is False
+    tab.destroy()

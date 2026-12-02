@@ -18,6 +18,48 @@ from aterm.tmux import TMUX_SERVER, create_session_argv, resolve_tmux_path
 
 
 @pytest.fixture
+def fifo_path(tmp_path):
+    path = tmp_path / "pipe"
+    os.mkfifo(path)
+    return path
+
+
+@pytest.fixture
+def zero_device_link(tmp_path):
+    path = tmp_path / "device.txt"
+    path.symlink_to("/dev/zero")
+    return path
+
+
+@pytest.fixture
+def make_read_only_file(tmp_path):
+    def create(text):
+        path = tmp_path / "locked.txt"
+        path.write_text(text, encoding="utf-8")
+        path.chmod(0o444)
+        return path
+
+    return create
+
+
+@pytest.fixture
+def hard_linked_file(tmp_path):
+    path = tmp_path / "shared.txt"
+    path.write_text("shared\n", encoding="utf-8")
+    other = tmp_path / "elsewhere.txt"
+    os.link(path, other)
+    return path, other
+
+
+@pytest.fixture
+def write_non_utf8_layout():
+    def write(path):
+        path.write_bytes(b"\xff\xfe")
+
+    return write
+
+
+@pytest.fixture
 def isolated_env(tmp_path, monkeypatch):
     """Point XDG_CONFIG_HOME and TMUX_TMPDIR at throwaway directories.
 

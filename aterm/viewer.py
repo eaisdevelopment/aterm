@@ -348,9 +348,10 @@ class ViewerTab:
         if content is not None:
             self._applying = True
             try:
-                self.text_view.get_buffer().set_text(content)
+                text_buffer.set_text(content)
             finally:
                 self._applying = False
+        text_buffer.set_modified(False)
 
         self.scrolled = Gtk.ScrolledWindow()
         self.scrolled.set_policy(
@@ -425,6 +426,7 @@ class ViewerTab:
             self.view_box.pack_start(self.gutter_scroller, False, False, 0)
             self.view_box.reorder_child(self.gutter_scroller, 0)
             self.gutter_scroller.show_all()
+            self.gutter_scroller.set_no_show_all(True)
             return
         if self.gutter_scroller is not None:
             self.gutter_scroller.set_visible(bool(show))
@@ -482,13 +484,26 @@ class ViewerTab:
             )
 
     def _refresh_dirty(self) -> None:
-        dirty = self._editable and self.text() != self._saved_text
+        dirty = self._editable and self.text_view.get_buffer().get_modified()
         if dirty == self._dirty:
             return
         self._dirty = dirty
         self.save_button.set_sensitive(dirty and not self._read_only_on_disk)
         if self._on_dirty_changed is not None:
             self._on_dirty_changed(dirty)
+
+    def _mark_saved(self, text: str) -> None:
+        """Set a saved boundary for dirtiness and the next undo group."""
+        self._saved_text = text
+        self.text_view.get_buffer().set_modified(False)
+        self._last_snapshot_at = 0.0
+        self._refresh_dirty()
+
+    def _snapshot_text(self) -> str:
+        """Use the saved string itself as the clean snapshot marker."""
+        if not self.text_view.get_buffer().get_modified():
+            return self._saved_text
+        return self.text()
 
     UNDO_LIMIT = 100
     # One snapshot per pause, not per keystroke: typing a word is one undo.
@@ -534,7 +549,7 @@ class ViewerTab:
         ):
             self._last_snapshot_at = now
             return
-        snapshot = self.text()
+        snapshot = self._snapshot_text()
         size = len(snapshot.encode("utf-8"))
         if size > UNDO_BYTES_LIMIT:
             # One snapshot larger than the whole budget cannot be kept without
@@ -556,7 +571,7 @@ class ViewerTab:
         """Restore the previous snapshot. False when there is nothing to undo."""
         if not self._undo_stack:
             return False
-        current = self.text()
+        current = self._snapshot_text()
         self._redo_stack.append(current)
         self._redo_sizes.append(len(current.encode("utf-8")))
         self._undo_sizes.pop()
@@ -567,7 +582,7 @@ class ViewerTab:
     def redo(self) -> bool:
         if not self._redo_stack:
             return False
-        text = self.text()
+        text = self._snapshot_text()
         self._undo_stack.append(text)
         self._undo_sizes.append(len(text.encode("utf-8")))
         self._redo_sizes.pop()
@@ -577,18 +592,21 @@ class ViewerTab:
 
     def _apply_edit_text(self, text: str) -> None:
         """Replace the buffer without touching the saved text or the monitor."""
+        buffer = self.text_view.get_buffer()
         self._applying = True
         try:
-            self.text_view.get_buffer().set_text(text)
+            buffer.set_text(text)
         finally:
             self._applying = False
         self._last_snapshot_at = 0.0
+        buffer.set_modified(text is not self._saved_text)
         self._refresh_dirty()
         self._set_status(None)
 
-    def _on_buffer_changed(self, _buffer) -> None:
+    def _on_buffer_changed(self, buffer) -> None:
         if self._applying:
             return
+        buffer.set_modified(True)
         self._refresh_dirty()
 
     def _on_save_clicked(self, _button) -> None:
@@ -640,6 +658,7 @@ class ViewerTab:
             )
         text = self.text()
         if text == self._saved_text and not force:
+            self._mark_saved(self._saved_text)
             return
         if not os.path.exists(self.path):
             # Recreating it would silently undo the deletion; Save As is the
@@ -704,11 +723,10 @@ class ViewerTab:
                     f"{os.path.dirname(target)}"
                 ) from exc
             raise
-        self._saved_text = text
         self._content = text.encode("utf-8")
         self._disk = disk_signature(self.path)
         self.conflict_pending = False
-        self._refresh_dirty()
+        self._mark_saved(text)
         self._set_status("Saved")
 
     def save_as(self, path: str | None) -> None:
@@ -729,11 +747,10 @@ class ViewerTab:
             mode = new_file_mode()
         write_text_atomic(target, text, mode)
         self._retarget(selected_path, target)
-        self._saved_text = text
         self._content = text.encode("utf-8")
         self._disk = disk_signature(target)
         self.conflict_pending = False
-        self._refresh_dirty()
+        self._mark_saved(text)
         self._set_status("Saved")
 
     def _current_mode(self) -> int | None:
@@ -910,7 +927,6 @@ class ViewerTab:
             )
             return False
         self._discard_pending = False
-        self._saved_text = text
         self._disk = disk_signature(self.path)
         self.conflict_pending = False
         self._apply_text(text)
@@ -934,14 +950,12 @@ class ViewerTab:
             self.text_view.get_buffer().set_text(text)
         finally:
             self._applying = False
-        self._saved_text = text
         # A reload replaces the buffer with the disk's truth, so the history of
         # the text it replaced no longer describes this document: keeping it
         # would let Ctrl+Z restore pre-reload content that an external writer
         # has already superseded (STB-11).
         self._clear_history()
-        self._last_snapshot_at = 0.0
-        self._refresh_dirty()
+        self._mark_saved(text)
         self.reload_count += 1
         upper = adjustment.get_upper()
         page = adjustment.get_page_size()
