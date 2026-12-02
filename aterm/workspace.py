@@ -68,23 +68,36 @@ class ProjectWorkspace:
 
 
 class Workspace(Gtk.Stack):
-    def __init__(self) -> None:
+    def __init__(self, *, on_add_project: Callable[[], None] | None = None) -> None:
         super().__init__()
         self._projects: dict[str, ProjectWorkspace] = {}
         self._visible_project_id: str | None = None
-        self._blank = Gtk.Label(
-            label="Select a project to open its terminal workspace"
-        )
-        self._blank.set_line_wrap(True)
-        self.add_named(self._blank, "none")
+        blank = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        blank.set_valign(Gtk.Align.CENTER)
+        blank.set_halign(Gtk.Align.CENTER)
+        blank.set_margin_start(16)
+        blank.set_margin_end(16)
+        message = Gtk.Label(label=(
+            "Select a project or add a project folder to get started."
+            if on_add_project is not None else
+            "Select a project to open its terminal workspace"
+        ))
+        message.set_line_wrap(True)
+        message.set_justify(Gtk.Justification.CENTER)
+        blank.pack_start(message, False, False, 0)
+        if on_add_project is not None:
+            add_project = Gtk.Button(label="Add Project", halign=Gtk.Align.CENTER)
+            add_project.connect("clicked", lambda *_: on_add_project())
+            blank.pack_start(add_project, False, False, 0)
+        self.add_named(blank, "none")
         self._grid = TerminalGrid(on_close=self.exit_grid)
         self._on_grid_exit = None
         self._on_reset = None
         self._grid_group = None
         self._focus_source_id = None
         self.add_named(self._grid, "grid")
-        self.set_visible_child_name("none")
         self.show_all()
+        self.set_visible_child_name("none")
 
     # ---- group grid ----------------------------------------------------
 

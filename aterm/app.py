@@ -36,7 +36,7 @@ from aterm.config import (  # noqa: E402
     resolve_config_path,
     save_config,
     secure_config_directory,
-    valid_config_backup,
+    valid_config_backups,
 )
 from aterm.deps import report_failures, run_checks  # noqa: E402
 from aterm.files import FileTree  # noqa: E402
@@ -126,6 +126,16 @@ APP_ID = "io.github.aterm.Aterm"
 WINDOW_TITLE = "ATerm"
 DEFAULT_WIDTH = 1000
 DEFAULT_HEIGHT = 700
+CONFIG_RECOVERY_URL = "https://github.com/eaisdevelopment/aterm#recovering-a-damaged-configjson-by-hand"
+
+
+def _ended_session_message(discovery: Discovery, note: str | None = None) -> str:
+    detail = "Session ended. It was not recovered."
+    if not discovery.server_present:
+        detail = f"ATerm could not find its tmux server. {detail}"
+    elif note:
+        detail = f"{note}. The session has ended."
+    return f"{detail} Use + to start a new terminal."
 
 
 def next_terminal_name(project: Project) -> str:
@@ -175,7 +185,7 @@ class AtermApplication(Gtk.Application):
         self.navigator = Navigator(
             self.on_project_selected, on_show_grid=self.show_group_grid
         )
-        self.workspace = Workspace()
+        self.workspace = Workspace(on_add_project=lambda: self.on_add_project())
         self.workspace.set_on_grid_exit(self._sync_add_terminal_button)
         self.workspace.set_on_reset(self._bump_generation)
         self.file_tree = FileTree(
@@ -232,21 +242,31 @@ class AtermApplication(Gtk.Application):
     def do_activate(self) -> None:  # noqa: N802 - GTK vfunc name
         if self.window is None:
             self._closing = False
-            secure_config_directory(self.config_path.parent)
             try:
                 self.state = load_config(self.config_path)
             except ConfigError as exc:
                 message = f"ATerm did not modify the file.\n\n{exc}"
-                backup = valid_config_backup(self.config_path)
-                if backup is not None:
-                    message += f"\n\nATerm can read the backup at {backup}."
+                backups = valid_config_backups(self.config_path)
+                if backups:
+                    copies = [
+                        f"{backup.path}\n"
+                        f"Version {backup.version} · Groups {backup.groups} · "
+                        f"Projects {backup.projects} · Terminals {backup.terminals} · "
+                        f"Outside layout {backup.outside_layout}"
+                        for backup in backups
+                    ]
+                    message += "\n\nReadable configuration copies\n" + "\n\n".join(copies)
+                else:
+                    message += "\n\nATerm found no readable configuration copies."
                 dialogs.show_error(
                     None,
                     "Cannot read configuration",
                     message,
+                    help_link=(CONFIG_RECOVERY_URL, "Configuration recovery guide"),
                 )
                 self.quit()
                 return
+            secure_config_directory(self.config_path.parent)
             icons.apply_default_icon()
             self.window = build_window(self)
             self.window.connect("destroy", self._on_window_destroyed)
@@ -1393,10 +1413,11 @@ class AtermApplication(Gtk.Application):
                     elif action is ReconcileAction.REATTACH:
                         existing.reattach()
                     elif action is ReconcileAction.ENDED:
+                        reason = _ended_session_message(discovery)
                         if existing is None:
-                            self._show_ended_terminal(project, terminal)
+                            self._show_ended_terminal(project, terminal, reason)
                         else:
-                            existing.show_ended("Session ended. It was not recovered.")
+                            existing.show_ended(reason)
                 except Exception as exc:  # noqa: BLE001 - one tab must not block the rest
                     dialogs.show_error(
                         self.window,
@@ -1437,11 +1458,11 @@ class AtermApplication(Gtk.Application):
         )
         self._add_terminal_tab(project, terminal, tab, reveal=False)
 
-    def _show_ended_terminal(self, project: Project, terminal: Terminal) -> None:
+    def _show_ended_terminal(self, project: Project, terminal: Terminal, reason: str) -> None:
         if self.workspace.tab_for(project.id, terminal.id) is not None:
             return
         tab = TerminalTab(project, terminal, self.tmux_path or "")
-        tab.show_ended("Session ended. It was not recovered.")
+        tab.show_ended(reason)
         self._add_terminal_tab(project, terminal, tab, reveal=False)
 
     # ---- group and project metadata ----------------------------------
@@ -2695,13 +2716,16 @@ class AtermApplication(Gtk.Application):
                 f"Session state could not be verified ({exc}).",
             )
             return False
-        if discovery.error:
+        live = discovery.is_live(terminal.session_name)
+        if discovery.error or (
+            not live and not discovery.definitely_ended(terminal.session_name)
+        ):
             tab.show_unknown(
                 reattach,
                 "Session state could not be verified. The session may still be running.",
             )
             return False
-        if discovery.is_live(terminal.session_name):
+        if live:
             if retry:
                 # Retry means "try again", not "show me a button to try again":
                 # the probe proved tmux answers, so attach now (STB-04 audit).
@@ -2715,10 +2739,7 @@ class AtermApplication(Gtk.Application):
                     message=message,
                 )
         else:
-            reason = "Session ended. It was not recovered."
-            if note:
-                reason = f"{note}. The session has ended."
-            tab.show_ended(reason)
+            tab.show_ended(_ended_session_message(discovery, note))
         if terminal.id in self._observations:
             self._queue_activity_refresh()
         self._clear_bar_if_recovered()

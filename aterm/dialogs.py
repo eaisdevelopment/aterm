@@ -97,7 +97,9 @@ def confirm_close(
     return response == Gtk.ResponseType.OK
 
 
-def show_error(parent, title: str, detail: str) -> None:
+def show_error(
+    parent, title: str, detail: str, *, help_link: tuple[str, str] | None = None
+) -> None:
     """Show a modal error dialog."""
     dialog = Gtk.MessageDialog(
         transient_for=parent,
@@ -108,6 +110,12 @@ def show_error(parent, title: str, detail: str) -> None:
         text=title,
         secondary_text=detail,
     )
+    if help_link is not None:
+        uri, label = help_link
+        link = Gtk.LinkButton.new_with_label(uri, label)
+        link.set_halign(Gtk.Align.START)
+        dialog.get_message_area().pack_start(link, False, False, 0)
+        link.show()
     dialog.run()
     dialog.destroy()
 
