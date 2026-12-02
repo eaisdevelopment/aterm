@@ -77,7 +77,7 @@ work. Milestone criterion numbers below follow the roadmap's order.
 | ARC-04 | Display-free SessionService | ARC-02, STB-06, STB-07 | Verify scope and completion against the roadmap. |
 | FEAT-01 | Chord policy with its named exception, the D8 real-keyboard row and F10 cleared inside a VTE (D-05) | — | Verify scope and completion against the roadmap. |
 | FEAT-02 | Cross-project switcher 'Go to Terminal...' on Ctrl+Shift+P (D-05) | FEAT-01, ARC-02, UX-13 | Verify scope and completion against the roadmap. |
-| FEAT-03 | Spec 009 history route: Shift+PgUp first, then the wheel (D-06) | RSH-01, STB-08, QLT-02, FEAT-01, SEC-13 | Verify scope and completion against the roadmap. |
+| FEAT-03 | Spec 009 history route: Shift+PgUp first, then the wheel (D-06) | RSH-01, STB-08, QLT-02, FEAT-01, SEC-13 | [Spec 009](../../specs/009-tmux-history/spec.md) records the approved H1 scope and constitution II and §5.3 amendments. A private tmux probe verified paging and exit at the live bottom. Native input verification follows implementation. |
 | QLT-09 | Acceptance table amendments beyond the comprehension rows: daily-loop rows and an Orca row (D-08) | QLT-50, QLT-06 | Verify scope and completion against the roadmap. |
 | RSH-02 | BEL check (code-free) before the attention decision (D-04) | — | Probe recorded. Follow up on the D-04 decision. [Evidence](../../tests/acceptance/rsh02-bel.md) |
 | DOC-50 | Draft spec 010 'Terminal ownership and recovery' for the owner (D-07) | ARC-01 | Verify scope and completion against the roadmap. |
@@ -160,7 +160,7 @@ work. Milestone criterion numbers below follow the roadmap's order.
 | D-03 | Decided 2026-11-30; ships in 0.2.1 (STB-10). Two sub-questions (unknown-liveness presentation; gate scoring of Load Without Saving) open for the owner before the 0.2.1 release run. |
 | D-04 | (a) and (b) at the first decision session after RSH-02 is recorded, or between sessions once it is; (c) after (a) ships; (d) revised 2026-12-02. |
 | D-05 | (2) decided 2026-11-30; (1) when spec 008 is ready (December 2026 session, or between sessions). |
-| D-06 | (a) decided 2026-11-30; the P1 or P2 placement follows the RSH-01 row; the spec 009 text and the amendment text are attached before implementation. (b) decided 2026-11-30; parked with no release slot. |
+| D-06 | (a) Approved 2026-11-30. [Spec 009](../../specs/009-tmux-history/spec.md) covers the H1 keyboard and wheel routes after the RSH-01 result. [Constitution II](../../.specify/memory/constitution.md#ii-tmux-owns-terminal-lifetime-the-gui-only-attaches) uses the next minor version, 2.4.0. [MVP §5.3](../specification/ATerm_MVP_Specification.md#53-interactive-behaviour) covers bounded tmux history. (b) Ctrl+B remains the prefix under the existing parked decision. |
 | D-07 | (a) decided 2026-11-30; (b) when DOC-50 is ready, by the March 2027 backstop or between sessions. |
 | D-08 | Comprehension rows decided 2026-11-30. Table F versus G and the remaining rows are recorded with QLT-50 and QLT-09. Line (b): proposed; confirm at the 0.2.1 sign-off. |
 | D-09 | (a), (b) and (c) decided 2026-11-30; (d) open. |

@@ -12,6 +12,9 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, Pango  # noqa: E402
 
+from aterm.state import TerminalState  # noqa: E402
+from aterm.terminal_status import apply_status  # noqa: E402
+
 CELL_LABEL_MAX = 60
 
 
@@ -80,6 +83,7 @@ class TerminalGrid(Gtk.Box):
         self._shape: tuple[int, int] | None = None
         self._size = (0, 0)
         self.cells: list[tuple[str, Gtk.Widget, Gtk.Widget]] = []
+        self._cell_status: dict[Gtk.Widget, Gtk.Label] = {}
 
         self.title_label = Gtk.Label(label="")
         self.title_label.set_xalign(0.0)
@@ -130,6 +134,7 @@ class TerminalGrid(Gtk.Box):
         for child in list(self.area.get_children()):
             self.area.remove(child)
         self.cells = []
+        self._cell_status.clear()
         self._shape = None
         if cells:
             for title, widget in cells:
@@ -150,7 +155,14 @@ class TerminalGrid(Gtk.Box):
         label.set_margin_end(6)
         label.set_margin_top(2)
         label.set_margin_bottom(2)
-        cell.pack_start(label, False, False, 0)
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        status = Gtk.Label()
+        status.set_no_show_all(True)
+        status.set_margin_end(6)
+        self._cell_status[widget] = status
+        header.pack_start(label, True, True, 0)
+        header.pack_end(status, False, False, 0)
+        cell.pack_start(header, False, False, 0)
         cell.pack_start(widget, True, True, 0)
         # A VTE that is unmapped and mapped again can come back without a draw
         # scheduled, which shows as an empty terminal. Ask for one explicitly,
@@ -158,6 +170,11 @@ class TerminalGrid(Gtk.Box):
         cell.connect("map", _redraw_on_map, widget)
         cell.show_all()
         return cell
+
+    def set_cell_state(self, widget: Gtk.Widget, state: TerminalState) -> None:
+        status = self._cell_status.get(widget)
+        if status is not None:
+            apply_status(status, state)
 
     def has_placeholder(self) -> bool:
         return not self.cells
