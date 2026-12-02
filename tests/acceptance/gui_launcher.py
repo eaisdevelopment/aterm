@@ -2,8 +2,8 @@
 
 On this stack, GApplication.run() and an explicit Gtk.init() stall before
 activation when the display is Xvfb, so this launcher initializes GTK through
-normal widget construction, registers the application, and calls the real
-do_activate() directly. The application object, window, tmux and terminal code
+normal widget construction, registers the application, and emits its activate
+signal. The application object, window, tmux and terminal code
 are unchanged.
 
 Run from the repository root:
@@ -15,6 +15,7 @@ Run from the repository root:
     python3 tests/acceptance/gui_launcher.py
 """
 
+import os
 import sys
 
 # A script run by hand has no pytest isolation; refuse to touch the owner's
@@ -26,18 +27,36 @@ require_isolated_environment(__file__)
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gtk
+from gi.repository import GLib, Gtk
 
 from aterm.app import create_application  # noqa: E402
 from aterm.tmux import resolve_tmux_path  # noqa: E402
 
 app = create_application(resolve_tmux_path())
-if not app.register(None):
-    print("ERROR: application registration failed", file=sys.stderr)
+if not app.register(None) or app.get_is_remote():
+    print("ERROR: application registration did not create a local instance", file=sys.stderr)
     raise SystemExit(1)
-app.do_activate()
+
+
+def check_smoke():
+    for dialog in Gtk.Window.list_toplevels():
+        if isinstance(dialog, Gtk.Dialog) and dialog.get_mapped():
+            print(f"ERROR: unexpected startup dialog: {dialog.get_title()}",
+                  file=sys.stderr, flush=True)
+            os._exit(1)
+    if app.window is not None and app.window.get_mapped() and not check_smoke.mapped:
+        print("window mapped", flush=True)
+        check_smoke.mapped = True
+    return GLib.SOURCE_CONTINUE
+
+
+check_smoke.mapped = False
+if sys.argv[1:] == ["--smoke"]:
+    # Schedule before activation so it also sees dialogs with nested main loops.
+    GLib.timeout_add(50, check_smoke)
+app.activate()
 if app.window is None:
-    print("ERROR: do_activate built no window", file=sys.stderr)
+    print("ERROR: activation built no window", file=sys.stderr)
     raise SystemExit(1)
 app.window.connect("destroy", lambda *_: Gtk.main_quit())
 Gtk.main()
