@@ -3,6 +3,7 @@
 import os
 import time
 from collections import deque
+from hashlib import blake2b
 
 import gi
 import pytest
@@ -87,11 +88,28 @@ def test_observer_filters_redraws_and_rebaselines_the_same_pane(
     def count(event):
         return sum(name == event for name, _ in events)
 
-    def update(raw):
+    def accepted_text_contains(expected):
+        observer = tab._activity_observer
+        frame = observer._frame if observer else None
+        if frame is None:
+            return False
+        for text in samples:
+            if frame.viewport:
+                text = text.lstrip("\n")
+            if expected not in text:
+                continue
+            digest = blake2b(text.encode("utf-8"), digest_size=16).digest()
+            if digest == frame.digest:
+                return True
+        return False
+
+    def update(raw, expected=None):
         previous = count("text")
         before = tab._activity_observer._frame if tab._activity_observer else None
         os.write(fifo_fd, raw)
-        if not _spin_until(lambda: count("text") > previous):
+        if not _spin_until(lambda: count("text") > previous and (
+            expected is None or accepted_text_contains(expected)
+        )):
             pytest.fail(
                 f"Expected text event for {raw!r}\n"
                 f"Previous screen {before!r}\n"
@@ -129,23 +147,26 @@ def test_observer_filters_redraws_and_rebaselines_the_same_pane(
             tab.state(), failures, exits, live_server.has_session(session),
             tab._vte.get_text_format(Vte.Format.TEXT), events,
         )
+        # An inherited frame can arrive after attach. Start the recolour
+        # scenario after the observer has accepted the fixture's own text.
+        assert _spin_until(lambda: accepted_text_contains("Ready")), list(samples)
         stays_quiet(lambda: None)
 
-        update(b"\rNew text")
+        update(b"\rNew text", "New text")
         stays_quiet(lambda: os.write(fifo_fd, b"\r\x1b[32mNew text\x1b[0m\r"))
         stays_quiet(lambda: os.write(fifo_fd, b"\x1b[1B"))
         stays_quiet(lambda: os.write(fifo_fd, b"\x1b[1A"))
         stays_quiet(lambda: window.resize(560, 310))
         stays_quiet(lambda: stack.set_visible_child_name("other"))
-        update(b"\rDifferent text while hidden")
+        update(b"\rDifferent text while hidden", "Different text while hidden")
         stays_quiet(lambda: stack.set_visible_child_name("terminal"))
 
-        update(b"\x1b[2J\x1b[H" + b"SAME\r\n" * 64)
+        update(b"\x1b[2J\x1b[H" + b"SAME\r\n" * 64, "SAME\nSAME")
         update(b"SAME\r\n")
         stays_quiet(lambda: os.write(fifo_fd, b"\x1b[1A\rSAME\x1b[1B\r"))
 
-        update(b"\x1b[?1049h\x1b[Htop\x1b[5;1Hwaiting\x1b[H")
-        update(b"\x1b[5;1Hworking\x1b[H")
+        update(b"\x1b[?1049h\x1b[Htop\x1b[5;1Hwaiting\x1b[H", "waiting")
+        update(b"\x1b[5;1Hworking\x1b[H", "working")
         stays_quiet(lambda: os.write(fifo_fd, b"\x1b[5;1Hworking\x1b[H"))
 
         result = live_server.run("detach-client", "-s", f"={session}")
