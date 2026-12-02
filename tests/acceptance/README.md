@@ -8,9 +8,8 @@ mandatory; supplemental S1–S3 verify the owner-approved behaviours.
 
 - Ubuntu desktop (X11 or Wayland). Record which display server was exercised.
 - Python 3, PyGObject, GTK 3, VTE 2.91, tmux.
-- This machine has no Xvfb, xdotool/ydotool/wtype, or clipboard tooling, so
-  clipboard, TUI input, and process survival cannot be automated. Do not report
-  a headless result as proof of those behaviours.
+- Record whether the input was physical or injected, and name the tool for
+  injected input. The row's acceptance conditions govern which runs count.
 
 ## Run
 
@@ -36,12 +35,30 @@ ATerm itself never runs `kill-server`; this is test-only cleanup.
 
 ## Recording
 
-Use `tests/acceptance/results.md`. For every row record:
+Save one JSON evidence file per candidate. Each element in the array uses
+the fields below.
 
-- Pass / fail / not run, and why.
-- The evidence observed (command, output, screenshot).
-- The display server used.
-- For C1–C3, the session names and foreground process identities compared.
+| Field | Value |
+| --- | --- |
+| `id` | Acceptance row ID, such as `C2` or `C-02` |
+| `result` | `pass`, `fail`, `assumed`, or `not-run` |
+| `commit`, `version` | Tested Git commit and ATerm version |
+| `display`, `input` | Display server (`X11` or `Wayland` for the release matrix) and input mechanism |
+| `artifact` | Evidence link or recorded reason for an unperformed row. For C1–C3, record the session names and foreground process identities compared. |
+| `paths` | List of repository-relative files or directories covered by the test |
+
+Run the verifier before sign-off. For a release, pass the same candidate and
+evidence to GitHub Actions' **release evidence** workflow and to the release
+process.
+
+```sh
+python3 tests/acceptance/summarise.py /path/to/evidence.json --release <candidate-sha> --gate
+```
+
+With `--gate`, every A–F and comprehension row needs a pass on X11 and native
+Wayland from the candidate itself. Each row pins the commit so later changes
+to covered paths can be detected in reports. [Historical results](results.md)
+retain earlier observations and their limits.
 
 A feature is not verified because a library is documented to support it. Report
 unverified external-agent cases (B4) explicitly.
