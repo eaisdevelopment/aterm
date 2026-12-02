@@ -146,11 +146,13 @@ class ActivityObserver:
             text, origin = self._never_mapped_text(columns, rows), None
         content = _screen_text(text)
         cursor_row = self._terminal.get_cursor_position().row
+        if self._viewport_ready:
+            content = content.lstrip("\n")
         if self._viewport_ready and origin is None:
             previous_origin = self._frame.origin if self._frame else None
             if (
                 previous_origin is not None
-                and _screen_text(self._text_at(previous_origin, columns, rows)) == content
+                and _screen_text(self._text_at(previous_origin, columns, rows)).lstrip("\n") == content
             ):
                 # On an unchanged screen the caret offset can lag a cursor
                 # move onto a blank line. The known range still identifies it.
@@ -234,6 +236,10 @@ class ActivityObserver:
                     and previous.origin is not None
                     and frame.origin > previous.origin
                     and frame.cursor_row > previous.cursor_row
+                    # The extra check is for an identical line appended at
+                    # the bottom of a full screen. A repaint around a cursor
+                    # higher in the screen can also shift VTE's coordinates.
+                    and frame.cursor_row == frame.origin + frame.dimensions[1] - 1
                 )
                 if frame.digest != previous.digest or scrolled:
                     self._report("text", now)

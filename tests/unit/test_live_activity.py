@@ -96,9 +96,14 @@ def test_observer_filters_redraws_and_rebaselines_the_same_pane(
         previous = count("text")
         before = tab._activity_observer._frame if tab._activity_observer else None
         action()
-        assert not _spin_until(lambda: count("text") > previous, timeout=0.4), (
-            events, before, tab._activity_observer._frame, list(samples),
-        )
+        if _spin_until(lambda: count("text") > previous, timeout=0.4):
+            pytest.fail(
+                f"Unexpected text event {events!r}\n"
+                f"Previous screen {before!r}\n"
+                f"Current screen {tab._activity_observer._frame!r}\n"
+                f"Sampled text {list(samples)!r}",
+                pytrace=False,
+            )
 
     try:
         for argv in (
