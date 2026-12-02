@@ -21,7 +21,6 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Vte", "2.91")
 from gi.repository import Gdk, Gio, GLib, Gtk, Vte  # noqa: E402
 
-from aterm import clipboard, filepaths, tabmenu  # noqa: E402
 from aterm import windowstate  # noqa: E402
 from aterm import dialogs  # noqa: E402
 from aterm import icons  # noqa: E402
@@ -101,14 +100,7 @@ from aterm.tmux import (  # noqa: E402
     run_metadata,
     session_gone,
 )
-from aterm.viewer import (  # noqa: E402
-    SaveConflictError,
-    SaveError,
-    SaveRefusedError,
-    ViewerError,
-    ViewerTab,
-    read_text_snapshot,
-)
+from aterm.viewer_controller import ViewerController  # noqa: E402
 from aterm.workspace import Workspace  # noqa: E402
 
 APP_ID = "io.github.aterm.Aterm"
@@ -167,10 +159,17 @@ class AtermApplication(Gtk.Application):
         self.workspace = Workspace()
         self.workspace.set_on_grid_exit(self._sync_add_terminal_button)
         self.workspace.set_on_reset(self._bump_generation)
-        self.file_tree = FileTree(
-            self.on_open_file, submit=self.file_runner.submit_callable
+        self.viewers = ViewerController(
+            self.workspace,
+            state=lambda: self.state,
+            window=lambda: self.window,
+            submit=self._run_file_background,
+            open_terminal_at=self.open_terminal_at,
+            is_closing=lambda: self._closing,
         )
-        self._pending_viewers: set[tuple[str, str]] = set()
+        self.file_tree = FileTree(
+            self.viewers.open_file, submit=self.file_runner.submit_callable
+        )
         self.add_project_button: Gtk.Button | None = None
         self.add_group_button: Gtk.Button | None = None
         self.add_terminal_button: Gtk.Button | None = None
@@ -236,7 +235,6 @@ class AtermApplication(Gtk.Application):
             icons.apply_default_icon()
             self.window = build_window(self)
             self.window.connect("destroy", self._on_window_destroyed)
-            self.window.connect("delete-event", self._on_window_delete)
             self.window.connect("configure-event", self._on_window_configure)
             self._restore_window_geometry()
             self.navigator.load(self.state)
@@ -693,7 +691,7 @@ class AtermApplication(Gtk.Application):
         # edits need the same guard as quitting and closing (PERS-01). The
         # guard runs before the config write: cancelling or a failed save must
         # leave both the buffers and the persisted layout alone.
-        if not self._confirm_dirty_viewers():
+        if not self.viewers.confirm_dirty():
             self._end_lifecycle("loading a layout")
             return False
 
@@ -706,7 +704,7 @@ class AtermApplication(Gtk.Application):
             return False
 
         self.workspace.reset()
-        self._pending_viewers.clear()
+        self.viewers.clear_pending()
         self._observations.clear()
         self.state = state
         self.state.selected_project_id = None
@@ -1205,7 +1203,7 @@ class AtermApplication(Gtk.Application):
                 "removing the project.",
             )
             return False
-        if not self._confirm_dirty_viewers(project_id):
+        if not self.viewers.confirm_dirty(project_id):
             return False
         restore = self._store.checkpoint()
         remove_project_metadata(self.state, project_id)
@@ -1498,132 +1496,6 @@ class AtermApplication(Gtk.Application):
         if path:
             self.add_project_path(path, group_id)
 
-    # ---- files and viewers -------------------------------------------
-
-    def on_open_file(self, path: str) -> None:
-        project_id = self.state.selected_project_id
-        project = find_project(self.state, project_id) if project_id else None
-        if project is None:
-            return
-        self._open_file_in(project, path)
-
-    def _open_file_in(self, project: Project, path: str) -> None:
-        """Open a file in a named project, regardless of the selection."""
-        key = os.path.abspath(path)
-        if self.workspace.tab_for_viewer(project.id, key) is not None:
-            self.workspace.show_viewer(project.id, key)
-            return
-        pending = (project.id, key)
-        if pending in self._pending_viewers:
-            return
-        self._pending_viewers.add(pending)
-        self._run_file_background(
-            lambda: read_text_snapshot(key),
-            self._finish_open_file,
-            project,
-            key,
-        )
-
-    def _finish_open_file(
-        self, future, project: Project, key: str
-    ) -> bool:
-        self._pending_viewers.discard((project.id, key))
-        if self._closing:
-            return False
-        if find_project(self.state, project.id) is None:
-            return False
-        callbacks = self._viewer_callbacks(project.id, key)
-        try:
-            snapshot = future.result()
-            tab = ViewerTab(key, snapshot.text, signature=snapshot.signature, **callbacks)
-        except ViewerError as exc:
-            tab = ViewerTab(key, None, status=str(exc), signature=exc.signature, **callbacks)
-        except Exception as exc:  # noqa: BLE001
-            tab = ViewerTab(key, None, status=f"Could not read file: {exc}", **callbacks)
-
-        if self.workspace.tab_for_viewer(project.id, key) is not None:
-            tab.destroy()
-            self.workspace.show_viewer(project.id, key)
-            return False
-
-        label = os.path.basename(key) or key
-        project_id = project.id
-        self.workspace.add_viewer(
-            project,
-            key,
-            tab,
-            label,
-            on_close=self.close_viewer,
-            reveal=project.id == self.state.selected_project_id,
-            on_context_menu=lambda event: self.show_viewer_menu(
-                project_id, key, event
-            ),
-        )
-        return False
-
-    def _viewer_callbacks(self, project_id: str, key: str) -> dict:
-        return {
-            "on_dirty_changed": lambda dirty: self.workspace.set_viewer_dirty(
-                project_id, key, dirty
-            ),
-            "on_save_requested": lambda: self.save_viewer(project_id, key),
-            "on_save_as_requested": lambda: self.save_viewer_as(project_id, key),
-        }
-
-    def _tab_of(self, project_id: str, key: str) -> ViewerTab | None:
-        tab = self.workspace.tab_for_viewer(project_id, key)
-        return tab if isinstance(tab, ViewerTab) else None
-
-    def save_viewer(self, project_id: str, key: str) -> bool:
-        """Save one viewer. Returns False when the user cancelled or it failed."""
-        tab = self._tab_of(project_id, key)
-        if tab is None:
-            return True
-        try:
-            tab.save()
-        except SaveConflictError:
-            choice = dialogs.ask_conflict(self.window, tab.path)
-            if choice == "reload":
-                tab.reload(discard_edits=True)
-                return True
-            if choice != "overwrite":
-                return False
-            try:
-                tab.save(force=True)
-            except SaveError as exc:
-                dialogs.show_error(self.window, "Could not save file", str(exc))
-                return False
-        except SaveRefusedError as exc:
-            dialogs.show_error(self.window, "This file cannot be saved", str(exc))
-            return False
-        except SaveError as exc:
-            dialogs.show_error(self.window, "Could not save file", str(exc))
-            return False
-        return True
-
-    def save_viewer_as(self, project_id: str, key: str) -> bool:
-        tab = self._tab_of(project_id, key)
-        if tab is None:
-            return True
-        path = dialogs.ask_save_path(self.window, tab.path)
-        if path is None:
-            return False
-        try:
-            tab.save_as(path)
-        except SaveError as exc:
-            dialogs.show_error(self.window, "Could not save file", str(exc))
-            return False
-        # The tab is keyed by its path, so a tab saved elsewhere must be replaced
-        # by one registered under the new path; otherwise the old path keeps
-        # handing back a tab that now edits a different file.
-        project = find_project(self.state, project_id)
-        if project is not None:
-            self.workspace.remove_viewer(project_id, key)
-            self._open_file_in(project, path)
-        return True
-
-    # ---- file-tab context menu ---------------------------------------
-
     # ---- exit, about --------------------------------------------------
 
     def on_quit(self) -> None:
@@ -1714,7 +1586,7 @@ class AtermApplication(Gtk.Application):
             self._end_lifecycle("closing every terminal session")
             return False
         # Unsaved edits must be answered for before anything is destroyed.
-        if not self._confirm_dirty_viewers():
+        if not self.viewers.confirm_dirty():
             self._end_lifecycle("closing every terminal session")
             return False
         # The set the user confirmed must still be the set that dies: a load, a
@@ -1781,178 +1653,6 @@ class AtermApplication(Gtk.Application):
         self._closing = True
         self.window.destroy()
         return False
-
-    def show_viewer_menu(self, project_id: str, key: str, event) -> None:
-        """Right-click menu for one file tab."""
-        tab = self._tab_of(project_id, key)
-        project = find_project(self.state, project_id)
-        if tab is None or project is None:
-            return
-        others = any(
-            other_project == project_id and other_key != key
-            for other_project, other_key, _tab in self.workspace.viewer_entries()
-        )
-        actions = tabmenu.actions_for(
-            editable=tab.is_editable(),
-            dirty=tab.is_dirty(),
-            exists=os.path.exists(tab.path),
-            line_numbers=tab.show_line_numbers(),
-            has_other_tabs=others,
-        )
-        menu = Gtk.Menu()
-        menu.attach_to_widget(self.window, None)
-        for action in actions:
-            if action.separator_before:
-                menu.append(Gtk.SeparatorMenuItem())
-            if action.checkable:
-                item = Gtk.CheckMenuItem(label=action.label)
-                item.set_active(action.checked)
-            else:
-                item = Gtk.MenuItem(label=action.label)
-            item.set_sensitive(action.enabled)
-            item.connect(
-                "activate",
-                lambda _item, action_id=action.id: self.run_viewer_action(
-                    project_id, key, action_id
-                ),
-            )
-            menu.append(item)
-        menu.show_all()
-        menu.popup_at_pointer(event)
-
-    def run_viewer_action(
-        self, project_id: str, key: str, action_id: str
-    ) -> bool:
-        """Run one file-tab menu action. False when it was refused or failed."""
-        tab = self._tab_of(project_id, key)
-        project = find_project(self.state, project_id)
-        if tab is None or project is None:
-            return False
-        path = tab.path
-        if action_id == tabmenu.COPY_FILE_NAME:
-            clipboard.copy_text(filepaths.file_name(path))
-        elif action_id == tabmenu.COPY_RELATIVE:
-            clipboard.copy_text(filepaths.relative_path(path, project.path))
-        elif action_id == tabmenu.COPY_ABSOLUTE:
-            clipboard.copy_text(path)
-        elif action_id == tabmenu.COPY_DIRECTORY:
-            clipboard.copy_text(filepaths.directory(path))
-        elif action_id == tabmenu.COPY_URI:
-            clipboard.copy_text(filepaths.file_uri(path))
-        elif action_id == tabmenu.COPY_TEXT:
-            clipboard.copy_text(tab.text())
-        elif action_id == tabmenu.SAVE:
-            return self.save_viewer(project_id, key)
-        elif action_id == tabmenu.SAVE_AS:
-            return self.save_viewer_as(project_id, key)
-        elif action_id == tabmenu.RELOAD:
-            tab.reload()
-        elif action_id == tabmenu.DISCARD_RELOAD:
-            if dialogs.confirm(
-                self.window,
-                "Discard changes?",
-                f"Your edits to {filepaths.file_name(path)} will be replaced by "
-                "the copy on disk.",
-                "Discard and Reload",
-            ):
-                tab.reload(discard_edits=True)
-        elif action_id == tabmenu.REVEAL:
-            self._launch_uri(filepaths.file_uri(filepaths.directory(path)), "the file manager")
-        elif action_id == tabmenu.OPEN_EXTERNAL:
-            self._launch_uri(filepaths.file_uri(path), "an external editor")
-        elif action_id == tabmenu.OPEN_TERMINAL:
-            self.open_terminal_at(filepaths.directory(path))
-        elif action_id == tabmenu.FILE_INFO:
-            self._show_file_info(project, tab)
-        elif action_id == tabmenu.LINE_NUMBERS:
-            tab.set_show_line_numbers(not tab.show_line_numbers())
-        elif action_id == tabmenu.CLOSE_TAB:
-            return self.close_viewer(project, key)
-        elif action_id == tabmenu.CLOSE_OTHERS:
-            self.close_other_viewers(project_id, key)
-        return True
-
-    def _launch_uri(self, uri: str, what: str) -> None:
-        try:
-            Gio.AppInfo.launch_default_for_uri(uri, None)
-        except GLib.Error as exc:
-            dialogs.show_error(self.window, f"Could not open {what}", exc.message)
-
-    def _show_file_info(self, project: Project, tab) -> None:
-        path = tab.path
-        try:
-            info = os.stat(path)
-        except OSError as exc:
-            dialogs.show_error(
-                self.window,
-                "File unavailable",
-                f"{path}: {exc.strerror or exc}",
-            )
-            return
-        is_link = os.path.islink(path)
-        dialogs.show_info(
-            self.window,
-            filepaths.file_name(path),
-            filepaths.format_info(
-                absolute=path,
-                relative=filepaths.relative_path(path, project.path),
-                size=info.st_size,
-                modified=info.st_mtime,
-                mode=info.st_mode,
-                editable=tab.is_editable(),
-                is_link=is_link,
-                link_target=os.readlink(path) if is_link else None,
-                writable=os.access(path, os.W_OK),
-                hard_links=info.st_nlink,
-            ),
-        )
-
-    def close_other_viewers(self, project_id: str, key: str) -> None:
-        """Close the project's other file tabs, keeping this one."""
-        others = [
-            (other_project, other_key)
-            for other_project, other_key, _tab in list(self.workspace.viewer_entries())
-            if other_project == project_id and other_key != key
-        ]
-        for other_project, other_key in others:
-            project = find_project(self.state, other_project)
-            if project is None:
-                continue
-            if not self.close_viewer(project, other_key):
-                break
-
-    def _confirm_dirty_viewers(self, project_id: str | None = None) -> bool:
-        """Ask about every unsaved viewer. True means it is fine to proceed."""
-        for viewer_project, key, tab in list(self.workspace.viewer_entries()):
-            if project_id is not None and viewer_project != project_id:
-                continue
-            if not isinstance(tab, ViewerTab) or not tab.is_dirty():
-                continue
-            choice = dialogs.ask_save_changes(
-                self.window, os.path.basename(tab.path) or tab.path
-            )
-            if choice == "cancel":
-                return False
-            if choice == "save" and not self.save_viewer(viewer_project, key):
-                return False
-        return True
-
-    def _on_window_delete(self, *_args) -> bool:
-        return not self._confirm_dirty_viewers()
-
-    def close_viewer(self, project: Project, key: str) -> bool:
-        """Close a viewer tab. False means the user cancelled or a save failed."""
-        tab = self._tab_of(project.id, key)
-        if tab is not None and tab.is_dirty():
-            choice = dialogs.ask_save_changes(
-                self.window, os.path.basename(tab.path) or tab.path
-            )
-            if choice == "cancel":
-                return False
-            if choice == "save" and not self.save_viewer(project.id, key):
-                return False
-        self.workspace.remove_viewer(project.id, key)
-        return True
 
     # ---- add terminal -------------------------------------------------
 
@@ -2810,6 +2510,7 @@ def _route_terminal_f10(window: Gtk.Window, event: Gdk.EventKey) -> bool:
 def build_window(app: AtermApplication) -> Gtk.ApplicationWindow:
     """Build the single primary window: navigator | files, and the workspace."""
     window = Gtk.ApplicationWindow(application=app, title=WINDOW_TITLE)
+    window.connect("delete-event", lambda *_: not app.viewers.confirm_dirty())
     window.set_default_size(DEFAULT_WIDTH, DEFAULT_HEIGHT)
     window.connect("key-press-event", _route_terminal_f10)
 

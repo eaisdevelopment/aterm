@@ -93,7 +93,7 @@ def main() -> None:
                     ).strip()
 
                 original_pane = pane_identity()
-                app.on_open_file(path)
+                app.viewers.open_file(path)
                 check("viewer.opened", until(lambda: app.workspace.tab_for_viewer(project.id, path) is not None))
                 viewer = app.workspace.tab_for_viewer(project.id, path)
                 check("viewer.initial", viewer.text() == "original\n"
@@ -180,7 +180,7 @@ def main() -> None:
 
                 monitor = viewer._monitor
                 reloads = viewer.reload_count
-                check("E5.closed", app.close_viewer(project, path))
+                check("E5.closed", app.viewers.close(project, path))
                 target.write_text("viewer closed\n", encoding="utf-8")
                 check("E5.watch-released", monitor is not None and monitor.is_cancelled()
                       and not until(lambda: viewer.reload_count != reloads, duration=0.3)

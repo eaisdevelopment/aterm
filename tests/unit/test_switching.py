@@ -1,17 +1,20 @@
 import gi
 
+gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 
 gi.require_version("Vte", "2.91")
 
 import pytest
-from gi.repository import Gtk
+from gi.repository import Gdk, Gtk
 
 from gui_helpers import build_test_window, wait_for_listed_file
+from tests.waiting import iterate_gtk, wait_until
 
 import aterm.app as app_module
 from aterm.app import create_application
 from aterm.config import save_config
+from aterm.files import COL_PATH
 from aterm.model import AppState, Group, Project, Terminal
 
 def _display_available() -> bool:
@@ -166,26 +169,52 @@ def test_switching_projects_does_not_call_tmux(tmp_path, monkeypatch):
 
     assert calls == []
 
+def _open_listed_file(app, project_id, path):
+    assert wait_for_listed_file(app, path)
+    row = next(row for row in app.file_tree.store if row[COL_PATH] == path)
+    view = app.file_tree.view
+    view.row_activated(row.path, view.get_column(0))
+    assert wait_until(
+        lambda: app.workspace.tab_for_viewer(project_id, path) is not None,
+        timeout=3, iterate=iterate_gtk,
+    )
+    return app.workspace.tab_for_viewer(project_id, path)
+
+
 def test_switching_away_and_back_keeps_viewer_tabs(tmp_path):
     app, project1, project2 = _app(tmp_path)
     path = project1.path + "/readme.txt"
     with open(path, "w", encoding="utf-8") as handle:
         handle.write("hello")
 
-    app.on_project_selected("p_1")
-    app.on_open_file(path)
-    from gi.repository import GLib
+    app.on_project_selected(project1.id)
+    tab = _open_listed_file(app, project1.id, path)
 
-    loop = GLib.MainLoop()
-    GLib.timeout_add(600, loop.quit)
-    loop.run()
-    key = __import__("os").path.abspath(path)
-    assert app.workspace.tab_for_viewer("p_1", key) is not None
+    app.on_project_selected(project2.id)
+    assert app.workspace.tab_for_viewer(project1.id, path) is tab
+    app.on_project_selected(project1.id)
+    assert app.workspace.tab_for_viewer(project1.id, path) is tab
 
-    app.on_project_selected("p_2")
-    assert app.workspace.tab_for_viewer("p_1", key) is not None
-    app.on_project_selected("p_1")
-    assert app.workspace.tab_for_viewer("p_1", key) is not None
+
+def test_window_delete_is_blocked_when_a_dirty_viewer_cancels(tmp_path, monkeypatch):
+    app, project, _other = _app(tmp_path)
+    path = project.path + "/notes.txt"
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write("original")
+    window = build_test_window(app)
+    app.window = window
+    try:
+        app.on_project_selected(project.id)
+        tab = _open_listed_file(app, project.id, path)
+        buffer = tab.text_view.get_buffer()
+        buffer.insert(buffer.get_end_iter(), "unsaved")
+        monkeypatch.setattr(app_module.dialogs, "ask_save_changes", lambda *_: "cancel")
+
+        assert window.emit("delete-event", Gdk.Event.new(Gdk.EventType.DELETE))
+        assert tab.is_dirty()
+    finally:
+        window.destroy()
+
 
 def _focus_counts(app, project1, project2):
     tab1 = FakeTab()
@@ -369,3 +398,16 @@ def test_a_click_then_an_arrow_key_does_not_hand_focus_to_a_terminal(tmp_path):
 
     assert tab2.focus_count == 0
     assert tab1.focus_count == 0
+
+
+def test_open_terminal_at_refuses_a_missing_directory(tmp_path, monkeypatch):
+    app, _project, _other = _app(tmp_path)
+    missing = str(tmp_path / "does-not-exist")
+    errors = []
+    monkeypatch.setattr(
+        app_module.dialogs, "show_error", lambda _parent, title, detail: errors.append((title, detail))
+    )
+
+    app.open_terminal_at(missing)
+
+    assert errors == [("Directory unavailable", f"{missing} is not an accessible directory.")]
