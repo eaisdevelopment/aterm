@@ -15,6 +15,21 @@ from pathlib import Path
 DEFAULT_MODE = 0o600
 
 
+def _read_umask() -> int:
+    """Capture the process umask once when persistence is initialized."""
+    value = os.umask(0)
+    os.umask(value)
+    return value
+
+
+UMASK = _read_umask()
+
+
+def new_file_mode(base: int = 0o666) -> int:
+    """Mode for a file this process creates: ``base`` minus the umask."""
+    return base & ~UMASK
+
+
 def fsync_directory(directory) -> None:
     """Best-effort directory fsync so a rename survives a crash."""
     try:
@@ -41,6 +56,8 @@ def write_atomic(
     Raises :class:`OSError` on failure; the previous file is left intact and no
     temporary file is left behind.
     """
+    # Replace the named directory entry. The viewer passes a resolved target
+    # for a file explicitly opened or chosen by the operator.
     target = Path(path)
     directory = target.parent
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
