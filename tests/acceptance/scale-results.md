@@ -3,7 +3,7 @@
 Measured on 2026-12-02 under isolated X11 (Xvfb). The baseline is
 `v0.2.1` at `8e294a109fa494e5ade0fe2e446fbee68e2bc03c`. H1 preflight
 ran at `de2d49b7ea35956e7252a7d930bab94132d93806`, whose application
-code matches `1edd872`. The release-candidate run is still due.
+code matches `1edd872`.
 
 [The scale runner](measure_scale.py) starts four projects with the same number
 of private tmux sessions per project. Startup runs from importing the GUI
@@ -26,6 +26,34 @@ prints twice per second. All sessions were attached in every sample.
 | H1 preflight | 24 | streaming | 715.3 | 0.7 | 44.0 | 126.4 / 7.8 | 2.5 / 3.0 |
 | H1 preflight | 48 | idle | 794.7 | 1.5 | 56.7 | 129.5 / 11.1 | 1.5 / 0.5 |
 | H1 preflight | 48 | streaming | 709.7 | 1.2 | 55.6 | 129.9 / 11.2 | 5.5 / 10.5 |
+
+## 0.3.0 candidate measurements
+
+Measured on 2026-12-02 under isolated X11 using v0.2.1 at `8e294a1`
+and the 0.3.0 candidate at `4755e73`. Both series used the same runner
+in the same test window. All sessions were attached. Each row is a
+single-run observation.
+
+| Revision | Attached | Output | Startup ms | Median switch ms | Max switch ms | GUI / tmux RSS MiB | GUI / tmux CPU % |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 0.2.1 | 12 | idle | 2138.1 | 5.0 | 65.0 | 122.4 / 6.1 | 1.0 / 0.5 |
+| 0.3.0 | 12 | idle | 2064.2 | 4.2 | 91.9 | 125.0 / 6.1 | 1.0 / 0.0 |
+| 0.2.1 | 12 | streaming | 2302.2 | 2.4 | 139.2 | 122.6 / 6.2 | 2.0 / 1.5 |
+| 0.3.0 | 12 | streaming | 2800.7 | 4.1 | 91.2 | 125.3 / 6.2 | 1.5 / 1.0 |
+| 0.2.1 | 24 | idle | 2190.3 | 7.7 | 95.3 | 123.8 / 7.8 | 1.5 / 0.0 |
+| 0.3.0 | 24 | idle | 2040.4 | 6.8 | 95.1 | 126.4 / 7.9 | 1.0 / 0.0 |
+| 0.2.1 | 24 | streaming | 2483.1 | 4.0 | 152.1 | 124.4 / 7.8 | 2.5 / 3.0 |
+| 0.3.0 | 24 | streaming | 2673.7 | 7.3 | 85.3 | 127.1 / 7.8 | 3.0 / 3.0 |
+| 0.2.1 | 48 | idle | 3070.0 | 3.9 | 186.6 | 126.6 / 10.9 | 1.5 / 1.0 |
+| 0.3.0 | 48 | idle | 2756.9 | 6.0 | 90.0 | 129.6 / 11.1 | 2.5 / 3.0 |
+| 0.2.1 | 48 | streaming | 3538.7 | 11.5 | 174.8 | 128.4 / 11.2 | 5.0 / 8.0 |
+| 0.3.0 | 48 | streaming | 3262.9 | 6.2 | 128.9 | 131.2 / 11.3 | 5.5 / 9.0 |
+
+In the 48-session streaming run, startup measured 3.26 s, median project
+switching 6.2 ms, and GUI memory 131.2 MiB. The baseline measured
+3.54 s, 11.5 ms and 128.4 MiB in the same workload. Startup and
+switching varied across the other cases. GUI memory was consistently
+higher by about 2.5 to 3 MiB in these samples.
 
 Run one case on each revision under the private environment described in the
 [acceptance instructions](README.md). Set `PYTHONPATH` to the checkout being
