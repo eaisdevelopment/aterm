@@ -2219,6 +2219,7 @@ class AtermApplication(Gtk.Application):
     def _add_terminal_tab(
         self, project: Project, terminal: Terminal, tab: TerminalTab, *, reveal: bool
     ) -> None:
+        tab.history_submit = lambda argv: self.runner.submit(argv, timeout=0.75)
         self.workspace.add_terminal(
             project,
             terminal,
