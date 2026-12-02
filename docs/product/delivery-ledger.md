@@ -80,7 +80,7 @@ work. Milestone criterion numbers below follow the roadmap's order.
 | FEAT-03 | Spec 009 history route: Shift+PgUp first, then the wheel (D-06) | RSH-01, STB-08, QLT-02, FEAT-01, SEC-13 | Verify scope and completion against the roadmap. |
 | QLT-09 | Acceptance table amendments beyond the comprehension rows: daily-loop rows and an Orca row (D-08) | QLT-50, QLT-06 | Verify scope and completion against the roadmap. |
 | RSH-02 | BEL check (code-free) before the attention decision (D-04) | — | Probe recorded. Follow up on the D-04 decision. [Evidence](../../tests/acceptance/rsh02-bel.md) |
-| DOC-50 | Draft spec 010 'Terminal ownership and recovery' for the owner (D-07) | ARC-01 | Verify scope and completion against the roadmap. |
+| DOC-50 | Draft spec 010 'Terminal ownership and recovery' for the owner (D-07) | ARC-01 | [Draft spec 010](../../specs/010-terminal-ownership/spec.md), plan and tasks cover the FR-4 amendment, schema bump and same-pane acceptance. Spec Kit analysis mapped 13 requirements and acceptance criteria to nine tasks. D-07(b) pending. |
 | UX-11 | Clipboard contract changes: Ctrl+Shift+C copies; stale-selection clearing only if approved (D-12) | RSH-01, FEAT-01 | Verify scope and completion against the roadmap. |
 | REL-03 | 0.3.0 release gate | REL-01, REL-08, ARC-01, STB-12, ARC-05, QLT-04, QLT-05, QLT-06, ARC-02, ARC-04, UX-12, PRF-01, DOC-50, RSH-02 | Verify scope and completion against the roadmap. |
 
@@ -91,7 +91,7 @@ work. Milestone criterion numbers below follow the roadmap's order.
 | H1.3 | Consistent terminal state | Audit against the full criterion in the roadmap. |
 | H1.4 | Approved terminal switcher and D8 | Audit against the full criterion in the roadmap. |
 | H1.5 | Spec 009 history route | Audit against the full criterion in the roadmap. |
-| H1.6 | Spec 010 proposal | Audit against the full criterion in the roadmap. |
+| H1.6 | Spec 010 proposal | DOC-50 draft and Spec Kit coverage verified. Owner decision D-07(b) pending. |
 | H1.7 | BEL check and D-04 decision | Audit against the full criterion in the roadmap. |
 | H1.8 | 0.3.0 release gates and measurements | Audit against the full criterion in the roadmap. |
 
