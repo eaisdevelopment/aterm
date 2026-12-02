@@ -20,12 +20,13 @@ import gi
 gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 gi.require_version("Vte", "2.91")
-from gi.repository import Gdk, Gio, GLib, Gtk, Vte  # noqa: E402
+from gi.repository import Gdk, Gio, GLib, Gtk, Pango, Vte  # noqa: E402
 
 from aterm import clipboard, filepaths, tabmenu  # noqa: E402
 from aterm import windowstate  # noqa: E402
 from aterm import dialogs  # noqa: E402
 from aterm import icons  # noqa: E402
+from aterm.accessibility import announce  # noqa: E402
 from aterm.activity import (  # noqa: E402
     IDLE_PROMPT, ActivityBadge, ActivityRow, ActivityStatus, Observation,
 )
@@ -87,7 +88,7 @@ from aterm.sets import (  # noqa: E402
 )
 from aterm.state import StateStore, TerminalState  # noqa: E402
 from aterm.terminal import TerminalTab  # noqa: E402
-from aterm.terminal_status import summary as terminal_status_summary  # noqa: E402
+from aterm.terminal_status import state_name, summary as terminal_status_summary  # noqa: E402
 from aterm.tmux import (  # noqa: E402
     AsyncRunner,
     CommandResult,
@@ -190,6 +191,8 @@ class AtermApplication(Gtk.Application):
         self.refresh_files_button: Gtk.Button | None = None
         self._creating = False
         self._creating_terminals: set[str] = set()
+        self._reconnect_summary: set[str] = set()
+        self._reconnect_summary_source: int | None = None
         self._closing = False
         self._observations: dict[str, Observation] = {}
         self._activity_dashboard: ActivityDashboard | None = None
@@ -403,6 +406,8 @@ class AtermApplication(Gtk.Application):
             return
         button.set_sensitive(True)
         button.set_label(f"+ in {project.name}")
+        if isinstance(label := button.get_child(), Gtk.Label):
+            label.set_ellipsize(Pango.EllipsizeMode.END)
         self._set_add_terminal_tooltip(f"New terminal in {project.name}")
 
     def on_project_selected(
@@ -498,6 +503,9 @@ class AtermApplication(Gtk.Application):
             del self._observations[terminal_id]
         badges: dict[str, ActivityBadge] = {}
         for row in rows:
+            self.workspace.set_terminal_activity(
+                row.project_id, row.terminal_id, row.status.label
+            )
             if row.project_id not in badges:
                 badges[row.project_id] = ActivityBadge(row.status, row.terminal_name)
         self.navigator.set_activity_badges(badges)
@@ -613,6 +621,7 @@ class AtermApplication(Gtk.Application):
         else:
             self._observations.pop(terminal_id, None)
             tab.set_activity_monitor(None)
+            self.workspace.set_terminal_activity(project_id, terminal_id, None)
 
     def set_terminal_monitor(self, terminal_id: str, enabled: bool) -> bool:
         live = find_terminal(self.state, terminal_id)
@@ -1013,6 +1022,7 @@ class AtermApplication(Gtk.Application):
     def _bump_generation(self) -> None:
         """Invalidate every completion that belongs to the previous world."""
         self._store.bump_generation()
+        self._reconnect_summary.clear()
         if self._recovery_dialog is not None:
             self._recovery_dialog.destroy()
         if self._marked_dialog is not None:
@@ -1375,6 +1385,7 @@ class AtermApplication(Gtk.Application):
 
     def _reconcile(self, discovery) -> None:
         """Build a tab per configured terminal; ``None`` means unverified."""
+        restored = set()
         for project in iter_projects(self.state):
             for terminal in project.terminals:
                 existing = self.workspace.tab_for(project.id, terminal.id)
@@ -1386,6 +1397,8 @@ class AtermApplication(Gtk.Application):
                         tab_state,
                         terminal.id in self._creating_terminals,
                     )
+                    if action is not None:
+                        restored.add(terminal.id)
                     if action is ReconcileAction.UNKNOWN:
                         self._show_unknown_terminal(project, terminal)
                     elif action is ReconcileAction.ATTACH:
@@ -1413,6 +1426,38 @@ class AtermApplication(Gtk.Application):
         # nothing to clear and keeps its own bar.
         if discovery is not None and not discovery.error:
             self._clear_bar_if_recovered()
+        self._reconnect_summary.update(restored)
+        self._queue_reconnect_summary()
+
+    def _queue_reconnect_summary(self) -> None:
+        if (
+            self.window is not None
+            and self._reconnect_summary
+            and self._reconnect_summary_source is None
+        ):
+            self._reconnect_summary_source = GLib.idle_add(self._announce_reconnect_summary)
+
+    def _announce_reconnect_summary(self) -> bool:
+        self._reconnect_summary_source = None
+        if self._closing:
+            self._reconnect_summary.clear()
+            return GLib.SOURCE_REMOVE
+        states = self._store.terminal_states
+        counts = Counter(
+            states.get(terminal_id, TerminalState.UNKNOWN)
+            for terminal_id in self._reconnect_summary
+            if self._store.terminal(terminal_id) is not None
+        )
+        if TerminalState.CONNECTING in counts:
+            return GLib.SOURCE_REMOVE
+        self._reconnect_summary.clear()
+        if counts:
+            detail = ", ".join(
+                f"{counts[state]} {state_name(state).lower()}"
+                for state in TerminalState if counts[state]
+            )
+            announce(self.window, f"Terminal reconnect. {detail}.")
+        return GLib.SOURCE_REMOVE
 
     def _clear_bar_if_recovered(self) -> None:
         """Retire the warning only when every tab has left the Unknown state."""
@@ -1502,7 +1547,10 @@ class AtermApplication(Gtk.Application):
                 raise KeyError(f"unknown project: {project_id}")
             project.rename(name)
 
-        return self._mutate_and_save(mutate, project_id)
+        if not self._mutate_and_save(mutate, project_id):
+            return False
+        self.workspace.refresh_project_accessibility(project_id)
+        return True
 
     def move_group(self, group_id: str, offset: int) -> bool:
         restore = self._store.checkpoint()
@@ -1922,13 +1970,13 @@ class AtermApplication(Gtk.Application):
             try:
                 tab.save(force=True)
             except SaveError as exc:
-                dialogs.show_error(self.window, "Could not save file", str(exc))
+                self._show_save_error("Could not save file", exc)
                 return False
         except SaveRefusedError as exc:
-            dialogs.show_error(self.window, "This file cannot be saved", str(exc))
+            self._show_save_error("This file cannot be saved", exc)
             return False
         except SaveError as exc:
-            dialogs.show_error(self.window, "Could not save file", str(exc))
+            self._show_save_error("Could not save file", exc)
             return False
         return True
 
@@ -1942,7 +1990,7 @@ class AtermApplication(Gtk.Application):
         try:
             tab.save_as(path)
         except SaveError as exc:
-            dialogs.show_error(self.window, "Could not save file", str(exc))
+            self._show_save_error("Could not save file", exc)
             return False
         # The tab is keyed by its path, so a tab saved elsewhere must be replaced
         # by one registered under the new path; otherwise the old path keeps
@@ -1952,6 +2000,11 @@ class AtermApplication(Gtk.Application):
             self.workspace.remove_viewer(project_id, key)
             self._open_file_in(project, path)
         return True
+
+    def _show_save_error(self, title: str, error: Exception) -> None:
+        detail = str(error)
+        announce(self.window, f"{title}. {detail}", urgent=True)
+        dialogs.show_error(self.window, title, detail)
 
     # ---- file-tab context menu ---------------------------------------
 
@@ -2547,6 +2600,7 @@ class AtermApplication(Gtk.Application):
             self._queue_activity_refresh()
 
     def _sync_terminal_overview(self) -> None:
+        self._queue_reconnect_summary()
         visible_states = self._store.terminal_states
         summaries = {}
         any_marked = False

@@ -43,6 +43,8 @@ def test_group_rows_carry_the_grid_icon_and_projects_do_not():
 
     assert navigator.grid_icon_at(group_path) == GRID_ICON
     assert navigator.grid_icon_at(project_path) == ""
+    grid_cell = navigator.view.get_accessible().ref_at(0, 1)
+    assert grid_cell.get_name() == "Show terminal grid for PO"
 
 
 def test_activating_the_group_icon_asks_for_that_groups_grid():
