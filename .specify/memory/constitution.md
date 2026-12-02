@@ -1,5 +1,10 @@
 <!--
 Sync Impact Report
+- Version change: 2.3.0 → 2.4.0 (2026-12-02)
+- Reason: D-06(a) approved tmux-owned bounded pane history alongside ordinary emulator scrollback.
+- Modified principle: II. The live terminal stays on the real VTE PTY. The dedicated tmux server's
+  bounded history can be shown through copy mode, with no application-owned output archive.
+- Follow-up: ship the keyboard and wheel routes in order under spec 009.
 - Version change: 2.1.0 → 2.2.0 (2026-11-30)
 - Reason: the owner approved automating the clipboard acceptance rows. Principle V required
   "real keyboard and mouse input", which no tool can provide on the owner's behalf; synthetic
@@ -135,8 +140,9 @@ selected project, or the GUI process.
   pipes, a shared shell, a web terminal, or periodic `capture-pane` snapshots for live
   attachment. Resizing the window or pane MUST update the PTY size so the attached session and
   foreground program receive correct dimensions.
-- Terminal output MUST use the emulator's bounded scrollback; ATerm MUST NOT accumulate
-  unbounded terminal logs or output copies in application memory.
+- Terminal output MUST use bounded scrollback provided by VTE or bounded pane history provided
+  by the dedicated tmux server. tmux copy mode MAY show its own history through the real VTE PTY.
+  ATerm MUST NOT accumulate unbounded terminal logs or output copies in application memory.
 
 **Rationale**: The defining promise is that terminals, and the programs running in them,
 survive the GUI. Anything that ties session lifetime to widgets, or that fakes a terminal,
@@ -330,4 +336,4 @@ integrated desktop session. (§6, §10, §11)
 - **Ratification**: amendments are ratified when merged with an updated version line. The
   current version is the authority for the next Constitution Check.
 
-**Version**: 2.3.0 | **Ratified**: 2026-11-27 | **Last Amended**: 2026-12-02
+**Version**: 2.4.0 | **Ratified**: 2026-11-27 | **Last Amended**: 2026-12-02
