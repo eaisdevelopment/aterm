@@ -177,9 +177,10 @@ class ActivityObserver:
             # A resize or first map can make tmux repaint on its next PTY read.
             self._ignore_resize_until = now + 0.12
         self._geometry = geometry
-        if frame != self._frame or self._mode_proc is not None:
-            # tmux copy mode replaces the visible text. Confirm that a
-            # different frame is live before replacing the last live sample.
+        if frame != self._frame or self._mode_proc is not None or self._saw_tmux_mode:
+            # Copy mode can return to a frame identical to the last live
+            # sample. Confirm the live mode even then so its next real
+            # text change is not mistaken for the post-copy baseline.
             self._pending_frame = frame, now, now < self._ignore_resize_until
             self._queue_mode_read()
         return GLib.SOURCE_REMOVE
