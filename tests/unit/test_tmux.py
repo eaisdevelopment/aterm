@@ -210,7 +210,7 @@ def test_session_state_listing_includes_pane_dead():
         "aterm",
         "list-sessions",
         "-F",
-        "#{session_name}\t#{pane_dead}",
+        "#{session_name}\t#{W:#{P:#{pane_dead}}}",
     ]
     assert parse_session_state_list("aterm_t_1\t0\naterm_t_2\t1\n") == [
         ("aterm_t_1", False),
@@ -218,6 +218,10 @@ def test_session_state_listing_includes_pane_dead():
     ]
     assert parse_session_state_list("") == []
     assert parse_session_state_list("malformed\n") == []
+    assert parse_session_state_list("aterm_t_1\t0101\naterm_t_2\t111\n") == [
+        ("aterm_t_1", False),
+        ("aterm_t_2", True),
+    ]
 
 
 def test_resolve_tmux_prefers_which():
@@ -377,6 +381,26 @@ def test_duplicate_or_malformed_recovery_rows_cannot_prove_absence():
 
     assert NAME not in result.identities
     assert not result.definitely_ended("aterm_t_missing")
+
+
+def test_discovery_keeps_a_session_with_a_dead_active_pane(tmp_path, live_server):
+    from tests.waiting import wait_until
+
+    live_server.new_session(NAME, str(tmp_path))
+    target = f"={NAME}:"
+    options = live_server.run("set-option", "-w", "-t", target, "remain-on-exit", "on")
+    assert options.returncode == 0, options.stderr
+    split = live_server.run("split-window", "-t", target, "/usr/bin/false")
+    assert split.returncode == 0, split.stderr
+
+    assert wait_until(
+        lambda: live_server.run("display-message", "-p", "-t", target, "#{pane_dead}").stdout.strip() == "1",
+        timeout=4,
+    )
+    assert discover_sessions(live_server.tmux).is_live(NAME)
+    recovery = discover_recovery_sessions(live_server.tmux)
+    assert recovery.is_live(NAME)
+    assert verify_recovery_session(live_server.tmux, recovery.identities[NAME])
 
 
 def test_list_panes_argv_names_the_exact_pane():

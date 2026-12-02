@@ -17,6 +17,7 @@ from typing import Callable, Iterable
 from aterm.model import SESSION_PATTERN
 
 TMUX_SERVER = "aterm"
+_SESSION_PANE_STATES = "#{W:#{P:#{pane_dead}}}"
 
 # Decision D1 (2026-11-30): ATerm draws its own tab bar and names, so tmux's
 # chrome is redundant, and an agent should get Escape as soon as it is pressed.
@@ -86,7 +87,7 @@ class Discovery:
     """Result of a read-only session discovery."""
 
     server_present: bool
-    sessions: dict[str, bool]  # session name -> pane_dead
+    sessions: dict[str, bool]  # session name -> all panes ended
     error: str | None = None
     complete: bool = True
     identities: dict[str, SessionIdentity] = field(default_factory=dict)
@@ -377,18 +378,14 @@ def list_sessions_argv(tmux_path: str) -> list[str]:
 
 
 def list_sessions_state_argv(tmux_path: str) -> list[str]:
-    """List session names with their ``pane_dead`` flag.
-
-    A listed session with ``pane_dead=1`` is ended, not live, when
-    ``remain-on-exit`` is on.
-    """
+    """List session names with the state of every pane in every window."""
     return [
         tmux_path,
         "-L",
         TMUX_SERVER,
         "list-sessions",
         "-F",
-        "#{session_name}\t#{pane_dead}",
+        f"#{{session_name}}\t{_SESSION_PANE_STATES}",
     ]
 
 
@@ -595,8 +592,14 @@ def parse_session_list(stdout: str) -> list[str]:
     return [line for line in stdout.splitlines() if line]
 
 
+def _all_panes_ended(flags: str) -> bool:
+    if not re.fullmatch(r"[01]+", flags):
+        raise ValueError("invalid tmux pane state")
+    return "0" not in flags
+
+
 def parse_session_state_list(stdout: str) -> list[tuple[str, bool]]:
-    """Parse ``session_name<TAB>pane_dead`` lines; skip malformed output."""
+    """Parse session names and classify liveness across their panes."""
     states: list[tuple[str, bool]] = []
     if not stdout:
         return states
@@ -604,9 +607,13 @@ def parse_session_state_list(stdout: str) -> list[tuple[str, bool]]:
         if not line:
             continue
         parts = line.split("\t")
-        if len(parts) != 2 or not parts[0] or parts[1].strip() not in ("0", "1"):
+        if len(parts) != 2 or not parts[0]:
             continue
-        states.append((parts[0], parts[1].strip() == "1"))
+        try:
+            ended = _all_panes_ended(parts[1].strip())
+        except ValueError:
+            continue
+        states.append((parts[0], ended))
     return states
 
 
@@ -736,17 +743,19 @@ def discover_sessions(
     return Discovery(False, {}, detail)
 
 
-_RECOVERY_FORMAT = "#{session_name}\t#{pane_dead}\t#{session_created}\t#{pid}\t#{session_id}"
+_RECOVERY_FORMAT = (
+    f"#{{session_name}}\t{_SESSION_PANE_STATES}\t#{{session_created}}\t#{{pid}}\t#{{session_id}}"
+)
 
 
 def _read_recovery_row(line: str) -> tuple[SessionIdentity, bool]:
     name, dead, created, pid, session_id = line.split("\t")
-    if not name or dead not in ("0", "1") or not re.fullmatch(r"\$[0-9]+", session_id):
+    if not name or not re.fullmatch(r"\$[0-9]+", session_id):
         raise ValueError("invalid tmux session identity")
     identity = SessionIdentity(name, int(created), int(pid), session_id)
     if identity.created <= 0 or identity.server_pid <= 0:
         raise ValueError("invalid tmux session identity")
-    return identity, dead == "1"
+    return identity, _all_panes_ended(dead)
 
 
 def discover_recovery_sessions(
