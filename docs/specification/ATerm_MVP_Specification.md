@@ -25,6 +25,7 @@ The objective is to deliver a small, reliable working application quickly. Prefe
 - Navigate project directories and inspect ordinary text files in read-only tabs.
 - Automatically reload an open text file when it changes on disk.
 - Provide normal system clipboard interactions, including Ctrl+C, Ctrl+V and a right-click context menu in the terminal.
+- Provide an opt-in [terminal activity dashboard](../../specs/015-agent-activity-dashboard/spec.md) with the elapsed time since observed text changes and operator Enter submissions.
 - Avoid project indexing, code analysis and unnecessary background processing.
 
 ### 1.2 Out of scope

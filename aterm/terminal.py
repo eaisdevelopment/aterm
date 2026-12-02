@@ -18,8 +18,9 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Vte", "2.91")
 from gi.repository import Gdk, Gio, GLib, Gtk, Vte  # noqa: E402
 
+from aterm.activity_observer import ActivityObserver  # noqa: E402
 from aterm.model import Project, Terminal  # noqa: E402
-from aterm.tmux import CommandResult, attach_session_argv  # noqa: E402
+from aterm.tmux import CommandResult, attach_session_argv, pane_mode_argv  # noqa: E402
 
 # Explicit bound: VTE's default is larger and the specification requires
 # bounded scrollback rather than relying on a toolkit default.
@@ -302,6 +303,9 @@ class TerminalTab:
         self._selection_id: int | None = None
         self._cancellable: Gio.Cancellable | None = None
         self._clipboard: TerminalClipboard | None = None
+        self._activity_callback: Callable[[str, float], None] | None = None
+        self._activity_observer: ActivityObserver | None = None
+        self._attached = False
 
         self.widget = Gtk.Stack()
         self._status_label = Gtk.Label()
@@ -347,6 +351,7 @@ class TerminalTab:
         on_reattach: Callable[[], object],
         message: str | None = None,
     ) -> None:
+        self._stop_activity()
         self._state = "detached"
         self._reattach_callback = on_reattach
         self._status_label.set_text(
@@ -362,6 +367,7 @@ class TerminalTab:
         message: str | None = None,
     ) -> None:
         """The session state could not be verified; never claim ended."""
+        self._stop_activity()
         self._state = "unknown"
         self._reattach_callback = on_retry
         self._status_label.set_text(
@@ -375,6 +381,7 @@ class TerminalTab:
         self.widget.set_visible_child_name("status")
 
     def show_ended(self, reason: str) -> None:
+        self._stop_activity()
         self._state = "ended"
         self._reattach_callback = None
         self._status_label.set_text(reason)
@@ -394,6 +401,56 @@ class TerminalTab:
     def click_reattach(self) -> None:
         if self._reattach_callback is not None:
             self._reattach_callback()
+
+    def set_activity_monitor(
+        self, callback: Callable[[str, float], None] | None
+    ) -> None:
+        """Set the timestamp callback for this tab and future attachments."""
+        if callback is self._activity_callback:
+            return
+        self._activity_callback = callback
+        self._sync_activity()
+
+    def idle_prompt_ready(self) -> bool:
+        """Require a live input connection and an up-to-date activity sample."""
+        return (
+            self._attached
+            and self._state == "terminal"
+            and self._vte is not None
+            and self._vte.get_pty() is not None
+            and self._vte.get_input_enabled()
+            and self._activity_observer is not None
+            and not self._activity_observer.has_pending_sample()
+        )
+
+    def send_idle_prompt(self, text: str) -> bool:
+        """Paste and submit to this tab without changing focus."""
+        if not self.idle_prompt_ready():
+            return False
+        self._vte.paste_text(text)
+        self._vte.feed_child(b"\r")
+        return True
+
+    def _sync_activity(self) -> None:
+        tab = self._vte
+        callback = self._activity_callback
+        if self._activity_observer is not None:
+            self._activity_observer.close()
+            self._activity_observer = None
+        if (
+            self._attached
+            and self._state == "terminal"
+            and tab is not None
+            and callback is not None
+            and hasattr(tab, "get_text_format")
+        ):
+            self._activity_observer = ActivityObserver(
+                tab, callback, pane_mode_argv(self.tmux_path, self.terminal.session_name)
+            )
+
+    def _stop_activity(self) -> None:
+        self._attached = False
+        self._sync_activity()
 
     # ---- VTE lifetime --------------------------------------------------
 
@@ -418,6 +475,7 @@ class TerminalTab:
         self._vte = vte
 
     def _remove_vte(self) -> None:
+        self._stop_activity()
         if self._vte is None:
             return
         self._disconnect_vte_handlers()
@@ -453,8 +511,14 @@ class TerminalTab:
         self.attach()
 
     def _on_spawned(self, widget, pid, error, user_data) -> None:
-        if (error is not None or pid <= 0) and self.on_spawn_failed is not None:
-            self.on_spawn_failed(error)
+        if self._tearing_down or widget is not self._vte:
+            return
+        if error is not None or pid <= 0:
+            if self.on_spawn_failed is not None:
+                self.on_spawn_failed(error)
+            return
+        self._attached = True
+        self._sync_activity()
 
     def _on_reattach_clicked(self, *_args) -> None:
         self.click_reattach()
@@ -483,6 +547,7 @@ class TerminalTab:
     def _on_child_exited(self, widget, status) -> None:
         if self._tearing_down:
             return
+        self._stop_activity()
         try:
             code = os.waitstatus_to_exitcode(status)
         except Exception:
@@ -522,6 +587,8 @@ class TerminalTab:
         """
         self._tearing_down = True
         self._reattach_callback = None
+        self._activity_callback = None
+        self._stop_activity()
         self._disconnect_vte_handlers()
         if self._cancellable is not None:
             self._cancellable.cancel()

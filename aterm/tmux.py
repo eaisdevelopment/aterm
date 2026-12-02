@@ -353,6 +353,18 @@ def parse_pane_pids(stdout: str) -> list[int]:
     return pids
 
 
+def pane_mode_argv(
+    tmux_path: str, session_name: str, *, include_dead: bool = False
+) -> list[str]:
+    """Read the pane mode and optionally whether its program has exited."""
+    _validate_session_name(session_name)
+    fields = "#{pane_in_mode} #{pane_dead}" if include_dead else "#{pane_in_mode}"
+    return [
+        tmux_path, "-L", TMUX_SERVER, "display-message", "-p",
+        "-t", "=" + session_name + ":", fields,
+    ]
+
+
 def process_table_argv() -> list[str]:
     return ["ps", "-eo", "pid=,ppid=,comm="]
 

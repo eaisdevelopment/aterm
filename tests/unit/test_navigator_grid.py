@@ -5,6 +5,7 @@ gi.require_version("Gtk", "3.0")
 import pytest
 from gi.repository import Gtk
 
+from aterm.activity import ActivityBadge, ActivityStatus
 from aterm.model import AppState, Group, Project
 from aterm.navigator import GRID_ICON, Navigator
 
@@ -32,6 +33,8 @@ def _state():
 def test_group_rows_carry_the_grid_icon_and_projects_do_not():
     navigator = Navigator()
     navigator.load(_state())
+    navigator.view.expand_all()
+    navigator.set_activity_badges({"p_1": ActivityBadge(ActivityStatus.RECENT, "Agent")})
 
     group_path = Gtk.TreePath.new_first()
     project_path = Gtk.TreePath.new_from_string("0:0")
@@ -77,8 +80,10 @@ def test_the_grid_icon_never_squeezes_the_project_names():
     window.set_default_size(260, 300)
     navigator = Navigator()
     navigator.load(_state())
+    navigator.set_activity_badges({"p_1": ActivityBadge(ActivityStatus.RECENT, "Agent")})
     window.add(navigator)
     window.show_all()
+    navigator.view.expand_all()
     _pump(window)
 
     name_width = navigator.view.get_column(0).get_width()
@@ -86,4 +91,16 @@ def test_the_grid_icon_never_squeezes_the_project_names():
 
     assert name_width > 120, f"name column only {name_width}px"
     assert icon_width == 28
+    assert len(navigator.view.get_columns()) == 2
+
+    column = navigator.view.get_column(1)
+    grid, badge = column.get_cells()
+    group = Gtk.TreePath.new_first()
+    child = Gtk.TreePath.new_from_string("0:0")
+    column.cell_set_cell_data(navigator.store, navigator.store.get_iter(group), True, True)
+    assert grid.get_visible() and not badge.get_visible()
+    icon_position = column.cell_get_position(grid)
+    column.cell_set_cell_data(navigator.store, navigator.store.get_iter(child), False, False)
+    assert badge.get_visible() and not grid.get_visible()
+    assert column.cell_get_position(badge) == icon_position
     window.destroy()

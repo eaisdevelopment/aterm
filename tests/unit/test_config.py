@@ -97,7 +97,7 @@ def test_save_writes_private_file_with_no_temp_leftovers(tmp_path):
     assert sorted(p.name for p in path.parent.iterdir()) == ["config.json"]
     raw = json.loads(path.read_text(encoding="utf-8"))
     assert set(raw) == {"version", "groups"}
-    assert raw["version"] == 2
+    assert raw["version"] == 3
 
 
 def test_serialize_excludes_runtime_selection():
@@ -293,7 +293,7 @@ def test_a_versionless_config_is_copied_once_before_it_is_rewritten(tmp_path):
     copy = path.with_name("config.json.pre-v2")
 
     assert copy.read_bytes() == original, "the copy must be byte-identical"
-    assert json.loads(path.read_text())["version"] == 2
+    assert json.loads(path.read_text())["version"] == 3
 
     # Later saves and .bak rotation must not touch it.
     state.groups[0].name = "Renamed"
@@ -319,9 +319,60 @@ def test_a_v2_file_can_be_made_readable_by_v0_1_0_for_a_rollback(tmp_path):
     """The documented route for a profile 0.2.0 already rewrote."""
     path = tmp_path / "aterm" / "config.json"
     path.parent.mkdir(parents=True)
-    save_config(path, AppState())
+    path.write_text(json.dumps(_raw_config(version=2)))
     data = json.loads(path.read_text())
     data.pop("version")
 
     assert set(data) == {"groups"}
     assert validate_config_data(data).groups is not None
+
+
+def test_activity_switch_upgrades_v2_with_a_durable_rollback_copy(tmp_path):
+    path = tmp_path / "config.json"
+    original = json.dumps(_raw_config(version=2)).encode()
+    path.write_bytes(original)
+
+    state = load_config(path)
+    terminal = state.groups[0].projects[0].terminals[0]
+    assert terminal.monitor_activity is False
+
+    terminal.monitor_activity = True
+    save_config(path, state)
+    assert load_config(path).groups[0].projects[0].terminals[0].monitor_activity is True
+    copy = path.with_name("config.json.pre-v3")
+    assert copy.read_bytes() == original
+
+    terminal.monitor_activity = False
+    save_config(path, state)
+    assert load_config(path).groups[0].projects[0].terminals[0].monitor_activity is False
+    assert copy.read_bytes() == original
+
+
+def test_activity_switch_rejects_non_boolean_config_values(tmp_path):
+    path = tmp_path / "config.json"
+    data = _raw_config(version=3)
+    data["groups"][0]["projects"][0]["terminals"][0]["monitor_activity"] = "false"
+    path.write_text(json.dumps(data))
+
+    with pytest.raises(ConfigError, match="monitor_activity must be a boolean"):
+        load_config(path)
+
+
+def test_slave_driver_is_opt_in_and_persisted_per_terminal(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(_raw_config(version=3)))
+    state = load_config(path)
+    terminal = state.groups[0].projects[0].terminals[0]
+    assert terminal.slave_driver is False
+
+    terminal.monitor_activity = True
+    terminal.slave_driver = True
+    save_config(path, state)
+    restored = load_config(path).groups[0].projects[0].terminals[0]
+    assert restored.monitor_activity and restored.slave_driver
+
+    data = json.loads(path.read_text())
+    data["groups"][0]["projects"][0]["terminals"][0]["monitor_activity"] = False
+    path.write_text(json.dumps(data))
+    with pytest.raises(ConfigError, match="slave_driver requires monitor_activity"):
+        load_config(path)

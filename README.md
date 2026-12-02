@@ -168,6 +168,15 @@ name that already exists overwrites that set after confirmation.
 
 ## Recovering your configuration
 
+The activity dashboard uses configuration version 3. Before the first write of
+that version, ATerm preserves an existing version 2 file as
+`config.json.pre-v3` in the same directory. To return to 0.2.2, quit ATerm,
+save a copy of the current `config.json`, restore `config.json.pre-v3` as
+`config.json`, then start 0.2.2. The restored file contains the layout and
+terminal identities from before the upgrade. This process leaves tmux sessions
+running. For a profile upgraded directly from an unversioned file, the
+corresponding copy is `config.json.pre-v2`.
+
 ATerm 0.2.0 writes `"version": 2` into `config.json`. **v0.1.0 cannot read that file**: its loader
 accepts only a root with `groups`, so it reports "Cannot read configuration" and leaves the file
 alone — your data is not lost, but that build cannot start until the file is restored.

@@ -10,6 +10,9 @@ from __future__ import annotations
 import copy
 import os
 import sys
+import time
+from collections import Counter
+from concurrent.futures import CancelledError, Future
 
 import gi
 
@@ -22,6 +25,10 @@ from aterm import clipboard, filepaths, tabmenu  # noqa: E402
 from aterm import windowstate  # noqa: E402
 from aterm import dialogs  # noqa: E402
 from aterm import icons  # noqa: E402
+from aterm.activity import (  # noqa: E402
+    IDLE_PROMPT, ActivityBadge, ActivityRow, ActivityStatus, Observation,
+)
+from aterm.activity_dashboard import ActivityDashboard  # noqa: E402
 from aterm.config import (  # noqa: E402
     ConfigError,
     load_config,
@@ -66,6 +73,8 @@ from aterm.terminal import (  # noqa: E402
 )
 from aterm.tmux import (  # noqa: E402
     AsyncRunner,
+    CommandResult,
+    TmuxError,
     create_session_command,
     creation_plan,
     server_presence,
@@ -75,6 +84,7 @@ from aterm.tmux import (  # noqa: E402
     ensure_server_options,
     classify_session_probe,
     has_session_argv,
+    pane_mode_argv,
     pane_start_path_argv,
     is_no_server,
     kill_session_argv,
@@ -150,6 +160,10 @@ class AtermApplication(Gtk.Application):
         # _bulk_pending each answer their own question; this answers "is
         # something already mutating the world?" for every caller (ARC-50).
         self._lifecycle_op: str | None = None
+        self._observations: dict[str, Observation] = {}
+        self._activity_dashboard: ActivityDashboard | None = None
+        self._activity_source: int | None = None
+        self._activity_refresh_source: int | None = None
 
     # ---- lifecycle -----------------------------------------------------
 
@@ -173,6 +187,7 @@ class AtermApplication(Gtk.Application):
             self.window.connect("configure-event", self._on_window_configure)
             self._restore_window_geometry()
             self.navigator.load(self.state)
+            self._sync_activity()
             self._start_reconciliation()
         self.window.show_all()
         self.window.present()
@@ -254,6 +269,11 @@ class AtermApplication(Gtk.Application):
         if self.window is not None:
             self._save_window_geometry()
         self._closing = True
+        for source in (self._activity_source, self._activity_refresh_source):
+            if source is not None:
+                GLib.source_remove(source)
+        self._activity_source = self._activity_refresh_source = None
+        self._observations.clear()
         # No tmux kill and no state persistence here: sessions belong to tmux.
         # GTK will destroy the VTE widgets and SIGKILL their attach clients;
         # disconnect first so that teardown is not reported as a session exit.
@@ -347,6 +367,244 @@ class AtermApplication(Gtk.Application):
         if project is not None:
             self.file_tree.set_root(project.path)
 
+    # ---- activity dashboard -------------------------------------------
+
+    def show_activity_dashboard(self) -> None:
+        if self.window is None:
+            return
+        if self._activity_dashboard is None:
+            dashboard = ActivityDashboard(self.window, self._open_activity_terminal)
+            self._activity_dashboard = dashboard
+            dashboard.connect("destroy", self._on_activity_dashboard_destroyed)
+            dashboard.show_all()
+            self._sync_activity()
+            dashboard.focus_list()
+        self._activity_dashboard.present()
+
+    def _on_activity_dashboard_destroyed(self, dashboard: ActivityDashboard) -> None:
+        if self._activity_dashboard is dashboard:
+            self._activity_dashboard = None
+
+    def _open_activity_terminal(self, project_id: str, terminal_id: str) -> bool:
+        live = find_terminal(self.state, terminal_id)
+        if live is None or live[0].id != project_id or not live[1].monitor_activity:
+            return False
+        if self.workspace.tab_for(project_id, terminal_id) is None:
+            return False
+        return self.navigator.select_project(project_id) and self.workspace.show_terminal(
+            project_id, terminal_id
+        )
+
+    def _activity_rows(self, now: float) -> list[ActivityRow]:
+        rows = []
+        names = Counter(project.name for project in iter_projects(self.state))
+        for group in self.state.groups:
+            for project in group.projects:
+                project_name = project.name
+                if names[project.name] > 1:
+                    project_name = f"{group.name} › {project.name}"
+                for terminal in project.terminals:
+                    if not terminal.monitor_activity:
+                        continue
+                    tab = self.workspace.tab_for(project.id, terminal.id)
+                    attachment = tab.state() if tab is not None else "unknown"
+                    observation = self._observations.get(terminal.id) or Observation()
+                    enter = observation.last_enter
+                    rows.append(
+                        ActivityRow(
+                            project.id, terminal.id, project_name, terminal.name,
+                            observation.status(attachment, now),
+                            observation.age(now) if attachment == "terminal" else None,
+                            max(0.0, now - enter) if enter is not None else None,
+                            observation.last_text is not None,
+                        )
+                    )
+        return sorted(rows, key=ActivityRow.sort_key)
+
+    def _update_activity(self) -> bool:
+        rows = self._activity_rows(time.monotonic())
+        visible_ids = {row.terminal_id for row in rows}
+        for terminal_id in self._observations.keys() - visible_ids:
+            del self._observations[terminal_id]
+        badges: dict[str, ActivityBadge] = {}
+        for row in rows:
+            if row.project_id not in badges:
+                badges[row.project_id] = ActivityBadge(row.status, row.terminal_name)
+        self.navigator.set_activity_badges(badges)
+        if self._activity_dashboard is not None:
+            self._activity_dashboard.show_rows(rows)
+        return bool(rows)
+
+    def _sync_activity(self) -> None:
+        if self.window is None or self._closing:
+            return
+        has_rows = self._update_activity()
+        if has_rows and self._activity_source is None:
+            self._activity_source = GLib.timeout_add(1000, self._activity_tick)
+        elif not has_rows and self._activity_source is not None:
+            GLib.source_remove(self._activity_source)
+            self._activity_source = None
+
+    def _activity_tick(self) -> bool:
+        if self._update_activity():
+            self._nudge_idle_terminals()
+            return GLib.SOURCE_CONTINUE
+        self._activity_source = None
+        return GLib.SOURCE_REMOVE
+
+    def _nudge_idle_terminals(self) -> None:
+        if self._closing or not self.tmux_path:
+            return
+        now = time.monotonic()
+        for project in iter_projects(self.state):
+            for terminal in project.terminals:
+                if not (terminal.monitor_activity and terminal.slave_driver):
+                    continue
+                observation = self._observations.get(terminal.id)
+                if (
+                    observation is None
+                    or observation.nudge_pending
+                    or observation.nudge_sent
+                    or observation.status("terminal", now) is not ActivityStatus.QUIET_10M
+                ):
+                    continue
+                tab = self.workspace.tab_for(project.id, terminal.id)
+                if tab is None or not tab.idle_prompt_ready():
+                    continue
+                argv = pane_mode_argv(
+                    self.tmux_path, terminal.session_name, include_dead=True
+                )
+                observation.nudge_pending = True
+                self._run_background(
+                    lambda argv=argv: run_metadata(argv, timeout=0.75),
+                    self._on_nudge_pane_state, project.id, terminal.id, tab, observation,
+                )
+
+    def _on_nudge_pane_state(
+        self, future: Future[CommandResult], project_id: str, terminal_id: str,
+        tab: TerminalTab, observation: Observation,
+    ) -> None:
+        observation.nudge_pending = False
+        if (
+            self._closing
+            or self._observations.get(terminal_id) is not observation
+            or self.workspace.tab_for(project_id, terminal_id) is not tab
+            or observation.nudge_sent
+            or observation.status("terminal", time.monotonic()) is not ActivityStatus.QUIET_10M
+        ):
+            return
+        live = find_terminal(self.state, terminal_id)
+        if live is None or not (live[1].monitor_activity and live[1].slave_driver):
+            return
+        try:
+            pane = future.result()
+        except (CancelledError, TmuxError):
+            return
+        if pane.returncode == 0 and pane.stdout.split() == ["0", "0"]:
+            observation.nudge_sent = tab.send_idle_prompt(IDLE_PROMPT)
+
+    def _queue_activity_refresh(self) -> None:
+        if (
+            self.window is not None
+            and not self._closing
+            and self._activity_refresh_source is None
+        ):
+            self._activity_refresh_source = GLib.idle_add(self._refresh_activity_once)
+
+    def _refresh_activity_once(self) -> bool:
+        self._activity_refresh_source = None
+        self._sync_activity()
+        return GLib.SOURCE_REMOVE
+
+    def _receive_activity(
+        self, project_id: str, terminal_id: str, tab: TerminalTab,
+        event: str, timestamp: float,
+    ) -> None:
+        if self._closing or self.workspace.tab_for(project_id, terminal_id) is not tab:
+            return
+        observation = self._observations.get(terminal_id)
+        if observation is None:
+            return
+        previous = observation.status("terminal", timestamp)
+        observation.record(event, timestamp)
+        if event != "text" or previous is not ActivityStatus.RECENT:
+            self._queue_activity_refresh()
+
+    def _set_activity_observer(
+        self, project_id: str, terminal_id: str, tab: TerminalTab, enabled: bool
+    ) -> None:
+        if enabled:
+            self._observations.setdefault(terminal_id, Observation())
+            tab.set_activity_monitor(
+                lambda event, timestamp: self._receive_activity(
+                    project_id, terminal_id, tab, event, timestamp
+                )
+            )
+        else:
+            self._observations.pop(terminal_id, None)
+            tab.set_activity_monitor(None)
+
+    def set_terminal_monitor(self, terminal_id: str, enabled: bool) -> bool:
+        live = find_terminal(self.state, terminal_id)
+        if live is None:
+            return False
+        project, terminal = live
+        if terminal.monitor_activity == enabled:
+            return True
+
+        def mutate() -> None:
+            terminal.monitor_activity = enabled
+            if not enabled:
+                terminal.slave_driver = False
+
+        if not self._mutate_and_save(mutate, self.state.selected_project_id):
+            return False
+        tab = self.workspace.tab_for(project.id, terminal_id)
+        if tab is not None:
+            self._set_activity_observer(project.id, terminal_id, tab, enabled)
+        self._sync_activity()
+        return True
+
+    def set_terminal_slave_driver(self, terminal_id: str, enabled: bool) -> bool:
+        """Persist permission to nudge this monitored terminal."""
+        live = find_terminal(self.state, terminal_id)
+        if live is None or (enabled and not live[1].monitor_activity):
+            return False
+        terminal = live[1]
+        if terminal.slave_driver == enabled:
+            return True
+
+        def mutate() -> None:
+            terminal.slave_driver = enabled
+
+        return self._mutate_and_save(mutate, self.state.selected_project_id)
+
+    def _show_terminal_menu(self, terminal_id: str, event) -> None:
+        live = find_terminal(self.state, terminal_id)
+        if live is None:
+            return
+        menu = Gtk.Menu()
+        monitor = Gtk.CheckMenuItem(label="Monitor activity")
+        monitor.set_active(live[1].monitor_activity)
+        monitor.connect(
+            "toggled", lambda item: self.set_terminal_monitor(terminal_id, item.get_active())
+        )
+        menu.append(monitor)
+        slave_driver = Gtk.CheckMenuItem(label="Slave driver")
+        slave_driver.set_active(live[1].slave_driver)
+        slave_driver.set_sensitive(live[1].monitor_activity)
+        slave_driver.set_tooltip_text(
+            "Send the idle prompt after 10 minutes of quiet."
+            if live[1].monitor_activity else "Enable Monitor activity first."
+        )
+        slave_driver.connect(
+            "toggled",
+            lambda item: self.set_terminal_slave_driver(terminal_id, item.get_active()),
+        )
+        menu.append(slave_driver)
+        menu.show_all()
+        menu.popup_at_pointer(event)
+
     # ---- saved layouts ------------------------------------------------
 
     def save_current_set(self, name: str) -> bool:
@@ -393,9 +651,11 @@ class AtermApplication(Gtk.Application):
 
         self.workspace.reset()
         self._pending_viewers.clear()
+        self._observations.clear()
         self.state = state
         self.state.selected_project_id = None
         self.navigator.load(self.state, preserve_selection=False)
+        self._sync_activity()
         self.on_project_selected(None)
         # Reconciliation attaches live sessions and marks missing ones ended.
         # It never creates a replacement session.
@@ -808,14 +1068,7 @@ class AtermApplication(Gtk.Application):
                 project, terminal, tab, None, retry=True
             ),
         )
-        self.workspace.add_terminal(
-            project,
-            terminal,
-            tab,
-            on_close=self.close_terminal,
-            on_rename=self._prompt_rename_terminal,
-            reveal=False,
-        )
+        self._add_terminal_tab(project, terminal, tab, reveal=False)
 
     def _show_ended_terminal(self, project: Project, terminal: Terminal) -> None:
         if self.workspace.tab_for(project.id, terminal.id) is not None:
@@ -829,14 +1082,7 @@ class AtermApplication(Gtk.Application):
             ),
         )
         tab.show_ended("Session ended. It was not recovered.")
-        self.workspace.add_terminal(
-            project,
-            terminal,
-            tab,
-            on_close=self.close_terminal,
-            on_rename=self._prompt_rename_terminal,
-            reveal=False,
-        )
+        self._add_terminal_tab(project, terminal, tab, reveal=False)
 
     # ---- group and project metadata ----------------------------------
 
@@ -1016,6 +1262,7 @@ class AtermApplication(Gtk.Application):
         self.navigator.load(self.state, preserve_selection=target is not None)
         if target is None:
             self.on_project_selected(None)
+        self._sync_activity()
         return True
 
     def _prompt_rename_group(self, group_id: str) -> None:
@@ -1894,6 +2141,22 @@ class AtermApplication(Gtk.Application):
         self._show_unknown_terminal(project, terminal)
         self.navigator.load(self.state)
 
+    def _add_terminal_tab(
+        self, project: Project, terminal: Terminal, tab: TerminalTab, *, reveal: bool
+    ) -> None:
+        self.workspace.add_terminal(
+            project,
+            terminal,
+            tab,
+            on_close=self.close_terminal,
+            on_rename=self._prompt_rename_terminal,
+            on_context_menu=lambda event: self._show_terminal_menu(terminal.id, event),
+            reveal=reveal,
+        )
+        if terminal.monitor_activity:
+            self._set_activity_observer(project.id, terminal.id, tab, True)
+            self._queue_activity_refresh()
+
     def _attach_terminal(self, project: Project, terminal: Terminal) -> None:
         if self.workspace.tab_for(project.id, terminal.id) is not None:
             return
@@ -1908,14 +2171,7 @@ class AtermApplication(Gtk.Application):
             project, terminal, tab, error
         )
         selected = project.id == self.state.selected_project_id
-        self.workspace.add_terminal(
-            project,
-            terminal,
-            tab,
-            on_close=self.close_terminal,
-            on_rename=self._prompt_rename_terminal,
-            reveal=selected,
-        )
+        self._add_terminal_tab(project, terminal, tab, reveal=selected)
         tab.attach()
         if self.workspace.grid_active():
             # The grid is the page on screen; focusing a tab it does not show
@@ -1933,6 +2189,7 @@ class AtermApplication(Gtk.Application):
         project, terminal = live
         if self.workspace.tab_for(project.id, terminal.id) is not tab:
             return
+        self._activity_attachment_ended(terminal.id)
         # Query the real state before claiming anything about the process.
         self._check_session_state(
             project,
@@ -1954,11 +2211,18 @@ class AtermApplication(Gtk.Application):
         tab = self.workspace.tab_for(project.id, terminal.id)
         if tab is None:
             return
+        self._activity_attachment_ended(terminal.id)
         note = None
         if code != 0:
             detail = f"exit {code}" if code > 0 else f"signal {-code}"
             note = f"Attachment client exited ({detail})"
         self._check_session_state(project, terminal, tab, note)
+
+    def _activity_attachment_ended(self, terminal_id: str) -> None:
+        observation = self._observations.get(terminal_id)
+        if observation is not None:
+            observation.detach()
+            self._queue_activity_refresh()
 
     def _check_session_state(
         self,
@@ -2026,6 +2290,8 @@ class AtermApplication(Gtk.Application):
             if note:
                 reason = f"{note}. The session has ended."
             tab.show_ended(reason)
+        if terminal.id in self._observations:
+            self._queue_activity_refresh()
         self._clear_bar_if_recovered()
         return False
 
@@ -2348,7 +2614,7 @@ def _split_evenly(paned: Gtk.Paned) -> None:
 
 
 def build_menu_bar(app: AtermApplication) -> Gtk.MenuBar:
-    """File and Help menus: saved sessions, the two exit paths, and About."""
+    """Build the File, View, and Help menus."""
     bar = Gtk.MenuBar()
 
     def item(label, callback):
@@ -2427,6 +2693,12 @@ def build_menu_bar(app: AtermApplication) -> Gtk.MenuBar:
         item("Quit and Close All Sessions…", app.on_quit_and_close_sessions)
     )
     bar.append(file_item)
+
+    view_item = Gtk.MenuItem(label="View")
+    view_menu = Gtk.Menu()
+    view_item.set_submenu(view_menu)
+    view_menu.append(item("Activity Dashboard", app.show_activity_dashboard))
+    bar.append(view_item)
 
     help_item = Gtk.MenuItem(label="Help")
     help_menu = Gtk.Menu()

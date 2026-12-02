@@ -4,6 +4,26 @@ All notable changes to ATerm are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Enable **Monitor activity** from a terminal tab’s menu to include it in
+  **View → Activity Dashboard**. See quiet time, recent text changes, and the
+  time since your last Enter across projects. Select a row to open its terminal
+  ([spec 015](specs/015-agent-activity-dashboard/spec.md)).
+- Hover over a project's activity dot to see which monitored terminal supplies
+  its status. The dot and group grid button share the same sidebar column.
+- Enable **Slave driver** from a monitored terminal tab's menu to submit a
+  check-in prompt after 10 minutes without new text. It sends once per quiet
+  period, works in background tabs, and is off by default.
+
+### Changed
+
+- The configuration uses schema version 3 for the per-terminal preferences.
+  ATerm keeps a one-time `config.json.pre-v3` copy of an existing version 2
+  configuration before upgrading it.
+
 ## [0.2.2] — 2026-12-02
 
 ### Changed

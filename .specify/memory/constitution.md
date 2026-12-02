@@ -58,8 +58,8 @@ Sync Impact Report
 The MVP product is exactly the required capabilities of §1.1 as detailed by the required
 behaviours in §3–§8: named groups, directory-backed projects, independent terminal tabs per
 project, session survival across tab and project switches and across GUI exit or kill,
-reconnection on restart, read-only text viewing with automatic reload, and standard clipboard
-interaction. Anything else is out of scope.
+reconnection on restart, read-only text viewing with automatic reload, standard clipboard
+interaction, and the operator-enabled terminal activity dashboard in spec 015.
 
 - A capability, control, setting, workflow, or code path not traceable to §1.1 or a required
   behaviour in §3–§8 MUST NOT be implemented, stubbed, hidden behind a flag, or added "for
@@ -74,6 +74,9 @@ interaction. Anything else is out of scope.
 - ATerm MUST avoid project indexing, code analysis, and unnecessary background processing.
   Required GIO monitoring of open files and necessary asynchronous or worker execution are in
   scope; the prohibition is on unnecessary work, not on every background mechanism.
+- The dashboard observes attached terminal text changes and operator Enter timestamps for
+  selected terminals. Its labels describe elapsed time. The operator interprets those observations.
+  Terminal text and input stay local and are excluded from settings and logs.
 - Build only on the agreed stack and components. MUST NOT add a second terminal backend, a
   plugin or extension system, an alternate configuration store, a database server, a
   portability layer, or an abstraction justified only by hypothetical future platforms.
@@ -327,4 +330,4 @@ integrated desktop session. (§6, §10, §11)
 - **Ratification**: amendments are ratified when merged with an updated version line. The
   current version is the authority for the next Constitution Check.
 
-**Version**: 2.2.0 | **Ratified**: 2026-11-27 | **Last Amended**: 2026-11-30
+**Version**: 2.3.0 | **Ratified**: 2026-11-27 | **Last Amended**: 2026-12-02
