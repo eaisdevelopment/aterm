@@ -24,7 +24,7 @@ from aterm import clipboard, filepaths, tabmenu  # noqa: E402
 from aterm import windowstate  # noqa: E402
 from aterm import dialogs  # noqa: E402
 from aterm import icons  # noqa: E402
-from aterm.activity import ActivityRow, ActivityStatus, Observation  # noqa: E402
+from aterm.activity import ActivityBadge, ActivityRow, ActivityStatus, Observation  # noqa: E402
 from aterm.activity_dashboard import ActivityDashboard  # noqa: E402
 from aterm.config import (  # noqa: E402
     ConfigError,
@@ -420,9 +420,10 @@ class AtermApplication(Gtk.Application):
         visible_ids = {row.terminal_id for row in rows}
         for terminal_id in self._observations.keys() - visible_ids:
             del self._observations[terminal_id]
-        badges: dict[str, ActivityStatus] = {}
+        badges: dict[str, ActivityBadge] = {}
         for row in rows:
-            badges.setdefault(row.project_id, row.status)
+            if row.project_id not in badges:
+                badges[row.project_id] = ActivityBadge(row.status, row.terminal_name)
         self.navigator.set_activity_badges(badges)
         if self._activity_dashboard is not None:
             self._activity_dashboard.show_rows(rows)

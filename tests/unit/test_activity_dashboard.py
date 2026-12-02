@@ -1,5 +1,7 @@
 """GTK dashboard updates preserve row identity and workspace navigation."""
 
+import time
+
 import gi
 import pytest
 
@@ -7,11 +9,11 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk
 
 from aterm import app as app_module
-from aterm.activity import ActivityRow, ActivityStatus
+from aterm.activity import ActivityBadge, ActivityRow, ActivityStatus, Observation
 from aterm.activity_dashboard import ActivityDashboard
 from aterm.config import ConfigError, load_config, save_config
 from aterm.model import AppState, Group, Project, Terminal
-from aterm.navigator import COL_ACTIVITY_LABEL, Navigator
+from aterm.navigator import COL_ACTIVITY_LABEL, COL_ACTIVITY_TOOLTIP, Navigator
 
 
 def _display_available() -> bool:
@@ -59,16 +61,18 @@ def test_navigator_badge_has_status_description_without_reordering(tmp_path):
     project = Project(id="p_a", name="Project", path=str(tmp_path))
     navigator.load(AppState(groups=[Group(id="g_a", name="Group", projects=[project])]))
     navigator.view.expand_all()
-    navigator.set_activity_badges({"p_a": ActivityStatus.QUIET_10M})
+    navigator.set_activity_badges({"p_a": ActivityBadge(ActivityStatus.QUIET_10M, "Build & test")})
 
     child = navigator.store[Gtk.TreePath.new_from_indices([0, 0])]
     assert child[COL_ACTIVITY_LABEL] == "Quiet 10m+"
+    assert child[COL_ACTIVITY_TOOLTIP] == "Quiet 10m+ · Build &amp; test"
     cell = navigator.view.get_accessible().ref_at(1, 0)
     assert cell.get_name() == "Project"
-    assert cell.get_description() == "Quiet 10m+"
+    assert cell.get_description() == "Quiet 10m+ · Build & test"
 
     navigator.set_activity_badges({})
     assert child[COL_ACTIVITY_LABEL] is None
+    assert child[COL_ACTIVITY_TOOLTIP] is None
     assert cell.get_description() == ""
     navigator.destroy()
 
@@ -86,6 +90,35 @@ class _ObservedTab:
 
     def set_activity_monitor(self, callback):
         self.observe = callback
+
+
+def test_project_badge_identifies_the_highest_priority_monitored_terminal(tmp_path):
+    app = app_module.create_application()
+    terminals = [
+        Terminal(id="t_active", name="Active agent", monitor_activity=True),
+        Terminal(id="t_yellow", name="Waiting agent", monitor_activity=True),
+        Terminal(id="t_red", name="Quietest monitored agent", monitor_activity=True),
+        Terminal(id="t_shell", name="Ordinary shell"),
+    ]
+    project = Project(id="p_a", name="Project", path=str(tmp_path), terminals=terminals)
+    app.state = AppState(groups=[Group(id="g_a", name="Group", projects=[project])])
+    app.navigator.load(app.state)
+    now = time.monotonic()
+    for terminal, age in zip(terminals, (10, 350, 750, 1200)):
+        app.workspace.add_terminal(
+            project, terminal, _ObservedTab(), on_close=lambda *_: None, reveal=False
+        )
+        app._observations[terminal.id] = Observation(now - age, now - age)
+
+    app._update_activity()
+    row = app.navigator.store[Gtk.TreePath.new_from_indices([0, 0])]
+    assert row[COL_ACTIVITY_TOOLTIP] == "Quiet 10m+ · Quietest monitored agent"
+
+    app._observations["t_red"].record("text", time.monotonic())
+    app._update_activity()
+    assert row[COL_ACTIVITY_TOOLTIP] == "Quiet 5m+ · Waiting agent"
+    app.runner.close()
+    app.file_runner.close()
 
 
 def test_toggle_persists_before_observing_and_routes_by_id(tmp_path, monkeypatch):

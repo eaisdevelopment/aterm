@@ -21,6 +21,18 @@ class ActivityStatus(Enum):
         self.colour = colour
 
 
+@dataclass(frozen=True)
+class ActivityBadge:
+    """The status and terminal name shown for a project."""
+
+    status: ActivityStatus
+    terminal_name: str
+
+    @property
+    def description(self) -> str:
+        return f"{self.status.label} · {self.terminal_name}"
+
+
 @dataclass
 class Observation:
     """One enabled terminal's in-memory timestamps for this GUI run."""
