@@ -39,9 +39,9 @@ MUTATIONS = [
         "no destroy-unattached on",
     ),
     (
-        "aterm/app.py",
-        "if not self.viewers.confirm_dirty():\n            return False",
-        "if False:\n            return False",
+        "aterm/layouts_controller.py",
+        'if not self.viewers.confirm_dirty():\n            self._end_lifecycle("loading a layout")',
+        'if False:\n            self._end_lifecycle("loading a layout")',
         "every reset is guarded by the dirty-viewer prompt",
     ),
 ]
