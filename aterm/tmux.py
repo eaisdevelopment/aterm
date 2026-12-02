@@ -286,10 +286,9 @@ def history_page_argv(tmux_path: str, session_name: str, page: str) -> list[str]
     _validate_session_name(session_name)
     if page not in {"page-up", "page-down"}:
         raise ValueError(f"invalid history page command: {page!r}")
-    target = f"={session_name}:"
     return [
-        tmux_path, "-L", TMUX_SERVER, "copy-mode", "-e", "-t", target,
-        ";", "send-keys", "-t", target, "-X", page,
+        tmux_path, "-L", TMUX_SERVER, "copy-mode", "-e", "-t", "=" + session_name + ":",
+        ";", "send-keys", "-t", "=" + session_name + ":", "-X", page,
     ]
 
 
