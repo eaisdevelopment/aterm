@@ -55,8 +55,10 @@ process.
 python3 tests/acceptance/summarise.py /path/to/evidence.json --release <candidate-sha> --gate
 ```
 
-With `--gate`, every A–F and comprehension row needs a pass on X11 and native
-Wayland from the candidate itself. Each row pins the commit so later changes
+With `--gate`, every A–F row, comprehension question and entry in
+[the additional release rows](release-rows.json) needs a pass on X11 and
+native Wayland from the candidate itself. Use the exact IDs in that file for
+the feature checks. Each row pins the commit so later changes
 to covered paths can be detected in reports. [Historical results](results.md)
 retain earlier observations and their limits.
 

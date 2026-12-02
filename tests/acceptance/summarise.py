@@ -16,6 +16,7 @@ FIELDS = ("id", "result", "commit", "version", "display", "input", "artifact")
 DISPLAYS = ("X11", "Wayland")
 MVP_SPEC = "docs/specification/ATerm_MVP_Specification.md"
 COMPREHENSION = "tests/acceptance/comprehension.md"
+EXTRA_RELEASE_ROWS = "tests/acceptance/release-rows.json"
 
 
 @dataclass(frozen=True)
@@ -109,8 +110,24 @@ def _source(repo: Path, target: str, path: str) -> str:
     return result.stdout
 
 
+def additional_release_rows(repo: Path, target: str) -> list[str]:
+    """Read the extra acceptance IDs recorded at this candidate."""
+    entry = _git(repo, "ls-tree", target, "--", EXTRA_RELEASE_ROWS)
+    entry.check_returncode()
+    if not entry.stdout:
+        return []
+    rows = json.loads(_source(repo, target, EXTRA_RELEASE_ROWS))
+    if not isinstance(rows, list) or not all(
+        isinstance(row, str) and row and row == row.strip() for row in rows
+    ):
+        raise ValueError("extra release rows must be a list of non-empty acceptance IDs")
+    if len(rows) != len(set(rows)):
+        raise ValueError("extra release rows contain a duplicate acceptance ID")
+    return rows
+
+
 def release_gaps(repo: Path, rows: list[Evidence], release: str) -> list[str]:
-    """Require the full A–F and comprehension matrix on the candidate itself."""
+    """Require the baseline and feature acceptance matrix on the candidate itself."""
     target = _commit(repo, release)
     spec = _source(repo, target, MVP_SPEC)
     comprehension = _source(repo, target, COMPREHENSION)
@@ -122,7 +139,8 @@ def release_gaps(repo: Path, rows: list[Evidence], release: str) -> list[str]:
         raise ValueError("cannot identify the required release matrix and version")
     by_key = {(row.row_id, row.display): row for row in rows}
     gaps = []
-    for row_id in dict.fromkeys([*required, *questions]):
+    feature_rows = additional_release_rows(repo, target)
+    for row_id in dict.fromkeys([*required, *questions, *feature_rows]):
         for display in DISPLAYS:
             row = by_key.get((row_id, display))
             if row is None:

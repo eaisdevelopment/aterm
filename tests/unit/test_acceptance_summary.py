@@ -107,7 +107,8 @@ def test_duplicate_evidence_for_the_same_row_and_display_fails(evidence_repo):
     assert "duplicate evidence for D1 on Wayland" in result.stderr
 
 
-def test_gate_checks_both_displays_and_exact_candidate_metadata(evidence_repo):
+@pytest.mark.parametrize("feature_rows", [[], ["009/SC-001", "015/Opt in and restart"]])
+def test_gate_checks_both_displays_and_exact_candidate_metadata(evidence_repo, feature_rows):
     repo, example = evidence_repo
     required = [f"{letter}1" for letter in "ABCDEF"]
     _commit(
@@ -115,23 +116,27 @@ def test_gate_checks_both_displays_and_exact_candidate_metadata(evidence_repo):
         "\n".join(f"| {row_id} | Procedure |" for row_id in required),
     )
     _commit(repo, "tests/acceptance/comprehension.md", "## C-01 — Question\n")
+    if feature_rows:
+        _commit(repo, "tests/acceptance/release-rows.json", json.dumps(feature_rows))
     candidate = _commit(repo, "aterm/__init__.py", '__version__ = "0.3.0"\n')
     rows = [
         {**example, "id": row_id, "display": display, "commit": candidate}
-        for row_id in [*required, "C-01"] for display in ("X11", "Wayland")
+        for row_id in [*required, "C-01", *feature_rows] for display in ("X11", "Wayland")
     ]
 
     result = _summarise(repo, rows, candidate, "--gate")
     assert result.returncode == 0, result.stderr
-    assert "## Verified (14)" in result.stdout
+    assert f"## Verified ({14 + 2 * len(feature_rows)})" in result.stdout
 
     rows[0]["commit"] = example["commit"]
     rows[1]["version"] = "0.2.2"
     rows[2]["result"] = "assumed"
-    rows.pop()
+    rows = [r for r in rows if r["display"] != "Wayland" or r["id"] not in ["C-01", *feature_rows]]
     result = _summarise(repo, rows, candidate, "--gate")
     assert result.returncode == 1
     assert "A1 · X11 · needs a pass on this revision and version" in result.stdout
     assert "A1 · Wayland · needs a pass on this revision and version" in result.stdout
     assert "B1 · X11 · assumed" in result.stdout
     assert "C-01 · Wayland · missing" in result.stdout
+    for row_id in feature_rows:
+        assert f"{row_id} · Wayland · missing" in result.stdout
