@@ -117,8 +117,8 @@ work. Milestone criterion numbers below follow the roadmap's order.
 | STB-15 | Start the tmux server in its own systemd user scope | STB-08 | Shipped in v0.2.2. [#58](https://github.com/eaisdevelopment/aterm/pull/58) |
 | STB-16 | Record the server socket in window.json and warn on a TMUX_TMPDIR mismatch (D-14) | STB-07 | Verify scope and completion against the roadmap. |
 | PRF-05 | Lazy attach for projects not yet shown, only if measurements justify it | ARC-04, QLT-51 | Verify scope and completion against the roadmap. |
-| QLT-07 | Headless Wayland CI job and a real-VTE clipboard test | QLT-01 | Verify scope and completion against the roadmap. |
-| REL-05 | Written release checklist and a tag-driven release workflow | QLT-04, QLT-06 | Verify scope and completion against the roadmap. |
+| QLT-07 | Headless Wayland CI job and a real-VTE clipboard test | QLT-01 | Draft at `9ff31ac`. Hosted X11 and native Weston passed 754 tests each with zero skips, and launch reattached to the same pane after SIGKILL. Weston reported its actual Wayland backend and mapped ATerm. The merge gate requires the Wayland job. Main integration and branch protection follow the 0.3.0 release. [#99](https://github.com/eaisdevelopment/aterm/pull/99), [CI](https://github.com/eaisdevelopment/aterm/actions/runs/46969538530) |
+| REL-05 | Written release checklist and a tag-driven release workflow | QLT-04, QLT-06 | Draft at `803b333`. Local tag packaging rejected mismatches and produced a reproducible archive. A local Git remote with simulated GitHub verified the acceptance gate, interrupted upload recovery, and published-release guard for `stable`. All seven invariant mutations were caught. GitHub fork verification and the completed 0.4.0 checklist remain open. [#100](https://github.com/eaisdevelopment/aterm/pull/100) |
 | REL-04 | 0.4.0 release gate | REL-03, QLT-07, REL-05, STB-13, STB-15, UX-14, UX-16, UX-51 | Verify scope and completion against the roadmap. |
 | UX-52 | Reorder groups and projects by dragging, and make the menu items that already do it discoverable | ARC-02 | Verify scope and completion against the roadmap. |
 
