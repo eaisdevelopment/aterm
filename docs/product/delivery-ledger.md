@@ -75,8 +75,8 @@ work. Milestone criterion numbers below follow the roadmap's order.
 | UX-13 | Project identity: refuse duplicate paths and disambiguate same-name projects | — | Verify scope and completion against the roadmap. |
 | ARC-02 | Id-keyed StateStore with in-place rollback and TerminalState events | ARC-50, ARC-01, QLT-02 | Verify scope and completion against the roadmap. |
 | ARC-04 | Display-free SessionService | ARC-02, STB-06, STB-07 | Verify scope and completion against the roadmap. |
-| FEAT-01 | Chord policy with its named exception, the D8 real-keyboard row and F10 cleared inside a VTE (D-05) | — | Verify scope and completion against the roadmap. |
-| FEAT-02 | Cross-project switcher 'Go to Terminal...' on Ctrl+Shift+P (D-05) | FEAT-01, ARC-02, UX-13 | Verify scope and completion against the roadmap. |
+| FEAT-01 | Chord policy with its named exception, the D8 real-keyboard row and F10 cleared inside a VTE (D-05) | — | D-05(2) approved. The policy and D8 evidence requirements are in [spec 008](../../specs/008-terminal-switcher/spec.md). The focused-VTE F10 fix and native input checks are pending. |
+| FEAT-02 | Cross-project switcher 'Go to Terminal...' on Ctrl+Shift+P (D-05) | FEAT-01, ARC-02, UX-13 | [Spec 008](../../specs/008-terminal-switcher/spec.md) proposes the scope, focus behavior and fixed four-keystroke rule. D-05(1) pending. |
 | FEAT-03 | Spec 009 history route: Shift+PgUp first, then the wheel (D-06) | RSH-01, STB-08, QLT-02, FEAT-01, SEC-13 | Verify scope and completion against the roadmap. |
 | QLT-09 | Acceptance table amendments beyond the comprehension rows: daily-loop rows and an Orca row (D-08) | QLT-50, QLT-06 | Verify scope and completion against the roadmap. |
 | RSH-02 | BEL check (code-free) before the attention decision (D-04) | — | Probe recorded. Follow up on the D-04 decision. [Evidence](../../tests/acceptance/rsh02-bel.md) |
