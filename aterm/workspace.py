@@ -20,6 +20,14 @@ from aterm.grid import TerminalGrid  # noqa: E402
 from aterm.model import Project, Terminal  # noqa: E402
 from aterm.viewer import DIRTY_MARK  # noqa: E402
 
+TAB_LABEL_MAX_WIDTH_CHARS = 24
+
+
+def _set_tab_label_text(label: Gtk.Label, text: str) -> None:
+    """Keep the label's requested width in step with its text."""
+    label.set_text(text)
+    label.set_width_chars(max(1, min(len(text), TAB_LABEL_MAX_WIDTH_CHARS)))
+
 
 class TabLike(Protocol):
     widget: Gtk.Widget
@@ -442,7 +450,7 @@ class Workspace(Gtk.Stack):
             return
         entry = workspace.tabs.get(terminal_id)
         if entry is not None:
-            entry.label.set_text(name)
+            _set_tab_label_text(entry.label, name)
 
     def terminal_label_text(self, project_id: str, terminal_id: str) -> str | None:
         workspace = self._projects.get(project_id)
@@ -473,12 +481,12 @@ class Workspace(Gtk.Stack):
         on_context_menu: Callable[[object], object] | None = None,
     ) -> tuple[Gtk.Box, Gtk.Label]:
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
-        label = Gtk.Label(label=name)
+        label = Gtk.Label()
         label.set_ellipsize(Pango.EllipsizeMode.END)
-        label.set_max_width_chars(24)
+        label.set_max_width_chars(TAB_LABEL_MAX_WIDTH_CHARS)
         # An ellipsizing label has a near-zero minimum width, so a notebook tab
         # can collapse to "...". Pin the requested width to the name instead.
-        label.set_width_chars(max(1, min(len(name), 24)))
+        _set_tab_label_text(label, name)
 
         if on_rename is None and on_context_menu is not None:
             event_box = Gtk.EventBox()
