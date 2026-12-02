@@ -189,7 +189,9 @@ tab retention and tree/workspace alignment.
 - **FR-012**: Monitor only files open in a viewer, for every open viewer, and reload them
   automatically on change, including atomic replacement, with monitor cleanup on close.
 - **FR-013**: Implement the terminal clipboard contract (conditional Ctrl+C, VTE-native Ctrl+V,
-  right-click menu in the terminal, system clipboard, Unicode and multiline).
+  right-click menu in the terminal, system clipboard, Unicode and multiline). Apply the D-05(2)
+  keyboard policy only with VTE focus. Deliver F10 to the focused VTE and keep the GTK menu route
+  available elsewhere.
 - **FR-014**: Make all tmux operations address the dedicated server and target sessions exactly;
   never use the default server, never `kill-server` as shutdown, never destroy sessions on last
   detach.
@@ -221,8 +223,8 @@ tab retention and tree/workspace alignment.
   the same foreground process identities; a waiting program accepts input (source §10 C1–C3).
 - **SC-003**: A tmux server loss leaves groups and projects intact and never produces a false
   recovery claim (source §10 C7).
-- **SC-004**: All clipboard acceptance checks pass with real input inside the actual terminal on
-  Ubuntu, with the tested display server reported (source §10 D1–D7).
+- **SC-004**: Clipboard and keyboard acceptance use real input in the integrated Ubuntu app.
+  Report D1–D7 on the tested backend and D8 separately on X11 and native Wayland.
 - **SC-005**: Open files reload automatically after normal saves and atomic replacement, and
   closed viewers leave no monitor active (source §10 E3–E5).
 - **SC-006**: No project scan, index, or project-wide watcher is created for an unexpanded

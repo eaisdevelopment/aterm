@@ -61,12 +61,12 @@ work. Milestone criterion numbers below follow the roadmap's order.
 | Task | Deliverable | Depends on | Evidence or next action |
 | --- | --- | --- | --- |
 | FEAT-015 | Agent activity dashboard (spec 015) | — | Integrated in [#62](https://github.com/eaisdevelopment/aterm/pull/62) at `7597a69`. Release pending. |
-| ARC-01 | Config schema residual: migration chain with backup, unknown-field rule and rollback test | QLT-01, ARC-51 | Schema v3 integration in [#63](https://github.com/eaisdevelopment/aterm/pull/63), built from [#61](https://github.com/eaisdevelopment/aterm/pull/61). |
-| STB-12 | Save safety residual: File Info lines, ownership check and unwritable-directory message | — | Integration in [#65](https://github.com/eaisdevelopment/aterm/pull/65), built from [#38](https://github.com/eaisdevelopment/aterm/pull/38). |
-| ARC-05 | Persistence hygiene residual: write-target resolver, umask, tightening the config dir, dead code | — | Verify scope and completion against the roadmap. |
+| ARC-01 | Config schema residual: migration chain with backup, unknown-field rule and rollback test | QLT-01, ARC-51 | The v3 migration chain and rollback checks landed in [#63](https://github.com/eaisdevelopment/aterm/pull/63) at `72d578c`. The follow-up guards rewrites of config and saved layouts with unknown fields and names a validated backup in startup errors. |
+| STB-12 | Save safety residual: File Info lines, ownership check and unwritable-directory message | — | Merged at `563e914`. All 50 focused viewer and save-safety tests passed. [#65](https://github.com/eaisdevelopment/aterm/pull/65) |
+| ARC-05 | Persistence hygiene residual: write-target resolver, umask, tightening the config dir, dead code | — | The owner approved the write-target rules recorded below. |
 | QLT-04 | Smoke test residual: seeded attach, SIGKILL with the same pane PID, and relaunch-reattach; broader live suite | QLT-02 | Merged at `6131242`. SIGKILL and reattachment passed on X11, native Wayland and [CI](https://github.com/eaisdevelopment/aterm/actions/runs/46925628303). [#64](https://github.com/eaisdevelopment/aterm/pull/64) |
 | QLT-05 | Fatal criticals, deterministic waits and shared fixtures (pyflakes linter done) | QLT-01 | Verify scope and completion against the roadmap. |
-| QLT-06 | Per-row pinned evidence fields and a generated verification report | — | Verify scope and completion against the roadmap. |
+| QLT-06 | Per-row pinned evidence fields and a generated verification report | — | Release verifier and CI in [#67](https://github.com/eaisdevelopment/aterm/pull/67). |
 | QLT-51 | Measurement track at 12, 24 and 48 sessions, baseline vs candidate | QLT-01 | Verify scope and completion against the roadmap. |
 | PRF-01 | Keystroke cost independent of file size, against the snapshot undo | STB-11, STB-06 | Verify scope and completion against the roadmap. |
 | PRF-02 | Linear, batched file-tree fill with a row cap | — | Verify scope and completion against the roadmap. |
@@ -77,7 +77,7 @@ work. Milestone criterion numbers below follow the roadmap's order.
 | ARC-04 | Display-free SessionService | ARC-02, STB-06, STB-07 | Verify scope and completion against the roadmap. |
 | FEAT-01 | Chord policy with its named exception, the D8 real-keyboard row and F10 cleared inside a VTE (D-05) | — | Verify scope and completion against the roadmap. |
 | FEAT-02 | Cross-project switcher 'Go to Terminal...' on Ctrl+Shift+P (D-05) | FEAT-01, ARC-02, UX-13 | Verify scope and completion against the roadmap. |
-| FEAT-03 | Spec 009 history route: Shift+PgUp first, then the wheel (D-06) | RSH-01, STB-08, QLT-02, FEAT-01, SEC-13 | Verify scope and completion against the roadmap. |
+| FEAT-03 | Spec 009 history route: Shift+PgUp first, then the wheel (D-06) | RSH-01, STB-08, QLT-02, FEAT-01, SEC-13 | [Spec 009](../../specs/009-tmux-history/spec.md) records the approved H1 scope and constitution II and §5.3 amendments. A private tmux probe verified paging and exit at the live bottom. Native input verification follows implementation. |
 | QLT-09 | Acceptance table amendments beyond the comprehension rows: daily-loop rows and an Orca row (D-08) | QLT-50, QLT-06 | Verify scope and completion against the roadmap. |
 | RSH-02 | BEL check (code-free) before the attention decision (D-04) | — | Probe recorded. Follow up on the D-04 decision. [Evidence](../../tests/acceptance/rsh02-bel.md) |
 | DOC-50 | Draft spec 010 'Terminal ownership and recovery' for the owner (D-07) | ARC-01 | Verify scope and completion against the roadmap. |
@@ -160,7 +160,7 @@ work. Milestone criterion numbers below follow the roadmap's order.
 | D-03 | Decided 2026-11-30; ships in 0.2.1 (STB-10). Two sub-questions (unknown-liveness presentation; gate scoring of Load Without Saving) open for the owner before the 0.2.1 release run. |
 | D-04 | (a) and (b) at the first decision session after RSH-02 is recorded, or between sessions once it is; (c) after (a) ships; (d) revised 2026-12-02. |
 | D-05 | (2) decided 2026-11-30; (1) when spec 008 is ready (December 2026 session, or between sessions). |
-| D-06 | (a) decided 2026-11-30; the P1 or P2 placement follows the RSH-01 row; the spec 009 text and the amendment text are attached before implementation. (b) decided 2026-11-30; parked with no release slot. |
+| D-06 | (a) Approved 2026-11-30. [Spec 009](../../specs/009-tmux-history/spec.md) covers the H1 keyboard and wheel routes after the RSH-01 result. [Constitution II](../../.specify/memory/constitution.md#ii-tmux-owns-terminal-lifetime-the-gui-only-attaches) uses the next minor version, 2.4.0. [MVP §5.3](../specification/ATerm_MVP_Specification.md#53-interactive-behaviour) covers bounded tmux history. (b) Ctrl+B remains the prefix under the existing parked decision. |
 | D-07 | (a) decided 2026-11-30; (b) when DOC-50 is ready, by the March 2027 backstop or between sessions. |
 | D-08 | Comprehension rows decided 2026-11-30. Table F versus G and the remaining rows are recorded with QLT-50 and QLT-09. Line (b): proposed; confirm at the 0.2.1 sign-off. |
 | D-09 | (a), (b) and (c) decided 2026-11-30; (d) open. |
@@ -169,3 +169,4 @@ work. Milestone criterion numbers below follow the roadmap's order.
 | D-12 | December 2026 session, after RSH-01 |
 | D-13 | (a) decided 2026-11-30. (b) proposed; for confirmation at the 0.2.1 sign-off or the December 2026 session. |
 | D-14 | (a1), (a2) and (c) before the 0.2.2 tag; (b) by the March 2027 backstop |
+| ARC-05 | Owner approval on 2026-12-02. Config and saved layout writes replace the named file entry. The viewer follows the target of a link the operator explicitly opens or chooses for Save As. This supersedes the roadmap's shared symlink resolver for persistence. |
