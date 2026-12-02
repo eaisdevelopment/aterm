@@ -18,6 +18,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Vte", "2.91")
 from gi.repository import Gdk, Gio, GLib, Gtk, Vte  # noqa: E402
 
+from aterm.activity_observer import ActivityObserver, is_plain_return  # noqa: E402
 from aterm.model import Project, Terminal  # noqa: E402
 from aterm.tmux import CommandResult, attach_session_argv  # noqa: E402
 
@@ -409,7 +410,10 @@ class TerminalTab:
             "child-exited", self._on_child_exited
         )
         self._clipboard = TerminalClipboard(vte)
+        self._activity_observer = ActivityObserver()
+        self._activity_monitor = None
         self._key_press_id = vte.connect("key-press-event", self._on_key_press)
+        self._activity_id = vte.connect("contents-changed", self._on_contents_changed)
         self._selection_id = vte.connect(
             "selection-changed", self._on_selection_changed
         )
@@ -475,7 +479,31 @@ class TerminalTab:
         if self._clipboard is not None:
             self._clipboard.on_selection_changed()
 
+    def set_activity_monitor(self, callback) -> None:
+        """Report text recency and Enter times to ``callback`` (AD-04).
+
+        ``None`` detaches the monitor; the observer stays inert otherwise. The
+        callback receives this tab's ActivityObserver and is called on every
+        content change and every plain Enter, so a dashboard can read the two
+        timestamps without polling the terminal for text.
+        """
+        self._activity_monitor = callback
+
+    def activity(self) -> ActivityObserver:
+        return self._activity_observer
+
+    def _on_contents_changed(self, _widget) -> None:
+        observer = self._activity_observer
+        observer.note_change()
+        if self._activity_monitor is not None:
+            self._activity_monitor(observer)
+
     def _on_key_press(self, widget, event) -> bool:
+        if is_plain_return(event.keyval, event.state):
+            observer = self._activity_observer
+            observer.note_enter()
+            if self._activity_monitor is not None:
+                self._activity_monitor(observer)
         if self._clipboard is None:
             return False
         return self._clipboard.on_key_press(event)
