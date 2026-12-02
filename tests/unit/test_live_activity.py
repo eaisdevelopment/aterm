@@ -2,6 +2,7 @@
 
 import os
 import time
+from collections import deque
 
 import gi
 import pytest
@@ -9,6 +10,7 @@ import pytest
 gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk
 
+from aterm import activity_observer
 from aterm.model import Project, Terminal
 from aterm.terminal import TerminalTab, Vte
 
@@ -44,7 +46,9 @@ def _spin_until(predicate, timeout: float = 4.0) -> bool:
     return False
 
 
-def test_observer_filters_redraws_and_rebaselines_the_same_pane(live_server, tmp_path):
+def test_observer_filters_redraws_and_rebaselines_the_same_pane(
+    live_server, tmp_path, monkeypatch
+):
     fifo = tmp_path / "producer"
     script, ready = tmp_path / "producer.py", tmp_path / "ready"
     script.write_text(_PRODUCER)
@@ -56,6 +60,15 @@ def test_observer_filters_redraws_and_rebaselines_the_same_pane(live_server, tmp
     events = []
     failures = []
     exits = []
+    samples = deque(maxlen=12)
+    screen_text = activity_observer._screen_text
+
+    def record_sample(text):
+        stripped = screen_text(text)
+        samples.append(stripped)
+        return stripped
+
+    monkeypatch.setattr(activity_observer, "_screen_text", record_sample)
     window = Gtk.Window()
     window.set_default_size(500, 260)
     stack = Gtk.Stack()
@@ -81,8 +94,11 @@ def test_observer_filters_redraws_and_rebaselines_the_same_pane(live_server, tmp
 
     def stays_quiet(action):
         previous = count("text")
+        before = tab._activity_observer._frame if tab._activity_observer else None
         action()
-        assert not _spin_until(lambda: count("text") > previous, timeout=0.4), events
+        assert not _spin_until(lambda: count("text") > previous, timeout=0.4), (
+            events, before, tab._activity_observer._frame, list(samples),
+        )
 
     try:
         for argv in (

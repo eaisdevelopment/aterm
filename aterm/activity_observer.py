@@ -53,6 +53,8 @@ class ActivityObserver:
         self._mode_deadline: int | None = None
         self._mode_proc: Gio.Subprocess | None = None
         self._saw_tmux_mode = False
+        self._started_sampling = False
+        self._sample_deadline = 0
         self._pending: int | None = GLib.timeout_add(120, self._sample)
         self._handlers = (
             terminal.connect("contents-changed", self._on_contents_changed),
@@ -75,8 +77,17 @@ class ActivityObserver:
         self._pending_frame = None
 
     def _on_contents_changed(self, _terminal: Vte.Terminal) -> None:
+        if not self._started_sampling:
+            return
+        now = GLib.get_monotonic_time()
         if self._pending is None:
-            self._pending = GLib.timeout_add(25, self._sample)
+            self._sample_deadline = now + 160_000
+        else:
+            GLib.source_remove(self._pending)
+        # tmux can clear and repaint a line in separate PTY reads. Sample
+        # after the redraw settles, while still sampling a streaming pane.
+        delay_ms = max(0, min(55, (self._sample_deadline - now) // 1000))
+        self._pending = GLib.timeout_add(delay_ms, self._sample)
 
     def _live_text(self, columns: int, rows: int) -> tuple[str, int | None]:
         terminal = self._terminal
@@ -124,6 +135,7 @@ class ActivityObserver:
 
     def _sample(self) -> bool:
         self._pending = None
+        self._started_sampling = True
         now = time.monotonic()
         columns = self._terminal.get_column_count()
         rows = self._terminal.get_row_count()
