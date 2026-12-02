@@ -21,11 +21,15 @@ gi.require_version("Vte", "2.91")
 from gi.repository import Gdk, Gio, GLib, Gtk, Vte  # noqa: E402
 
 from aterm.activity_observer import ActivityObserver  # noqa: E402
+from aterm.history_wheel import HistoryWheel, vertical_delta  # noqa: E402
 from aterm.model import Project, Terminal  # noqa: E402
 from aterm.tmux import (  # noqa: E402
     CommandResult,
+    HistoryPane,
     attach_session_argv,
     history_page_argv,
+    history_pane_argv,
+    history_wheel_argv,
     pane_mode_argv,
 )
 
@@ -287,14 +291,17 @@ class TerminalTab:
         self._child_exited_id: int | None = None
         self._key_press_id: int | None = None
         self._selection_id: int | None = None
+        self._scroll_id: int | None = None
+        self._enter_id: int | None = None
         self._cancellable: Gio.Cancellable | None = None
         self._clipboard: TerminalClipboard | None = None
         self._activity_callback: Callable[[str, float], None] | None = None
         self._activity_observer: ActivityObserver | None = None
         self._attached = False
         self.history_submit: Callable[[list[str]], Future[CommandResult]] | None = None
-        self._history_pages: deque[str] = deque(maxlen=32)
+        self._history_commands: deque[list[str]] = deque(maxlen=32)
         self._history_request: Future[CommandResult] | None = None
+        self._history_wheel: HistoryWheel | None = None
 
         self.widget = Gtk.Stack()
         self._status_label = Gtk.Label()
@@ -439,19 +446,26 @@ class TerminalTab:
 
     def _stop_activity(self) -> None:
         self._attached = False
+        if self._history_wheel is not None:
+            self._history_wheel.close()
+            self._history_wheel = None
         self._cancel_history_pages()
         self._sync_activity()
 
+    def _queue_history(self, argv: list[str]) -> None:
+        self._history_commands.append(argv)
+        if self._history_wheel is not None:
+            self._history_wheel.invalidate()
+        self._start_history_page()
+
     def _start_history_page(self) -> None:
         submit = self.history_submit
-        if submit is None or self._history_request is not None or not self._history_pages:
+        if submit is None or self._history_request is not None or not self._history_commands:
             return
-        page = self._history_pages.popleft()
-        argv = history_page_argv(self.tmux_path, self.terminal.session_name, page)
         try:
-            request = submit(argv)
+            request = submit(self._history_commands.popleft())
         except RuntimeError:
-            self._history_pages.clear()
+            self._history_commands.clear()
             return
         self._history_request = request
         request.add_done_callback(
@@ -469,11 +483,11 @@ class TerminalTab:
         if ok:
             self._start_history_page()
         else:
-            self._history_pages.clear()
+            self._history_commands.clear()
         return GLib.SOURCE_REMOVE
 
     def _cancel_history_pages(self) -> None:
-        self._history_pages.clear()
+        self._history_commands.clear()
         request = self._history_request
         self._history_request = None
         if request is not None:
@@ -489,11 +503,19 @@ class TerminalTab:
         self._cancellable = Gio.Cancellable()
         vte = Vte.Terminal()
         vte.set_scrollback_lines(SCROLLBACK_LINES)
+        if hasattr(vte, "set_enable_fallback_scrolling"):
+            # If mouse mode changes while a wheel event is in flight, VTE
+            # must not convert the event into foreground cursor keys.
+            vte.set_enable_fallback_scrolling(False)
         self._child_exited_id = vte.connect(
             "child-exited", self._on_child_exited
         )
         self._clipboard = TerminalClipboard(vte)
         self._key_press_id = vte.connect("key-press-event", self._on_key_press)
+        vte.add_events(Gdk.EventMask.SCROLL_MASK | Gdk.EventMask.SMOOTH_SCROLL_MASK
+                       | Gdk.EventMask.ENTER_NOTIFY_MASK)
+        self._scroll_id = vte.connect("scroll-event", self._on_scroll)
+        self._enter_id = vte.connect("enter-notify-event", self._on_pointer_enter)
         self._selection_id = vte.connect(
             "selection-changed", self._on_selection_changed
         )
@@ -545,6 +567,16 @@ class TerminalTab:
                 self.on_spawn_failed(error)
             return
         self._attached = True
+        submit = self.history_submit
+        if submit is not None:
+            argv = history_pane_argv(self.tmux_path, self.terminal.session_name)
+            self._history_wheel = HistoryWheel(
+                lambda: submit(argv),
+                self._scroll_history,
+                lambda event: widget.get_mapped() and widget.event(event),
+                lambda: self._history_request is None and not self._history_commands,
+            )
+            self._history_wheel.refresh()
         self._sync_activity()
 
     def _on_reattach_clicked(self, *_args) -> None:
@@ -569,12 +601,29 @@ class TerminalTab:
     def _on_key_press(self, widget, event) -> bool:
         if page := history_page_key(event.keyval, event.state):
             if self._attached and self.history_submit is not None:
-                self._history_pages.append(page)
-                self._start_history_page()
+                self._queue_history(history_page_argv(
+                    self.tmux_path, self.terminal.session_name, page
+                ))
             return True
         if self._clipboard is None:
             return False
         return self._clipboard.on_key_press(event)
+
+    def _on_pointer_enter(self, _widget, _event) -> bool:
+        if self._history_wheel is not None:
+            self._history_wheel.refresh()
+        return False
+
+    def _on_scroll(self, _widget, event) -> bool:
+        if self._history_wheel is None:
+            return self.history_submit is not None and vertical_delta(event) is not None
+        return self._history_wheel.scroll(event)
+
+    def _scroll_history(self, pane: HistoryPane, steps: int) -> None:
+        if self._vte is not None and self._vte.get_mapped():
+            self._queue_history(history_wheel_argv(
+                self.tmux_path, self.terminal.session_name, pane, steps
+            ))
 
     def _on_child_exited(self, widget, status) -> None:
         if self._tearing_down:
@@ -602,6 +651,8 @@ class TerminalTab:
             "_child_exited_id",
             "_key_press_id",
             "_selection_id",
+            "_scroll_id",
+            "_enter_id",
         ):
             handler_id = getattr(self, attribute)
             if handler_id is not None:
