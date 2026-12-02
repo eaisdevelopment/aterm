@@ -113,7 +113,7 @@ work. Milestone criterion numbers below follow the roadmap's order.
 | UX-14 | HIG and keyboard pass on existing chrome | — | Verify scope and completion against the roadmap. |
 | UX-51 | Empty state with Add Project and plain recovery guidance | ARC-01 | Verify scope and completion against the roadmap. |
 | UX-16 | Accessibility: contextual names, state in accessible descriptions, announcements | UX-12 | Verify scope and completion against the roadmap. |
-| STB-13 | Viewer edge cases, plus the STB-03 residual on show_all | STB-06 | Verify scope and completion against the roadmap. |
+| STB-13 | Viewer edge cases, plus the STB-03 residual on show_all | STB-06 | Draft at `098dc20`. The descriptor identity survives worker handoff and detects replacement before Save. Open and reload share the bounded reader. Continuous writes, cursor retention, failed-viewer recovery, and reactivation passed on X11 and native Wayland. Exact hosted CI passed 759 tests per display and launch. Integrated viewer preflight passed 31 X11 and 38 Wayland checks. [#101](https://github.com/eaisdevelopment/aterm/pull/101), [CI](https://github.com/eaisdevelopment/aterm/actions/runs/46973685080) |
 | STB-15 | Start the tmux server in its own systemd user scope | STB-08 | Shipped in v0.2.2. [#58](https://github.com/eaisdevelopment/aterm/pull/58) |
 | STB-16 | Record the server socket in window.json and warn on a TMUX_TMPDIR mismatch (D-14) | STB-07 | Verify scope and completion against the roadmap. |
 | PRF-05 | Lazy attach for projects not yet shown, only if measurements justify it | ARC-04, QLT-51 | Verify scope and completion against the roadmap. |
