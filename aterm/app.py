@@ -1118,14 +1118,6 @@ class AtermApplication(Gtk.Application):
     def add_project_path(
         self, path: str, group_id: str | None = None
     ) -> bool:
-        if not os.path.isdir(path):
-            dialogs.show_error(
-                self.window,
-                "Directory unavailable",
-                f"{path} is not an accessible directory.",
-            )
-            return False
-
         name = os.path.basename(os.path.normpath(path)) or path
         try:
             project = Project(
@@ -1133,6 +1125,33 @@ class AtermApplication(Gtk.Application):
             )
         except ValueError as exc:
             dialogs.show_error(self.window, "Cannot add project", str(exc))
+            return False
+
+        # os.path.isdir() is a stat() on a network or FUSE mount until it
+        # answers; on the GTK thread that freezes every terminal. The verdict
+        # belongs in the worker and the dialog in the completion (UX-13
+        # follow-up).
+        self._run_background(
+            lambda: project_path_verdict(project.path),
+            self._finish_add_project,
+            project,
+            group_id,
+        )
+        return True
+
+    def _finish_add_project(self, future, project, group_id) -> bool:
+        if self._closing:
+            return False
+        try:
+            verdict = future.result()
+        except Exception:  # noqa: BLE001 - an unreadable path is unavailable
+            verdict = "unavailable"
+        if verdict != "ok":
+            dialogs.show_error(
+                self.window,
+                "Directory unavailable",
+                f"{project.path} is not an accessible directory.",
+            )
             return False
 
         def mutate():
@@ -1145,7 +1164,8 @@ class AtermApplication(Gtk.Application):
                 )
             group.projects.append(project)
 
-        return self._mutate_and_save(mutate, project.id)
+        self._mutate_and_save(mutate, project.id)
+        return False
 
     def on_add_project(self, group_id: str | None = None) -> None:
         if self.window is None:
@@ -2317,6 +2337,17 @@ class AtermApplication(Gtk.Application):
         future.add_done_callback(
             lambda completed: GLib.idle_add(on_done, completed, *args)
         )
+
+
+def project_path_verdict(path: str) -> str:
+    """``"ok"`` or ``"unavailable"`` for a candidate project directory.
+
+    Runs in a worker: a stat on a slow mount must never block the GTK thread.
+    """
+    try:
+        return "ok" if os.path.isdir(path) else "unavailable"
+    except OSError:
+        return "unavailable"
 
 
 def create_application(tmux_path: str | None = None) -> AtermApplication:
