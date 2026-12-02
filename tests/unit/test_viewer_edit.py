@@ -1,5 +1,6 @@
 import os
 import stat
+from types import SimpleNamespace
 
 import gi
 
@@ -47,6 +48,57 @@ def test_typing_marks_the_buffer_dirty(tmp_path):
     tab = _viewer(tmp_path)
     _type(tab)
     assert tab.is_dirty() is True
+
+
+def test_typing_reads_the_buffer_only_for_a_dirty_snapshot_after_a_pause(tmp_path, monkeypatch):
+    from aterm import viewer
+
+    tab = _viewer(tmp_path)
+    now = 10.0
+    monkeypatch.setattr(viewer, "time", SimpleNamespace(monotonic=lambda: now))
+    get_text = tab.text
+    reads = []
+
+    def record_read():
+        reads.append(now)
+        return get_text()
+
+    monkeypatch.setattr(tab, "text", record_read)
+    try:
+        _type(tab, "a")
+        now = 11.0
+        _type(tab, "b")
+        now = 11.1
+        _type(tab, "c")
+        assert tab.is_dirty()
+        assert reads == [11.0]
+    finally:
+        tab.destroy()
+
+
+def test_undo_and_redo_to_a_save_boundary_clear_dirty_state(tmp_path):
+    tab = _viewer(tmp_path)
+    try:
+        _type(tab, "saved revision\n")
+        tab.save()
+        _type(tab, "next revision\n")
+        assert tab.is_dirty()
+
+        assert tab.undo()
+        assert tab.text().endswith("saved revision\n")
+        assert not tab.is_dirty()
+
+        assert tab.undo()
+        assert tab.is_dirty()
+
+        assert tab.redo()
+        assert tab.text().endswith("saved revision\n")
+        assert not tab.is_dirty()
+
+        assert tab.redo()
+        assert tab.is_dirty()
+    finally:
+        tab.destroy()
 
 
 def test_save_writes_the_buffer_and_clears_the_dirty_state(tmp_path):
