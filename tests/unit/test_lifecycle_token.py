@@ -101,7 +101,7 @@ def test_create_close_load_create_all_succeed_in_sequence(tmp_path, monkeypatch)
             ]
         ),
     )
-    assert app.load_named_set(other.id) is True
+    assert app.layouts.load(other.id) is True
     assert app._lifecycle_op is None, "load left the slot claimed"
 
     project = app.state.groups[0].projects[0]
@@ -162,7 +162,7 @@ def test_a_load_attempted_while_a_kill_is_in_flight_is_refused(tmp_path, monkeyp
         "Other",
         AppState(groups=[Group(id="g_2", name="N", projects=[Project(id="p_9", name="New", path=str(tmp_path))])]),
     )
-    app.load_named_set(saved.id)
+    app.layouts.load(saved.id)
 
     assert errors, "the load must be refused while the kill is in flight"
     assert [p.name for p in app.state.groups[0].projects] == ["One"]

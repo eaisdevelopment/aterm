@@ -9,6 +9,7 @@ import pytest
 from gi.repository import GLib, Gtk
 
 import aterm.app as app_module
+import aterm.layouts_controller as layouts_module
 from aterm.app import create_application
 from aterm.config import ConfigError, load_config, save_config
 from aterm.model import AppState, Group, MAX_OUTSIDE_LAYOUT, OutsideTerminal, Project, Terminal, find_project
@@ -67,7 +68,7 @@ def _app(tmp_path, state=None):
 def test_save_current_set_writes_a_named_set(tmp_path):
     app = _app(tmp_path)
 
-    assert app.save_current_set("Work") is True
+    assert app.layouts.save("Work") is True
 
     assert [item.name for item in list_sets(app.config_path)] == ["Work"]
 
@@ -95,7 +96,7 @@ def test_load_named_set_replaces_metadata_and_resets_tabs(tmp_path, monkeypatch)
         ),
     )
 
-    assert app.load_named_set(saved.id) is True
+    assert app.layouts.load(saved.id) is True
 
     assert old_tab.destroyed == 1
     assert [
@@ -122,13 +123,13 @@ def test_load_carries_omitted_ownership_and_restores_a_saved_terminal(tmp_path):
     current = save_set(app.config_path, "Current", state)
     other = save_set(app.config_path, "Other", AppState())
 
-    assert app.load_named_set(other.id)
+    assert app.layouts.load(other.id)
     assert app.state.groups == []
     assert load_config(app.config_path).outside_layout == [
         retained, OutsideTerminal(terminal, project.id, project.name),
     ]
 
-    assert app.load_named_set(current.id)
+    assert app.layouts.load(current.id)
     result = load_config(app.config_path)
     assert result.groups[0].projects[0].terminals == [terminal]
     assert result.outside_layout == [retained]
@@ -147,10 +148,10 @@ def test_menu_load_prunes_only_after_complete_discovery(tmp_path, monkeypatch, d
     other = save_set(app.config_path, "Other", AppState())
     app.tmux_path = "/test/tmux"
     _inline(app, monkeypatch)
-    monkeypatch.setattr(app_module, "discover_sessions", lambda path: discovery)
+    monkeypatch.setattr(layouts_module, "discover_sessions", lambda path: discovery)
     monkeypatch.setattr(app_module.dialogs, "ask_load_layout", lambda *args: "load")
 
-    app.on_load_set(other.id, "Other")
+    app.layouts.request_load(other.id, "Other")
 
     loaded = load_config(app.config_path)
     assert loaded.groups == []
@@ -165,7 +166,7 @@ def test_a_stale_load_discovery_cannot_replace_the_current_layout(tmp_path, monk
     pending = []
     monkeypatch.setattr(app_module.dialogs, "ask_load_layout", lambda *args: "load")
     monkeypatch.setattr(app, "_run_background", lambda worker, callback, *args: pending.append((callback, args)))
-    app.on_load_set(saved.id, "Other")
+    app.layouts.request_load(saved.id, "Other")
     callback, args = pending.pop()
     app._bump_generation()
     earlier = Future()
@@ -222,7 +223,7 @@ def test_layout_load_over_capacity_keeps_current_tabs_and_disk_state(tmp_path, m
     errors = []
     monkeypatch.setattr(app_module.dialogs, "show_error", lambda *args: errors.append(args[-1]))
 
-    assert not app.load_named_set(target.id)
+    assert not app.layouts.load(target.id)
 
     assert errors and "257 records (limit 256)" in errors[0]
     assert app.workspace.tab_for(project.id, terminal.id) is tab
@@ -244,7 +245,7 @@ def test_saved_layout_is_only_a_hint_for_sessions_without_ownership(tmp_path, mo
     notices = []
     monkeypatch.setattr(app_module.dialogs, "show_info", lambda *args: notices.append(args[-1]))
 
-    assert app.load_named_set(saved.id, discovery=discovery)
+    assert app.layouts.load(saved.id, discovery=discovery)
 
     assert app.state.groups[0].projects[0].terminals == []
     assert load_config(app.config_path).outside_layout == []
@@ -311,9 +312,9 @@ def test_load_failure_leaves_the_current_layout_untouched(
     def fail_save(*args, **kwargs):
         raise ConfigError(app.config_path, "disk full")
 
-    monkeypatch.setattr(app_module, "save_config", fail_save)
+    monkeypatch.setattr(layouts_module, "save_config", fail_save)
 
-    assert app.load_named_set(saved.id) is False
+    assert app.layouts.load(saved.id) is False
 
     assert errors
     assert tab.destroyed == 0
@@ -324,7 +325,7 @@ def test_delete_named_set(tmp_path):
     app = _app(tmp_path)
     saved = save_set(app.config_path, "Work", app.state)
 
-    assert app.delete_named_set(saved.id) is True
+    assert app.layouts.delete(saved.id) is True
     assert list_sets(app.config_path) == []
 
 
@@ -337,7 +338,7 @@ def test_missing_set_reports_an_error(tmp_path, monkeypatch):
         lambda *args, **kwargs: errors.append(args),
     )
 
-    assert app.load_named_set("set_0000000000000000") is False
+    assert app.layouts.load("set_0000000000000000") is False
     assert errors
 
 
@@ -406,7 +407,7 @@ def test_loading_a_set_prompts_for_every_unsaved_edit(tmp_path, monkeypatch):
         lambda window, name: asked.append(name) or next(answers),
     )
 
-    assert app.load_named_set(saved.id) is False
+    assert app.layouts.load(saved.id) is False
 
     # Both the selected project and the background project are protected.
     assert asked == ["notes.txt", "notes.txt"]
@@ -433,7 +434,7 @@ def test_discarding_every_edit_lets_the_set_load(tmp_path, monkeypatch):
         lambda window, name: asked.append(name) or "discard",
     )
 
-    assert app.load_named_set(saved.id) is True
+    assert app.layouts.load(saved.id) is True
 
     assert asked == ["notes.txt", "notes.txt"]
 
@@ -463,7 +464,7 @@ def test_a_failed_save_keeps_the_current_layout(tmp_path, monkeypatch):
         lambda *args, **kwargs: errors.append(args),
     )
 
-    assert app.load_named_set(saved.id) is False
+    assert app.layouts.load(saved.id) is False
 
     assert errors
     assert app.workspace.tab_for_viewer("p_2", tabs["p_2"][0]) is tabs["p_2"][1]
@@ -496,7 +497,7 @@ def _inline(app, monkeypatch):
 
     monkeypatch.setattr(app, "_run_background", runner)
     # The query itself is exercised separately; here it returns no processes.
-    monkeypatch.setattr(app, "_query_many_processes", lambda names: {})
+    monkeypatch.setattr(app.layouts, "_query_many_processes", lambda names: {})
 
 
 class _LiveTab:
@@ -538,7 +539,7 @@ def test_the_load_confirmation_names_the_live_terminals_it_will_hide(
         lambda window, title, detail, save_first: seen.append((title, detail)) or None,
     )
 
-    app.on_load_set(saved.id, "Other")
+    app.layouts.request_load(saved.id, "Other")
 
     assert seen
     title, detail = seen[0]
@@ -556,7 +557,7 @@ def test_the_load_confirmation_labels_unverified_terminals(tmp_path, monkeypatch
         app_module.dialogs, "ask_load_layout", lambda _window, _title, detail, _save: seen.append(detail),
     )
 
-    app.on_load_set(saved.id, "Empty")
+    app.layouts.request_load(saved.id, "Empty")
 
     assert seen and "1 unverified terminal" in seen[0]
     assert "Group > One > Unverified terminal: session unverified" in seen[0]
@@ -604,7 +605,7 @@ def test_the_load_dialog_names_hidden_terminals_by_group_project_and_terminal(
         lambda window, title, detail, save_first: seen.append((title, detail, save_first)),
     )
 
-    app.on_load_set(saved.id, "Other")
+    app.layouts.request_load(saved.id, "Other")
 
     assert seen, "the dialog must be asked"
     _title, detail, _save_first = seen[0]
@@ -622,7 +623,7 @@ def test_the_wording_does_not_claim_the_terminal_is_lost(tmp_path, monkeypatch):
         lambda window, title, detail, save_first: seen.append(detail),
     )
 
-    app.on_load_set(saved.id, "Other")
+    app.layouts.request_load(saved.id, "Other")
 
     detail = seen[0]
     assert "will not show them again" not in detail
@@ -642,7 +643,7 @@ def test_save_first_is_the_default_when_a_hidden_terminal_is_in_no_layout(
         lambda window, title, detail, save_first: seen.append(save_first),
     )
 
-    app.on_load_set(saved.id, "Other")
+    app.layouts.request_load(saved.id, "Other")
 
     assert seen == [True]
 
@@ -662,7 +663,7 @@ def test_plain_load_is_the_default_when_every_hidden_terminal_is_saved_elsewhere
         lambda window, title, detail, save_first: seen.append(save_first),
     )
 
-    app.on_load_set(saved.id, "Other")
+    app.layouts.request_load(saved.id, "Other")
 
     assert seen == [False]
 
@@ -672,7 +673,7 @@ def test_the_dialog_names_each_hidden_terminal_with_its_processes(tmp_path, monk
     app, project, terminal = _app_with_live_terminal(tmp_path)
     _inline(app, monkeypatch)
     monkeypatch.setattr(
-        app,
+        app.layouts,
         "_query_many_processes",
         lambda names: {terminal.session_name: ["claude", "node"]},
     )
@@ -684,7 +685,7 @@ def test_the_dialog_names_each_hidden_terminal_with_its_processes(tmp_path, monk
         lambda window, title, detail, save_first: seen.append(detail),
     )
 
-    app.on_load_set(saved.id, "Other")
+    app.layouts.request_load(saved.id, "Other")
 
     assert "Group > One > Planner: claude, node" in seen[0]
 
@@ -692,7 +693,7 @@ def test_the_dialog_names_each_hidden_terminal_with_its_processes(tmp_path, monk
 def test_a_failed_process_lookup_is_shown_as_unavailable(tmp_path, monkeypatch):
     app, project, terminal = _app_with_live_terminal(tmp_path)
     _inline(app, monkeypatch)
-    monkeypatch.setattr(app, "_query_many_processes", lambda names: {})
+    monkeypatch.setattr(app.layouts, "_query_many_processes", lambda names: {})
     saved = save_set(app.config_path, "Other", _state("New", "p_9", "/tmp/nine"))
     seen = []
     monkeypatch.setattr(
@@ -701,7 +702,7 @@ def test_a_failed_process_lookup_is_shown_as_unavailable(tmp_path, monkeypatch):
         lambda window, title, detail, save_first: seen.append(detail),
     )
 
-    app.on_load_set(saved.id, "Other")
+    app.layouts.request_load(saved.id, "Other")
 
     assert "process list unavailable" in seen[0]
 
@@ -718,14 +719,14 @@ def test_load_without_saving_never_opens_the_save_prompt(tmp_path, monkeypatch):
     )
     saves = []
     monkeypatch.setattr(
-        app, "_save_layout_before_load", lambda: saves.append(True) or True
+        app.layouts, "_save_layout_before_load", lambda: saves.append(True) or True
     )
     loaded = []
     monkeypatch.setattr(
-        app, "load_named_set", lambda set_id: loaded.append(set_id) or True
+        app.layouts, "load", lambda set_id: loaded.append(set_id) or True
     )
 
-    app.on_load_set(saved.id, "Other")
+    app.layouts.request_load(saved.id, "Other")
 
     assert saves == [], "choosing Load must not save first"
     assert loaded == [saved.id]

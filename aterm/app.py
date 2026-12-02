@@ -40,6 +40,7 @@ from aterm.config import (  # noqa: E402
 )
 from aterm.deps import report_failures, run_checks  # noqa: E402
 from aterm.files import FileTree  # noqa: E402
+from aterm.layouts_controller import LayoutsController  # noqa: E402
 from aterm.marked import MarkedTerminals  # noqa: E402
 from aterm.model import (  # noqa: E402
     AppState,
@@ -77,14 +78,7 @@ from aterm.sessions import (  # noqa: E402
     register_terminal,
     session_names,
 )
-from aterm.sets import (  # noqa: E402
-    SetError,
-    delete_set,
-    list_sets,
-    load_set,
-    save_set,
-    saved_terminal_hints,
-)
+from aterm.sets import saved_terminal_hints  # noqa: E402
 from aterm.state import StateStore, TerminalState  # noqa: E402
 from aterm.terminal import TerminalTab  # noqa: E402
 from aterm.terminal_status import state_name, summary as terminal_status_summary  # noqa: E402
@@ -188,6 +182,20 @@ class AtermApplication(Gtk.Application):
             submit=self._run_file_background,
             open_terminal_at=self.open_terminal_at,
             is_closing=lambda: self._closing,
+        )
+        self.layouts = LayoutsController(
+            self._store,
+            self.workspace,
+            self.viewers,
+            config_path=lambda: self.config_path,
+            window=lambda: self.window,
+            busy=lambda: self._creating or self._closing,
+            closing=lambda: self._closing,
+            begin_lifecycle=self._begin_lifecycle,
+            end_lifecycle=self._end_lifecycle,
+            submit=lambda *args: self._run_background(*args),
+            tmux_path=lambda: self.tmux_path,
+            install_layout=self._install_saved_layout,
         )
         self.file_tree = FileTree(
             self.viewers.open_file, submit=self.file_runner.submit_callable
@@ -773,55 +781,8 @@ class AtermApplication(Gtk.Application):
         menu.show_all()
         menu.popup_at_pointer(event)
 
-    # ---- saved layouts ------------------------------------------------
-
-    def save_current_set(self, name: str) -> bool:
-        try:
-            save_set(self.config_path, name, self.state)
-        except SetError as exc:
-            dialogs.show_error(self.window, "Cannot save layout", str(exc))
-            return False
-        return True
-
-    def load_named_set(self, set_id: str, *, discovery: Discovery | None = None) -> bool:
-        """Replace the visible hierarchy and persist retained ownership with it."""
-        if self._creating or self._closing:
-            dialogs.show_error(
-                self.window,
-                "Cannot load layout",
-                "Wait for the current terminal operation to finish.",
-            )
-            return False
-        if not self._begin_lifecycle("loading a layout"):
-            return False
-        try:
-            _saved, state = load_set(self.config_path, set_id)
-        except SetError as exc:
-            dialogs.show_error(self.window, "Cannot load layout", str(exc))
-            self._end_lifecycle("loading a layout")
-            return False
-
-        # Loading replaces the hierarchy and destroys every tab, so unsaved
-        # edits need the same guard as quitting and closing (PERS-01). The
-        # guard runs before the config write: cancelling or a failed save must
-        # leave both the buffers and the persisted layout alone.
-        if not self.viewers.confirm_dirty():
-            self._end_lifecycle("loading a layout")
-            return False
-
-        unverified_count = self._store.exclude_unverified_load_records(state, discovery)
-        # Persist first: if this fails, the current layout remains untouched.
-        self._store.preserve_marks_for_load(state)
-        state.outside_layout = self._store.outside_after_load(state, discovery)
-        try:
-            save_config(self.config_path, state)
-        except ConfigError as exc:
-            dialogs.show_error(self.window, "Cannot load layout", str(exc))
-            self._end_lifecycle("loading a layout")
-            return False
-
-        self.workspace.reset()
-        self.viewers.clear_pending()
+    def _install_saved_layout(self, state: AppState) -> None:
+        """Apply the saved state and reconcile its existing tmux sessions."""
         self._observations.clear()
         self.state = state
         self.state.selected_project_id = None
@@ -831,211 +792,6 @@ class AtermApplication(Gtk.Application):
         # Reconciliation attaches live sessions and marks missing ones ended.
         # It never creates a replacement session.
         self._start_reconciliation()
-        self._end_lifecycle("loading a layout")
-        if unverified_count:
-            dialogs.show_info(
-                self.window, "Saved sessions need verification",
-                f"{unverified_count} saved terminal entries lack current ownership. "
-                "Use View → Recover Terminals to inspect and adopt live sessions.",
-            )
-        return True
-
-    def delete_named_set(self, set_id: str) -> bool:
-        try:
-            removed = delete_set(self.config_path, set_id)
-        except SetError as exc:
-            dialogs.show_error(self.window, "Cannot delete layout", str(exc))
-            return False
-        return removed
-
-    def on_save_set(self) -> None:
-        name = dialogs.ask_display_name(self.window, "Save Current Layout")
-        if name is None:
-            return
-        # Only a readable layout can be overwritten; an unreadable file is
-        # listed and skipped by save_set, so asking here would promise a
-        # replacement that does not happen (STB-09 audit).
-        existing = next(
-            (
-                item
-                for item in list_sets(self.config_path)
-                if item.name == name and not item.unreadable
-            ),
-            None,
-        )
-        if existing is not None and not dialogs.confirm(
-            self.window,
-            f'Overwrite layout "{name}"?',
-            "A saved layout with this name already exists. Overwriting replaces "
-            "its saved layout; live sessions are not affected.",
-            "_Overwrite",
-        ):
-            return
-        self.save_current_set(name)
-
-    def _terminals_the_set_omits(self, set_id: str) -> list[tuple[str, str, Terminal, bool]]:
-        """List live or unverified terminals omitted by the target layout.
-
-        Use the current tab observations for the confirmation prompt.
-        """
-        try:
-            _saved, target = load_set(self.config_path, set_id)
-        except SetError:
-            return []
-        kept = {
-            terminal.id
-            for project in iter_projects(target)
-            for terminal in project.terminals
-        }
-        omitted = []
-        for group in self.state.groups:
-            for project in group.projects:
-                for terminal in project.terminals:
-                    if terminal.id in kept:
-                        continue
-                    tab = self.workspace.tab_for(project.id, terminal.id)
-                    status = tab.state() if tab is not None else "unknown"
-                    if status != "ended":
-                        omitted.append((
-                            group.name, project.name, terminal, status in ("terminal", "detached"),
-                        ))
-        return omitted
-
-    def _hidden_terminal_is_in_no_layout(self, terminal: Terminal) -> bool:
-        """True when no saved layout would bring this terminal back."""
-        terminal_id = terminal.id
-        for saved in list_sets(self.config_path):
-            try:
-                _saved, state = load_set(self.config_path, saved.id)
-            except SetError:
-                continue
-            if any(
-                other.id == terminal_id
-                for project in iter_projects(state)
-                for other in project.terminals
-            ):
-                return False
-        return True
-
-    def _save_layout_before_load(self) -> bool:
-        """Save the current layout under a name, then let the load proceed."""
-        name = dialogs.ask_display_name(self.window, "Save Current Layout")
-        if name is None:
-            return False
-        return self.save_current_set(name)
-
-    def on_load_set(self, set_id: str, name: str) -> None:
-        omitted = self._terminals_the_set_omits(set_id)
-        save_first = any(
-            self._hidden_terminal_is_in_no_layout(terminal)
-            for _group, _project, terminal, _live in omitted
-        )
-        names = [terminal.session_name for _g, _p, terminal, live in omitted if live]
-        if not names:
-            self._prompt_load(set_id, name, omitted, save_first, {})
-            return
-        # One off-thread query for every hidden terminal; the dialog waits for
-        # its own data rather than blocking the GTK thread (STB-10).
-        self._run_background(
-            lambda: self._query_many_processes(names),
-            self._finish_load_prompt,
-            set_id,
-            name,
-            omitted,
-            save_first,
-            self._lifecycle_generation,
-        )
-
-    def _finish_load_prompt(self, future, set_id, name, omitted, save_first, generation) -> bool:
-        if self._closing or generation != self._lifecycle_generation:
-            return False
-        try:
-            processes = future.result()
-        except Exception:  # noqa: BLE001 - a failed lookup is shown as such
-            processes = {}
-        self._prompt_load(set_id, name, omitted, save_first, processes)
-        return False
-
-    def _prompt_load(self, set_id, name, omitted, save_first, processes) -> None:
-        detail = (
-            "This replaces the current project list with the saved layout. "
-            "Live tmux sessions and project files are not touched. Terminals "
-            "whose session has ended are shown as ended, never recreated."
-        )
-        if omitted:
-            rows = []
-            live_count = sum(live for _g, _p, _t, live in omitted)
-            counts = []
-            if live_count:
-                counts.append(f"{live_count} live terminal{'' if live_count == 1 else 's'}")
-            unknown_count = len(omitted) - live_count
-            if unknown_count:
-                counts.append(f"{unknown_count} unverified terminal{'' if unknown_count == 1 else 's'}")
-            for group, project, terminal, live in omitted:
-                commands = processes.get(terminal.session_name)
-                if not live:
-                    what = "session unverified"
-                elif commands is None:
-                    what = "process list unavailable"
-                elif commands:
-                    what = ", ".join(commands)
-                else:
-                    what = "no running processes"
-                rows.append(f"  \u2022 {group} > {project} > {terminal.name}: {what}")
-            detail += (
-                f"\n\nThis layout omits {' and '.join(counts)}.\n"
-                + "\n".join(rows)
-                + "\n\nLive sessions keep running. Use View → Recover Terminals to show them again."
-            )
-            if save_first:
-                detail += (
-                    "\n\nAt least one of them is in no saved layout, so saving "
-                    "the current one first is offered."
-                )
-        choice = dialogs.ask_load_layout(
-            self.window, f'Load layout "{name}"?', detail, save_first
-        )
-        # Three outcomes, not two: the dialog offers a save-first button and a
-        # plain one, and choosing the plain one must not save (acodex finding).
-        if choice == "save":
-            if not self._save_layout_before_load():
-                return
-        elif choice != "load":
-            return
-        if not self.tmux_path:
-            self.load_named_set(set_id)
-            return
-        if not self._begin_lifecycle("checking sessions before layout load"):
-            return
-        tmux_path = self.tmux_path
-        self._run_background(
-            lambda: discover_sessions(tmux_path),
-            self._finish_load_discovery,
-            set_id,
-            self._lifecycle_generation,
-        )
-
-    def _finish_load_discovery(self, future, set_id: str, generation: int) -> bool:
-        self._end_lifecycle("checking sessions before layout load")
-        if self._closing or generation != self._lifecycle_generation:
-            return False
-        try:
-            discovery = future.result()
-        except (OSError, TmuxError, TimeoutError, CancelledError):
-            discovery = None
-        self.load_named_set(set_id, discovery=discovery)
-        return False
-
-    def on_delete_set(self, set_id: str, name: str) -> None:
-        if not dialogs.confirm(
-            self.window,
-            f'Delete layout "{name}"?',
-            "This removes the saved layout only. Projects, files, and tmux "
-            "sessions are not affected.",
-            "_Delete Layout",
-        ):
-            return
-        self.delete_named_set(set_id)
 
     def _bump_generation(self) -> None:
         """Invalidate every completion that belongs to the previous world."""
@@ -2581,31 +2337,6 @@ class AtermApplication(Gtk.Application):
             generation,
         )
 
-    def _query_many_processes(self, session_names) -> dict[str, list[str]]:
-        """Processes per session, from one ps snapshot. Runs in a worker.
-
-        The load dialog needs a line per hidden terminal; asking the process
-        table once and the pane list per session keeps that to one snapshot
-        however many terminals are hidden.
-        """
-        if not self.tmux_path or not session_names:
-            return {}
-        table_result = run_metadata(process_table_argv())
-        if table_result.returncode != 0:
-            return {name: [] for name in session_names}
-        table = parse_process_table(table_result.stdout)
-        found: dict[str, list[str]] = {}
-        for name in session_names:
-            panes = run_metadata(list_panes_argv(self.tmux_path, name))
-            if panes.returncode != 0:
-                found[name] = []
-                continue
-            commands: list[str] = []
-            for pid in parse_pane_pids(panes.stdout):
-                commands.extend(descendant_commands(pid, table))
-            found[name] = sorted(set(commands))
-        return found
-
     def _query_processes(self, session_name: str) -> list[str]:
         """Return the pane shell and descendant process commands."""
         if not self.tmux_path:
@@ -2865,7 +2596,7 @@ def build_menu_bar(app: AtermApplication) -> Gtk.MenuBar:
     file_menu = Gtk.Menu()
     file_item.set_submenu(file_menu)
 
-    save_item = item("Save Layout As…", app.on_save_set)
+    save_item = item("Save Layout As…", app.layouts.request_save)
     file_menu.append(save_item)
 
     load_item = Gtk.MenuItem(label="Load Layout")
@@ -2883,7 +2614,7 @@ def build_menu_bar(app: AtermApplication) -> Gtk.MenuBar:
             for child in list(menu.get_children()):
                 menu.remove(child)
         try:
-            saved = list_sets(app.config_path)
+            saved = app.layouts.list_saved()
         except Exception:  # noqa: BLE001 - a broken set must not break the menu
             saved = []
         if not saved:
@@ -2907,7 +2638,7 @@ def build_menu_bar(app: AtermApplication) -> Gtk.MenuBar:
                     load_menu.append(
                         item(
                             saved_set.name,
-                            lambda set_id=saved_set.id, name=saved_set.name: app.on_load_set(
+                            lambda set_id=saved_set.id, name=saved_set.name: app.layouts.request_load(
                                 set_id, name
                             ),
                         )
@@ -2915,7 +2646,7 @@ def build_menu_bar(app: AtermApplication) -> Gtk.MenuBar:
                 delete_menu.append(
                     item(
                         saved_set.name,
-                        lambda set_id=saved_set.id, name=saved_set.name: app.on_delete_set(
+                        lambda set_id=saved_set.id, name=saved_set.name: app.layouts.request_delete(
                             set_id, name
                         ),
                     )

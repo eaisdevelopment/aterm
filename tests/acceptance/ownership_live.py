@@ -104,7 +104,7 @@ def activate(button, parent):
 try:
     if phase == "load":
         check("fixture.visible", until(lambda: attached("p_recover", terminal.id)))
-        app.on_load_set(fixtures["empty"], "Empty")
+        app.layouts.request_load(fixtures["empty"], "Empty")
         check("ownership.retained", until(lambda: len(app.state.outside_layout) == 2 and not app.state.groups))
         persisted = load_config(config)
         entry = next(entry for entry in persisted.outside_layout if entry.terminal.id == terminal.id)
@@ -130,7 +130,7 @@ try:
         # Saved metadata supplies no ownership for a live session.
         notices = []
         dialogs.show_info = lambda _parent, title, detail: notices.append((title, detail))
-        app.on_load_set(fixtures["archive"], "Archive")
+        app.layouts.request_load(fixtures["archive"], "Archive")
         check("ownership.archive-loaded", until(lambda: app.state.groups[0].projects[0].id == "p_archive"))
         project = app.state.groups[0].projects[0]
         check("ownership.archive-not-adopted", notices and not project.terminals

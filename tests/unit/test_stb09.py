@@ -219,9 +219,9 @@ def test_saving_over_an_unreadable_stem_does_not_ask_to_overwrite(
         "confirm",
         lambda *args, **kwargs: asked.append(args[1]) or True,
     )
-    monkeypatch.setattr(app, "save_current_set", lambda name: saved.append(name) or True)
+    monkeypatch.setattr(app.layouts, "save", lambda name: saved.append(name) or True)
 
-    app.on_save_set()
+    app.layouts.request_save()
 
     assert asked == [], "an unreadable file has no layout to overwrite"
     assert saved == ["set_ffffffffffffffff"]
@@ -253,6 +253,6 @@ def test_saving_over_a_readable_layout_still_asks(tmp_path, monkeypatch):
         dialogs, "confirm", lambda *args, **kwargs: asked.append(args[1]) or False
     )
 
-    app.on_save_set()
+    app.layouts.request_save()
 
     assert asked and "Overwrite" in asked[0]

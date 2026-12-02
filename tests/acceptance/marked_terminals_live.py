@@ -275,7 +275,7 @@ def main() -> None:
         else:
             check("mark.restart", all(durable_mark(term) for term in ("t_first", "t_middle", "t_last")))
             dialogs.ask_load_layout = lambda *_args: "load"
-            app.on_load_set(expected["reduced"], "Reduced")
+            app.layouts.request_load(expected["reduced"], "Reduced")
             check("mark.retained", until(lambda: any(
                 item.terminal.id == "t_middle" and item.terminal.marked
                 for item in load_config(config).outside_layout
