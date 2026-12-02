@@ -30,7 +30,7 @@ under topics 3 and 4 (ownership, next release).
 
 ## Deferred, named by the owner
 
-The owner deferred these on 30 November 2026 (topic 8, features; BL-D10 under topic 5, keyboard).
+The owner deferred BL-D1 through BL-D10 on 30 November 2026 (topic 8, features; BL-D10 under topic 5, keyboard).
 Where the owner stated no gate, the gate shown is the plan's proposal for confirmation.
 
 | ID | Item | Gate to reopen | Then needs | Former IDs |
@@ -45,6 +45,7 @@ Where the owner stated no gate, the gate shown is the plan's proposal for confir
 | BL-D8 | Change a project's folder in place | None set. Remove and re-add covers it today. | A D-13 line | Claude FEAT-19; audit CRIT-11 |
 | BL-D9 | Per-session systemd scopes | *Proposed gate:* a startup-cost measurement. The server-level scope (STB-15) stays in the plan. | A D-13 line | Claude FEAT-20; audit CRIT-01 (per-session half) |
 | BL-D10 | Further keyboard chords (the later keymap tranche, such as focus-the-navigator, next and previous tab, grid), F2 and F6 handlers outside the terminal, inline F2 rename of a tab, and a generated shortcuts window | Owner: "further chords wait for evidence". Dated evidence that each chord is missed. The F2/F6 handlers and the shortcuts window wait until at least three chords are claimed. | For each chord: the D-05(2) policy, its own D8 row on X11 and Wayland, and a D-05 decision line | Claude FP-04 (keymap and shortcuts window), Claude FEAT-01 chord list, Claude UXC-10; Claude FP-11 (inline rename half); audit UX-07 (inline or F2 rename) |
+| BL-D13 | Right-click a file or folder in the left Files pane to copy its name, project-relative path, absolute path, directory path, or file URI using the same actions as the open file tab menu. The actions apply to the clicked row and work without opening it. | Owner deferred on 2 December 2026. Revisit when the owner asks. No release assigned. | Its own spec amendment and a D-13 decision | None |
 
 ## Deferred, proposed by the plan
 
