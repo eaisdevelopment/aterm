@@ -64,7 +64,7 @@ work. Milestone criterion numbers below follow the roadmap's order.
 | ARC-01 | Config schema residual: migration chain with backup, unknown-field rule and rollback test | QLT-01, ARC-51 | Schema v3 integration in [#63](https://github.com/eaisdevelopment/aterm/pull/63), built from [#61](https://github.com/eaisdevelopment/aterm/pull/61). |
 | STB-12 | Save safety residual: File Info lines, ownership check and unwritable-directory message | — | Integration in [#65](https://github.com/eaisdevelopment/aterm/pull/65), built from [#38](https://github.com/eaisdevelopment/aterm/pull/38). |
 | ARC-05 | Persistence hygiene residual: write-target resolver, umask, tightening the config dir, dead code | — | Verify scope and completion against the roadmap. |
-| QLT-04 | Smoke test residual: seeded attach, SIGKILL with the same pane PID, and relaunch-reattach; broader live suite | QLT-02 | Reattachment passed on X11 and native Wayland. [#64](https://github.com/eaisdevelopment/aterm/pull/64) |
+| QLT-04 | Smoke test residual: seeded attach, SIGKILL with the same pane PID, and relaunch-reattach; broader live suite | QLT-02 | Merged at `6131242`. SIGKILL and reattachment passed on X11, native Wayland and [CI](https://github.com/eaisdevelopment/aterm/actions/runs/46925628303). [#64](https://github.com/eaisdevelopment/aterm/pull/64) |
 | QLT-05 | Fatal criticals, deterministic waits and shared fixtures (pyflakes linter done) | QLT-01 | Verify scope and completion against the roadmap. |
 | QLT-06 | Per-row pinned evidence fields and a generated verification report | — | Verify scope and completion against the roadmap. |
 | QLT-51 | Measurement track at 12, 24 and 48 sessions, baseline vs candidate | QLT-01 | Verify scope and completion against the roadmap. |
