@@ -37,12 +37,14 @@ def test_refresh_keeps_selection_on_the_same_terminal():
         first = _row("p_a", "t_a", ActivityStatus.RECENT)
         second = _row("p_b", "t_b", ActivityStatus.QUIET)
         dashboard.show_rows([first, second])
+        dashboard.focus_list()
         selection = dashboard._view.get_selection()
         selection.select_path(Gtk.TreePath.new_from_indices([1]))
 
         dashboard.show_rows([second, first])
         model, selected = selection.get_selected()
         assert model.get_value(selected, 1) == "t_b"
+        assert dashboard.get_focus() is dashboard._view
         dashboard._view.row_activated(
             model.get_path(selected), dashboard._view.get_column(0)
         )
