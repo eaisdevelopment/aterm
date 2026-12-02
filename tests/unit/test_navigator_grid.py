@@ -71,16 +71,16 @@ def test_the_grid_icon_never_squeezes_the_project_names():
     navigator.load(_state())
     navigator.set_activity_badges({"p_1": ActivityBadge(ActivityStatus.RECENT, "Agent")})
     window.add(navigator)
-    painted = False
-
-    def after_draw(*_args):
-        nonlocal painted
-        painted = True
-        return False
-
-    navigator.view.connect_after("draw", after_draw)
     window.show_all()
     navigator.view.expand_all()
+    painted = False
+
+    def after_paint(_clock):
+        nonlocal painted
+        painted = True
+
+    navigator.view.get_frame_clock().connect("after-paint", after_paint)
+    navigator.view.queue_draw()
     assert wait_until(
         lambda: painted and navigator.view.get_column(0).get_width() > 120,
         iterate=iterate_gtk,
