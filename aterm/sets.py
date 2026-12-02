@@ -17,7 +17,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from aterm.config import serialize_config, validate_config_data
+from aterm.config import serialize_groups, validate_config_data
 from aterm.atomicfile import write_atomic  # noqa: E402
 from aterm.model import AppState, new_id
 
@@ -111,7 +111,7 @@ def _fsync_directory(directory: Path) -> None:
 
 
 def _write(path: Path, name: str, state: AppState) -> None:
-    data = {"name": name, "groups": serialize_config(state)["groups"]}
+    data = {"name": name, "groups": serialize_groups(state)}
     try:
         validate_config_data({"groups": data["groups"]})
     except (ValueError, TypeError) as exc:

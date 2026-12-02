@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from aterm.model import AppState, Group, Project, Terminal
+from aterm.model import AppState, Group, OutsideTerminal, Project, Terminal
 from aterm.sets import (
     SetError,
     delete_set,
@@ -56,6 +56,19 @@ def test_save_and_load_round_trip(tmp_path):
     assert loaded_set.id == saved.id
     assert state.groups[0].projects[0].name == "One"
     assert state.groups[0].projects[0].terminals[0].session_name == "aterm_t_1"
+
+
+def test_a_named_layout_snapshots_only_the_visible_hierarchy(tmp_path):
+    state = _state()
+    state.outside_layout.append(OutsideTerminal(Terminal("t_other", "Agent"), "p_other", "Other"))
+    config = _config(tmp_path)
+
+    saved = save_set(config, "Work", state)
+    _, restored = load_set(config, saved.id)
+
+    assert set(json.loads(saved.path.read_text())) == {"name", "groups"}
+    assert restored.groups == state.groups
+    assert restored.outside_layout == []
 
 
 def test_saving_the_same_name_overwrites_the_same_file(tmp_path):

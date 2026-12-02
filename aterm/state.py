@@ -21,23 +21,22 @@ class TerminalState(StrEnum):
 class _RecordSnapshot:
     record: AppState | Group | Project | Terminal
     fields: dict
-    children: tuple[list, list] | None
+    children: tuple[tuple[list, list], ...]
 
     @classmethod
     def capture(
         cls,
         record: AppState | Group | Project | Terminal,
-        children: list | None = None,
+        *children: list,
     ) -> _RecordSnapshot:
         return cls(
             record,
             vars(record).copy(),
-            (children, children.copy()) if children is not None else None,
+            tuple((items, items.copy()) for items in children),
         )
 
     def restore(self) -> None:
-        if self.children is not None:
-            original, contents = self.children
+        for original, contents in self.children:
             original[:] = contents
         vars(self.record).clear()
         vars(self.record).update(self.fields)
@@ -93,7 +92,7 @@ class StateStore:
     def checkpoint(self) -> Callable[[], None]:
         """Capture field values and membership while retaining live objects."""
         layout = self.layout
-        records = [_RecordSnapshot.capture(layout, layout.groups)]
+        records = [_RecordSnapshot.capture(layout, layout.groups, layout.outside_layout)]
         for group in layout.groups:
             records.append(_RecordSnapshot.capture(group, group.projects))
             for project in group.projects:
@@ -101,6 +100,9 @@ class StateStore:
                 records.extend(
                     _RecordSnapshot.capture(terminal) for terminal in project.terminals
                 )
+        records.extend(
+            _RecordSnapshot.capture(entry.terminal) for entry in layout.outside_layout
+        )
 
         def restore() -> None:
             for record in records:

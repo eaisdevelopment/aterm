@@ -4,8 +4,8 @@ These are H2 implementation tasks. Start with D-07(b) approval and the ARC-01(b)
 
 ## Phase 1 · Approve and lay the persistence foundation
 
-- [ ] T001 Record D-07(b) in `docs/product/delivery-ledger.md`, add the approved recovery surface to constitution principle I in `.specify/memory/constitution.md`, and amend FR-4 in `specs/002-saved-sets/spec.md`. Cite the next schema version. Covers FR-001, FR-002 and FR-004.
-- [ ] T002 Implement the outside-layout records and shared validation in `aterm/model.py`, `aterm/config.py` and `aterm/state.py`. Add migration, rollback, older-loader, identity and atomicity checks under `tests/unit/`. Covers FR-001, FR-002 and SC-004.
+- [x] T001 Record D-07(b) in `docs/product/delivery-ledger.md`, add the approved recovery surface to constitution principle I in `.specify/memory/constitution.md`, and amend FR-4 in `specs/002-saved-sets/spec.md`. Constitution 2.5.0 records the scope and this change uses configuration schema 4. Covers FR-001, FR-002 and FR-004.
+- [x] T002 Implement the outside-layout records and shared validation in `aterm/model.py`, `aterm/config.py` and `aterm/state.py`. Unit checks cover migration, original bytes, saved layouts, duplicate identities, capacity and rollback. The development probe restored v2 and v3 configurations with the same live tmux pane. SC-004 remains part of exact-candidate acceptance in T009. Covers FR-001 and FR-002.
 - [ ] T003 Implement bounded retention, pruning and failed-cleanup retry through `aterm/state.py` and `aterm/sessions.py`. Test missing/ended, unknown, failed persistence and overflow in `tests/unit/`. Covers FR-003, FR-008 and SC-005.
 
 ## Phase 2 · Show a known terminal from another layout

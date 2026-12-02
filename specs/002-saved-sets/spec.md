@@ -34,10 +34,12 @@ files are untouched, and loading metadata performs no destructive tmux action.
   confirmation.
 - **FR-3** The user can list saved sets, load one, and delete one after explicit
   confirmation.
-- **FR-4** Loading replaces the groups/projects/terminals in `config.json`,
-  persists before changing the UI, destroys the open tabs (detaching VTE
-  clients only), and reconciles the loaded terminal identities against the
-  dedicated tmux server.
+- **FR-4** Loading replaces the visible groups, projects and terminals with
+  the named layout. The same atomic configuration write keeps ownership
+  records for omitted terminals whose sessions are live or unknown. After
+  persistence succeeds, ATerm detaches the old VTE clients and reconciles the
+  loaded layout on the dedicated tmux server. The recovery and capacity rules
+  are specified in [spec 010](../010-terminal-ownership/spec.md).
 - **FR-5** A loaded terminal whose session is absent is shown as ended and is
   never recreated. A live session is reattached to the same process.
 - **FR-6** Sets contain metadata only: no commands, prompts, credentials,

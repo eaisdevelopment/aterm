@@ -30,6 +30,7 @@ def _require_identifier(value: str, what: str) -> None:
 
 MAX_DISPLAY_NAME = 200
 MAX_PATH_LENGTH = 4096
+MAX_OUTSIDE_LAYOUT = 256
 
 
 def _require_display_name(value: str, what: str) -> None:
@@ -142,12 +143,26 @@ class Group:
         self.name = name
 
 
+@dataclass(frozen=True)
+class OutsideTerminal:
+    """Ownership and original project context for a terminal hidden by a layout."""
+
+    terminal: Terminal
+    project_id: str
+    project_name: str
+
+    def __post_init__(self) -> None:
+        _require_identifier(self.project_id, "project")
+        _require_display_name(self.project_name, "project")
+
+
 @dataclass
 class AppState:
-    """Runtime state. Only ``groups`` is persisted; selection is ephemeral."""
+    """Persist the visible hierarchy and outside ownership. Selection is ephemeral."""
 
     groups: list[Group] = field(default_factory=list)
     selected_project_id: str | None = None
+    outside_layout: list[OutsideTerminal] = field(default_factory=list)
 
 
 def iter_projects(state: AppState):

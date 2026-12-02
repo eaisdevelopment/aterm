@@ -4,7 +4,7 @@ import ast
 import symtable
 from pathlib import Path
 
-from aterm.model import AppState, Group, Project, Terminal, move_project
+from aterm.model import AppState, Group, OutsideTerminal, Project, Terminal, move_project
 from aterm.state import StateStore, TerminalState
 
 
@@ -53,6 +53,25 @@ def test_status_is_id_keyed_even_for_a_terminal_outside_the_layout():
         ("t_outside", TerminalState.DETACHED),
         ("t_outside", TerminalState.ENDED),
     ]
+
+
+def test_rollback_preserves_outside_ownership_and_terminal_identity():
+    terminal = Terminal("t_outside", "Agent")
+    entry = OutsideTerminal(terminal, "p_original", "Original")
+    layout = AppState(outside_layout=[entry])
+    store = StateStore(layout)
+    original = layout.outside_layout
+
+    restore = store.checkpoint()
+    layout.outside_layout.clear()
+    layout.outside_layout = []
+    terminal.rename("Unsaved name")
+    restore()
+
+    assert layout.outside_layout is original
+    assert original[0] is entry
+    assert entry.terminal is terminal
+    assert terminal.name == "Agent"
 
 
 def test_callbacks_use_ids_for_layout_records():

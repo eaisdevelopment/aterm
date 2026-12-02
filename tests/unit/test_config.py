@@ -13,7 +13,7 @@ from aterm.config import (
     save_config,
     serialize_config,
 )
-from aterm.model import AppState, Group, Project, Terminal
+from aterm.model import AppState, Group, MAX_OUTSIDE_LAYOUT, OutsideTerminal, Project, Terminal
 
 
 def _state() -> AppState:
@@ -96,8 +96,9 @@ def test_save_writes_private_file_with_no_temp_leftovers(tmp_path):
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert sorted(p.name for p in path.parent.iterdir()) == ["config.json"]
     raw = json.loads(path.read_text(encoding="utf-8"))
-    assert set(raw) == {"version", "groups"}
-    assert raw["version"] == 3
+    assert set(raw) == {"version", "groups", "outside_layout"}
+    assert raw["version"] == 4
+    assert raw["outside_layout"] == []
 
 
 def test_serialize_excludes_runtime_selection():
@@ -293,7 +294,7 @@ def test_a_versionless_config_is_copied_once_before_it_is_rewritten(tmp_path):
     copy = path.with_name("config.json.pre-v2")
 
     assert copy.read_bytes() == original, "the copy must be byte-identical"
-    assert json.loads(path.read_text())["version"] == 3
+    assert json.loads(path.read_text())["version"] == 4
 
     # Later saves and .bak rotation must not touch it.
     state.groups[0].name = "Renamed"
@@ -356,6 +357,58 @@ def test_activity_switch_rejects_non_boolean_config_values(tmp_path):
 
     with pytest.raises(ConfigError, match="monitor_activity must be a boolean"):
         load_config(path)
+
+
+def test_outside_ownership_is_persisted_with_activity_preferences(tmp_path):
+    path = tmp_path / "config.json"
+    state = _state()
+    retained = Terminal("t_outside", "Agent", monitor_activity=True, slave_driver=True)
+    state.outside_layout.append(OutsideTerminal(retained, "p_original", "Original"))
+
+    save_config(path, state)
+
+    assert load_config(path) == state
+    assert json.loads(path.read_text())["outside_layout"] == [{
+        "id": "t_outside",
+        "name": "Agent",
+        "session_name": "aterm_t_outside",
+        "monitor_activity": True,
+        "slave_driver": True,
+        "project_id": "p_original",
+        "project_name": "Original",
+    }]
+
+
+@pytest.mark.parametrize("repeat_in_visible_layout", [False, True])
+def test_a_terminal_cannot_have_two_ownership_records(repeat_in_visible_layout):
+    data = _raw_config(version=4)
+    terminal = {**_raw_terminal(), "project_id": "p_other", "project_name": "Other"}
+    if repeat_in_visible_layout:
+        data["outside_layout"] = [terminal]
+    else:
+        data["groups"] = []
+        data["outside_layout"] = [terminal, terminal.copy()]
+
+    with pytest.raises(ValueError, match="duplicate terminal id"):
+        validate_config_data(data)
+
+
+def test_outside_ownership_limit_preserves_the_last_valid_config(tmp_path):
+    path = tmp_path / "config.json"
+    state = AppState(outside_layout=[
+        OutsideTerminal(Terminal(f"t_{index}", "Terminal"), "p_original", "Original")
+        for index in range(MAX_OUTSIDE_LAYOUT)
+    ])
+    save_config(path, state)
+    original = path.read_bytes()
+    assert len(load_config(path).outside_layout) == MAX_OUTSIDE_LAYOUT
+    state.outside_layout.append(OutsideTerminal(Terminal("t_extra", "Extra"), "p_original", "Original"))
+
+    with pytest.raises(ConfigError, match=r"257 records \(limit 256\)"):
+        save_config(path, state)
+
+    assert path.read_bytes() == original
+    assert not path.with_suffix(".json.bak").exists()
 
 
 def test_slave_driver_is_opt_in_and_persisted_per_terminal(tmp_path):
