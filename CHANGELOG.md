@@ -6,6 +6,8 @@ All notable changes to ATerm are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0]
+
 ### Added
 
 - Enable **Monitor activity** from a terminal tab’s menu to include it in
@@ -17,12 +19,22 @@ All notable changes to ATerm are recorded here. The format follows
 - Enable **Slave driver** from a monitored terminal tab's menu to submit a
   check-in prompt after 10 minutes without new text. It sends once per quiet
   period, works in background tabs, and is off by default.
+- Show terminal attachment state in tabs, project and group rows, and grid tiles
+  (UX-12).
+- Use Shift+Page Up, Shift+Page Down, or the mouse wheel to browse tmux history.
+  Programs that request mouse input receive wheel events in the live pane (FEAT-03).
 
 ### Changed
 
 - The configuration uses schema version 3 for the per-terminal preferences.
   ATerm keeps a one-time `config.json.pre-v3` copy of an existing version 2
-  configuration before upgrading it.
+  configuration before upgrading it. A versionless configuration gets
+  a `config.json.pre-v2` copy (ARC-01).
+- Fill large folders in batches. The Files pane shows the first 2,000 entries
+  with a **Show All** row for the remainder (PRF-02).
+- Keep keyboard focus on the same grid terminal while the window reflows.
+  The focused cell has an accent border and a **Focused** label (PRF-03).
+- Coalesce the viewer's undo snapshots and gutter updates while typing (PRF-01).
 
 ### Fixed
 
@@ -30,6 +42,18 @@ All notable changes to ATerm are recorded here. The format follows
   file is read-only and point to Save As (STB-12).
 - Explain when saving would change the file's owner, when the destination
   directory is unwritable, and when the device is full (STB-12).
+- Keep F10 in the focused terminal. F10 opens the menu elsewhere in ATerm (FEAT-01).
+- Reject duplicate project paths and identify projects with the same name by
+  group and path (UX-13).
+- Preserve the activity timer while browsing tmux history and recognise the
+  first real output after returning to the live pane (FEAT-03, REL-03).
+
+### Internal
+
+- Centralise state rollback and tmux session decisions in the state store and
+  session service (ARC-02, ARC-04).
+- Replace configuration and saved layouts at their named paths. Saving a file
+  explicitly opened through a link uses the link's target (ARC-05).
 
 ## [0.2.2] — 2026-12-02
 
