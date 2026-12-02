@@ -48,6 +48,33 @@ From the repository root on Ubuntu 24.04, with `weston`, `libweston-13-dev`,
 sessions, verifies that ATerm maps on Wayland, and runs the full pytest suite.
 The clipboard test changes the clipboard on that private display.
 
+## Configuration compatibility
+
+The X11 launch job and the native Wayland job run
+[`schema_compatibility.py`](schema_compatibility.py) from a checkout with the
+release history and tags. Each historical ATerm build writes its own
+configuration and saved layout. The candidate reads the fixture, saves twice,
+and restarts. The older loader refuses the upgraded configuration and then
+launches successfully after the original-byte backup is restored. Each launch
+attaches to the same private tmux session and foreground process. A
+current-schema case covers save and restart.
+
+The script pins the historical Git commits. Its source list includes the
+0.3.0 candidate so schema 4 can be exercised before 0.3.0 ships. Once that
+release is tagged, update its pin to the published commit if the candidate
+changes. When a later migration is added, pin at least one published build
+for each older schema. The script starts its own D-Bus sessions and creates a
+fresh configuration and tmux socket for each case.
+
+On X11, run the following from the repository root.
+
+```sh
+PYTHONPATH="$PWD" GDK_BACKEND=x11 GIO_USE_VFS=local GTK_USE_PORTAL=0 \
+  NO_AT_BRIDGE=1 GTK_A11Y=none GSETTINGS_BACKEND=memory \
+  xvfb-run -a -s "-screen 0 1600x1000x24" \
+  /usr/bin/python3 tests/acceptance/schema_compatibility.py
+```
+
 ## Recording
 
 Save one JSON evidence file per candidate. Each element in the array uses

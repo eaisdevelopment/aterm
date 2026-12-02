@@ -52,6 +52,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Install GTK, VTE, tmux and Weston
         run: |
@@ -74,6 +76,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Install GTK, VTE, tmux and Xvfb
         run: |
@@ -132,6 +136,19 @@ jobs:
           xvfb-run -a -s "-screen 0 1600x1000x24" \
             dbus-run-session --config-file=tests/acceptance/isolated-session.conf -- \
             python3 tests/acceptance/session_smoke.py
+
+      - name: Upgrade and roll back every supported configuration schema
+        env:
+          GDK_BACKEND: x11
+          G_DEBUG: fatal-criticals
+          NO_AT_BRIDGE: "1"
+          GTK_A11Y: none
+          GSETTINGS_BACKEND: memory
+          GIO_USE_VFS: local
+          GTK_USE_PORTAL: "0"
+        run: |
+          PYTHONPATH="$PWD" xvfb-run -a -s "-screen 0 1600x1000x24" \
+            python3 tests/acceptance/schema_compatibility.py
 
       # QA-08: a linter, so dead imports and undefined names cannot accumulate.
       - name: Lint the package with pyflakes
