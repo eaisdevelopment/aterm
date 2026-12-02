@@ -80,7 +80,7 @@ def key(window, name: str, backend: str, keyboard: list[str]) -> None:
             )
             return
         focus = os.environ.get("AD_TEST_FOCUS")
-        if focus and not window.is_active():
+        if focus and not until(window.is_active, 1.0):
             subprocess.run(
                 [*shlex.split(focus), f'[title="^{window.get_title()}$"] focus'],
                 check=True, timeout=5, capture_output=True,

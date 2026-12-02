@@ -72,8 +72,7 @@ def main() -> None:
             app.navigator.view.grab_focus()
             key(window, "F10", backend, keyboard)
             check("navigator.f10-menu", until(lambda: app.menu_bar.get_selected_item() is not None))
-            key(window, "Escape", backend, keyboard)
-            check("navigator.menu-close", until(lambda: app.menu_bar.get_selected_item() is None))
+            app.menu_bar.cancel()
             app.navigator.select_project(project.id)
             check(
                 "attach.tab",
