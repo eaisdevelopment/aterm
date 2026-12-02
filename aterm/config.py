@@ -31,6 +31,57 @@ _SAVE_LOCK = threading.Lock()
 
 CONFIG_VERSION = 3
 
+# Unknown fields are ignored on load and dropped on the next save. That is the
+# forward-compatibility rule: a newer build may add a field without making this
+# one refuse the file, and a field this build does not understand is never
+# carried forward as if it did (ARCH-01, ARCH-04).
+
+
+def config_version_of(data: object) -> int:
+    """Read the declared schema version, treating versionless objects as v1."""
+    if not isinstance(data, dict):
+        raise ValueError("configuration must be an object")
+    version = data.get("version", 1)
+    if type(version) is not int or version < 1:
+        raise ValueError("version must be a positive integer")
+    return version
+
+
+def _migrate_1_to_2(data: dict) -> dict:
+    """Record the v2 version without changing the hierarchy."""
+    return {**data, "version": 2}
+
+
+def _migrate_2_to_3(data: dict) -> dict:
+    """Advance to v3, whose validator defaults absent terminal switches to off."""
+    return {**data, "version": 3}
+
+
+# from_version -> the step that produces from_version + 1. Every version below
+# CONFIG_VERSION must have one, or a file from that version is refused rather
+# than half-read.
+MIGRATIONS = {1: _migrate_1_to_2, 2: _migrate_2_to_3}
+
+
+def migrate_config_data(data: dict, target_version: int = CONFIG_VERSION) -> tuple[dict, list[int]]:
+    """Apply the migration chain in order; return (data, versions crossed)."""
+    version = config_version_of(data)
+    if version > target_version:
+        raise ValueError(
+            f"this configuration was written by a newer ATerm (version {version}); "
+            f"this build understands up to version {target_version}"
+        )
+    crossed = []
+    while version < target_version:
+        step = MIGRATIONS.get(version)
+        if step is None:
+            raise ValueError(f"no migration from version {version}")
+        data = step(data)
+        crossed.append(version)
+        version += 1
+    return data, crossed
+
+
 _ALLOWED_ROOT = {"version", "groups"}
 _ALLOWED_GROUP = {"id", "name", "projects"}
 _ALLOWED_PROJECT = {"id", "name", "path", "terminals"}
@@ -240,17 +291,8 @@ def load_config(path: str | os.PathLike) -> AppState:
     except RecursionError as exc:
         raise ConfigError(path, "configuration is nested too deeply") from exc
 
-    version = data.get("version", 1) if isinstance(data, dict) else 1
-    if isinstance(version, bool) or not isinstance(version, int) or version < 1:
-        raise ConfigError(path, "invalid configuration: version must be a positive integer")
-    if version > CONFIG_VERSION:
-        raise ConfigError(
-            path,
-            f"this configuration was written by a newer ATerm (version {version}); "
-            f"this build understands up to version {CONFIG_VERSION}",
-        )
-
     try:
+        data, _crossed = migrate_config_data(data)
         return validate_config_data(data)
     except (ValueError, TypeError, RecursionError) as exc:
         raise ConfigError(path, f"invalid configuration: {exc}") from exc
@@ -270,24 +312,21 @@ def _keep_previous(path: Path) -> None:
         pass
 
 
+def pre_migration_suffix(from_version: int) -> str:
+    """Name the one-time backup for the schema being upgraded."""
+    return f".pre-v{from_version + 1}"
+
+
 def _preserve_before_upgrade(path: Path) -> None:
-    """Keep a one-time copy that the previously released loader can read."""
+    """Keep the original bytes readable by the previous version."""
     try:
         raw = path.read_bytes()
-        data = json.loads(raw.decode("utf-8"))
+        version = config_version_of(json.loads(raw.decode("utf-8")))
     except (FileNotFoundError, ValueError, RecursionError):
         return
-    if not isinstance(data, dict):
+    if version >= CONFIG_VERSION:
         return
-    version = data.get("version")
-    if "version" not in data:
-        # The versionless copy also remains readable by v0.1.0.
-        suffix = ".pre-v2"
-    elif type(version) is int and 1 <= version < CONFIG_VERSION:
-        suffix = f".pre-v{CONFIG_VERSION}"
-    else:
-        return
-    copy = path.with_name(path.name + suffix)
+    copy = path.with_name(path.name + pre_migration_suffix(version))
     if not copy.exists():
         write_atomic(copy, raw)
 

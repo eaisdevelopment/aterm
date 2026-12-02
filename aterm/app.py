@@ -1857,6 +1857,8 @@ class AtermApplication(Gtk.Application):
                 editable=tab.is_editable(),
                 is_link=is_link,
                 link_target=os.readlink(path) if is_link else None,
+                writable=os.access(path, os.W_OK),
+                hard_links=info.st_nlink,
             ),
         )
 
