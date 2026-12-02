@@ -100,7 +100,7 @@ work. Milestone criterion numbers below follow the roadmap's order.
 | Task | Deliverable | Depends on | Evidence or next action |
 | --- | --- | --- | --- |
 | FEAT-09 | Spec 010: outside-layout records and the recovery surface (D-07) | DOC-50, ARC-01, ARC-04, STB-07, STB-10 | Draft at `c9e13ae`. CI, 197 focused tests and live recovery passed. Exact H2 release acceptance remains open. [#96](https://github.com/eaisdevelopment/aterm/pull/96) |
-| FEAT-08 | Spec 007 attention list with jump-to-next, sources chosen by D-04 after the BEL check | UX-12, FEAT-01, RSH-02 | D-04(b) approves the manual Marked source and jump-to-next in 0.4.0. A mark stays until explicitly cleared. The spec records the list, jump action and group count for review. [#97](https://github.com/eaisdevelopment/aterm/pull/97) |
+| FEAT-08 | Spec 007 attention list with jump-to-next, sources chosen by D-04 after the BEL check | UX-12, FEAT-01, RSH-02 | D-04(b) approves persistent manual marks. The implementation at `29e40c3` passed 117 focused tests, 79 live X11 checks and 83 live native Wayland checks. Exact release acceptance and the RSH-04 operator trial remain open. [Spec #97](https://github.com/eaisdevelopment/aterm/pull/97), [implementation #98](https://github.com/eaisdevelopment/aterm/pull/98) |
 | FEAT-07 | Spec 007 Bell source: bell badges labeled 'Bell' (D-04) | FEAT-08, RSH-02 | Owner-deferred on 2026-12-02 under D-04(a), including the Bell source for jump-to-next. Reopen after a daily-use trial shows a benefit. |
 | RSH-04 | Attention operator trial | FEAT-08 | Verify scope and completion against the roadmap. |
 | RSH-03 | Switcher return-pattern trial | FEAT-02 | Verify scope and completion against the roadmap. |
