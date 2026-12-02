@@ -300,40 +300,35 @@ def test_replacing_cells_does_not_destroy_the_widgets_they_showed():
 
 
 @needs_display
-def test_reflow_with_the_same_size_does_not_touch_the_cells():
+def test_same_shape_allocations_leave_existing_frames_realized():
     """A size-allocate must not detach the frame that holds the focus (STB-02)."""
-    workspace = Workspace()
-    group, project = _group_with_project()
-    for index in (1, 2):
-        workspace.add_terminal(
-            project,
-            Terminal(id=f"t_{index}", name=f"t{index}"),
-            _FakeTab(f"t{index}"),
-            on_close=lambda *_: None,
-        )
-    workspace.enter_grid(group)
-    grid = workspace._grid
+    grid = TerminalGrid()
+    window = Gtk.Window()
+    window.add(grid)
+    grid.set_cells([("one", Gtk.Button(label="one")), ("two", Gtk.Button(label="two"))])
+    window.show_all()
     grid.reflow(900, 600)
+    frames = [frame for _, _, frame in grid.cells]
+    unrealized = []
+    for frame in frames:
+        assert frame.get_realized()
+        frame.connect("unrealize", lambda cell: unrealized.append(cell))
 
-    removed = []
-    original_remove = grid.area.remove
+    allocation = grid.get_allocation()
+    for difference in range(30):
+        allocation.width = 900 + difference
+        allocation.height = 600
+        grid.size_allocate(allocation)
 
-    def counting_remove(child):
-        removed.append(child)
-        return original_remove(child)
-
-    grid.area.remove = counting_remove
-    try:
-        grid.reflow(900, 600)
-    finally:
-        grid.area.remove = original_remove
-
-    assert removed == [], "an unchanged size must not re-attach the cells"
+    assert grid.shape() == (2, 1)
+    assert [frame for _, _, frame in grid.cells] == frames
+    assert unrealized == []
+    window.destroy()
 
 
 @needs_display
 def test_a_shape_change_keeps_the_keyboard_in_the_cell_that_had_it():
-    """reflow detaches every frame, which unsets a focus held inside one."""
+    """Changing geometry or reusing a cell keeps its keyboard focus."""
     grid = TerminalGrid()
     window = Gtk.Window()
     window.add(grid)
@@ -346,9 +341,28 @@ def test_a_shape_change_keeps_the_keyboard_in_the_cell_that_had_it():
 
     first.grab_focus()
     assert window.get_focus() is first
+    first_frame = grid.cells[0][2]
+    second_frame = grid.cells[1][2]
+    assert first_frame.get_style_context().has_class("aterm-focused")
+    assert grid._cell_labels[first_frame].focus.get_visible()
+    assert grid._cell_labels[first_frame].focus.get_text() == "Focused"
+    assert not second_frame.get_style_context().has_class("aterm-focused")
 
     # A real shape change: two cells side by side become two stacked.
     grid.reflow(200, 600)
 
+    assert grid.shape() == (1, 2)
     assert window.get_focus() is first, "the focused cell lost the keyboard"
+    assert first_frame.get_style_context().has_class("aterm-focused")
+
+    grid.set_cells([("two", second), ("renamed", first)])
+    assert grid.cells[1][2] is first_frame
+    assert grid._cell_labels[first_frame].title.get_text() == "renamed"
+    assert window.get_focus() is first
+
+    second.grab_focus()
+    assert second_frame.get_style_context().has_class("aterm-focused")
+    assert grid._cell_labels[second_frame].focus.get_visible()
+    assert not first_frame.get_style_context().has_class("aterm-focused")
+    assert not grid._cell_labels[first_frame].focus.get_visible()
     window.destroy()

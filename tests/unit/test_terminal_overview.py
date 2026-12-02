@@ -55,7 +55,7 @@ def test_all_five_states_update_tab_grid_and_scope_labels_immediately(overview):
     app.show_group_grid(group.id)
     workspace = app.workspace._projects["p_builds"]
     tab_status = workspace.tabs["t_first"].status_label
-    grid_status = app.workspace._grid._cell_status[tab.widget]
+    grid_status = app.workspace._grid._cell_labels[tab.widget.get_parent()].status
     parent = tab.widget.get_parent()
     rows = app.navigator.store
 

@@ -332,8 +332,8 @@ def main() -> None:
               and app.navigator.store[group_row][COL_STATUS_SUMMARY] == "1 Detached"
               and app.window.get_title() == "Agents - ATerm · 1 Detached")
         app.show_group_grid("g_a")
-        grid_status = app.workspace._grid._cell_status[tab("a").widget]
         grid_parent = tab("a").widget.get_parent()
+        grid_status = app.workspace._grid._cell_labels[grid_parent].status
         check("terminal-status.grid-detached", grid_status.get_text() == "○ Detached")
         emit("a", b"\r\nStreaming through detach\r\n")
         check("terminal-status.streaming", until(lambda: "Streaming through detach" in tmux(
