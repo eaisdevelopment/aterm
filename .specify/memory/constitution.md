@@ -64,11 +64,12 @@ The MVP product is exactly the required capabilities of §1.1 as detailed by the
 behaviours in §3–§8: named groups, directory-backed projects, independent terminal tabs per
 project, session survival across tab and project switches and across GUI exit or kill,
 reconnection on restart, read-only text viewing with automatic reload, standard clipboard
-interaction, and the operator-enabled terminal activity dashboard in spec 015.
+interaction, the operator-enabled terminal activity dashboard in spec 015, terminal
+ownership and recovery in spec 010, and operator-set terminal marks in spec 007.
 
-- A capability, control, setting, workflow, or code path not traceable to §1.1 or a required
-  behaviour in §3–§8 MUST NOT be implemented, stubbed, hidden behind a flag, or added "for
-  later".
+- A capability, control, setting, workflow, or code path without authority in §1.1, the
+  required behaviours in §3–§8, or an explicitly approved specification MUST NOT be
+  implemented, stubbed, hidden behind a flag, or added "for later".
 - The §1.2 exclusions are refused product categories, not a deferred backlog: no agent-specific
   integrations, agent launch templates, AI provider APIs, model or subscription management,
   agent status inference, automated orchestration, prompt dispatch, task queues, SSH or remote
@@ -82,6 +83,12 @@ interaction, and the operator-enabled terminal activity dashboard in spec 015.
 - The dashboard observes attached terminal text changes and operator Enter timestamps for
   selected terminals. Its labels describe elapsed time. The operator interprets those observations.
   Terminal text and input stay local and are excluded from settings and logs.
+- A layout load retains ownership of live or unverified terminals it leaves out of view, up to
+  the configured schema's limit of 256. The operator can show a retained terminal or explicitly
+  adopt an existing session on ATerm's dedicated server. Recovery persists the chosen project
+  association before attachment. Bulk close applies to the current visible layout.
+- Terminal marks represent the operator's choices. Marking and clearing update terminal metadata.
+  Listing and visiting marks use the visible layout and existing terminal tabs.
 - Build only on the agreed stack and components. MUST NOT add a second terminal backend, a
   plugin or extension system, an alternate configuration store, a database server, a
   portability layer, or an abstraction justified only by hypothetical future platforms.
@@ -336,4 +343,4 @@ integrated desktop session. (§6, §10, §11)
 - **Ratification**: amendments are ratified when merged with an updated version line. The
   current version is the authority for the next Constitution Check.
 
-**Version**: 2.4.0 | **Ratified**: 2026-11-27 | **Last Amended**: 2026-12-02
+**Version**: 2.6.0 | **Ratified**: 2026-11-27 | **Last Amended**: 2026-12-02

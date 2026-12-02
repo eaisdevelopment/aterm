@@ -26,11 +26,14 @@ The objective is to deliver a small, reliable working application quickly. Prefe
 - Automatically reload an open text file when it changes on disk.
 - Provide normal system clipboard interactions, including Ctrl+C, Ctrl+V and a right-click context menu in the terminal.
 - Provide an opt-in [terminal activity dashboard](../../specs/015-agent-activity-dashboard/spec.md) with the elapsed time since observed text changes and operator Enter submissions.
+- Let the operator set, clear and revisit [marked terminals](../../specs/007-marked-terminals/spec.md).
 - Avoid project indexing, code analysis and unnecessary background processing.
 
 ### 1.2 Out of scope
 
 No agent-specific integrations, agent launch templates, AI provider APIs, model or subscription management, agent status inference, automated orchestration, prompt dispatch, task queues, SSH or remote execution, Git integrations, Git worktrees, project indexing, semantic search, LSP, autocomplete, code editing, image previews, database server, custom background daemon or cloud service.
+
+Terminal marks store the operator's navigation choices on existing terminal records.
 
 The MVP does not restore processes after a system reboot or the termination of the tmux server. It does not require Windows or macOS builds. Do not introduce a portability framework for future platforms.
 

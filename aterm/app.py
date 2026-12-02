@@ -12,6 +12,7 @@ import sys
 import time
 from collections import Counter
 from concurrent.futures import CancelledError, Future
+from dataclasses import replace
 from typing import Callable
 
 import gi
@@ -39,6 +40,7 @@ from aterm.config import (  # noqa: E402
 )
 from aterm.deps import report_failures, run_checks  # noqa: E402
 from aterm.files import FileTree  # noqa: E402
+from aterm.marked import MarkedTerminals  # noqa: E402
 from aterm.model import (  # noqa: E402
     AppState,
     Project,
@@ -50,15 +52,20 @@ from aterm.model import (  # noqa: E402
     iter_projects,
     move_project as move_project_metadata,
     new_id,
+    project_path_context,
     remove_project as remove_project_metadata,
     reorder_group as reorder_group_metadata,
     reorder_project as reorder_project_metadata,
+    ID_PATTERN,
+    SESSION_PATTERN,
+    SESSION_PREFIX,
 )
 from aterm.navigator import (  # noqa: E402
     KIND_GROUP,
     KIND_PROJECT,
     Navigator,
 )
+from aterm.recovery import RecoveryDialog, RecoveryRow  # noqa: E402
 from aterm.sessions import (  # noqa: E402
     ReconcileAction,
     SessionService,
@@ -76,6 +83,7 @@ from aterm.sets import (  # noqa: E402
     list_sets,
     load_set,
     save_set,
+    saved_terminal_hints,
 )
 from aterm.state import StateStore, TerminalState  # noqa: E402
 from aterm.terminal import TerminalTab  # noqa: E402
@@ -83,11 +91,13 @@ from aterm.terminal_status import summary as terminal_status_summary  # noqa: E4
 from aterm.tmux import (  # noqa: E402
     AsyncRunner,
     CommandResult,
+    Discovery,
     TmuxError,
     create_session_command,
     server_presence,
     systemd_run_available,
     descendant_commands,
+    discover_recovery_sessions,
     discover_sessions,
     ensure_server_options,
     classify_session_probe,
@@ -100,6 +110,7 @@ from aterm.tmux import (  # noqa: E402
     process_table_argv,
     run_metadata,
     session_gone,
+    verify_recovery_session,
 )
 from aterm.viewer import (  # noqa: E402
     SaveConflictError,
@@ -184,6 +195,9 @@ class AtermApplication(Gtk.Application):
         self._activity_dashboard: ActivityDashboard | None = None
         self._activity_source: int | None = None
         self._activity_refresh_source: int | None = None
+        self._recovery_dialog: RecoveryDialog | None = None
+        self._marked_dialog: MarkedTerminals | None = None
+        self._jump_marked_item: Gtk.MenuItem | None = None
 
     @property
     def runner(self) -> AsyncRunner:
@@ -635,6 +649,73 @@ class AtermApplication(Gtk.Application):
 
         return self._mutate_and_save(mutate, self.state.selected_project_id, terminal)
 
+    def set_terminal_mark(self, terminal_id: str, marked: bool) -> bool:
+        live = self._store.terminal(terminal_id)
+        if live is None or self._closing:
+            return False
+        project, terminal = live
+        previous = terminal.marked
+        if previous == marked:
+            return True
+        terminal.marked = marked
+        try:
+            save_config(self.config_path, self.state)
+        except ConfigError as exc:
+            terminal.marked = previous
+            dialogs.show_error(self.window, "Cannot save configuration", str(exc))
+            return False
+        self.workspace.set_terminal_mark(project.id, terminal_id, marked)
+        self._sync_terminal_overview()
+        return True
+
+    def show_marked_terminals(self) -> None:
+        if self.window is None or self._closing:
+            return
+        if self._marked_dialog is None:
+            dialog = MarkedTerminals(self.window, self._open_marked_terminal)
+            self._marked_dialog = dialog
+            dialog.connect("destroy", self._on_marked_dialog_destroyed)
+            dialog.show_all()
+            self._sync_marked_list()
+            dialog.focus_list()
+        self._marked_dialog.present()
+
+    def _on_marked_dialog_destroyed(self, dialog: MarkedTerminals) -> None:
+        if self._marked_dialog is dialog:
+            self._marked_dialog = None
+
+    def _sync_marked_list(self) -> None:
+        if self._marked_dialog is None:
+            return
+        context = project_path_context(self.state)
+        rows = []
+        for project in iter_projects(self.state):
+            project_id = project.id
+            label = project.name
+            if project_id in context:
+                label += f" · {context[project_id]}"
+            rows.extend(
+                (project_id, terminal.id, label, terminal.name)
+                for terminal in project.terminals if terminal.marked
+            )
+        self._marked_dialog.show_rows(rows)
+
+    def _open_marked_terminal(self, project_id: str, terminal_id: str) -> bool:
+        live = self._store.terminal(terminal_id)
+        if live is None or live[0].id != project_id or not live[1].marked:
+            return False
+        if self.workspace.tab_for(project_id, terminal_id) is None:
+            return False
+        return self.navigator.select_project(project_id) and self.workspace.show_terminal(
+            project_id, terminal_id
+        )
+
+    def jump_to_next_marked_terminal(self) -> bool:
+        focus = self.window.get_focus() if isinstance(self.window, Gtk.Window) else None
+        current = self.workspace.current_workspace_terminal(focus)
+        target = self._store.next_marked_terminal(current)
+        return self._open_marked_terminal(*target) if target is not None else False
+
     def _show_terminal_menu(self, terminal_id: str, event) -> None:
         live = find_terminal(self.state, terminal_id)
         if live is None:
@@ -658,6 +739,10 @@ class AtermApplication(Gtk.Application):
             lambda item: self.set_terminal_slave_driver(terminal_id, item.get_active()),
         )
         menu.append(slave_driver)
+        marked = live[1].marked
+        mark_item = Gtk.MenuItem(label="Clear mark" if marked else "Mark terminal")
+        mark_item.connect("activate", lambda _: self.set_terminal_mark(terminal_id, not marked))
+        menu.append(mark_item)
         menu.show_all()
         menu.popup_at_pointer(event)
 
@@ -671,8 +756,8 @@ class AtermApplication(Gtk.Application):
             return False
         return True
 
-    def load_named_set(self, set_id: str) -> bool:
-        """Replace the hierarchy with a saved layout; never touch tmux."""
+    def load_named_set(self, set_id: str, *, discovery: Discovery | None = None) -> bool:
+        """Replace the visible hierarchy and persist retained ownership with it."""
         if self._creating or self._closing:
             dialogs.show_error(
                 self.window,
@@ -697,7 +782,10 @@ class AtermApplication(Gtk.Application):
             self._end_lifecycle("loading a layout")
             return False
 
+        unverified_count = self._store.exclude_unverified_load_records(state, discovery)
         # Persist first: if this fails, the current layout remains untouched.
+        self._store.preserve_marks_for_load(state)
+        state.outside_layout = self._store.outside_after_load(state, discovery)
         try:
             save_config(self.config_path, state)
         except ConfigError as exc:
@@ -717,6 +805,12 @@ class AtermApplication(Gtk.Application):
         # It never creates a replacement session.
         self._start_reconciliation()
         self._end_lifecycle("loading a layout")
+        if unverified_count:
+            dialogs.show_info(
+                self.window, "Saved sessions need verification",
+                f"{unverified_count} saved terminal entries lack current ownership. "
+                "Use View → Recover Terminals to inspect and adopt live sessions.",
+            )
         return True
 
     def delete_named_set(self, set_id: str) -> bool:
@@ -752,12 +846,10 @@ class AtermApplication(Gtk.Application):
             return
         self.save_current_set(name)
 
-    def _terminals_the_set_omits(self, set_id: str) -> list[tuple[str, str, Terminal]]:
-        """Live terminals here that the target layout does not contain.
+    def _terminals_the_set_omits(self, set_id: str) -> list[tuple[str, str, Terminal, bool]]:
+        """List live or unverified terminals omitted by the target layout.
 
-        Returns (group name, project name, terminal) so the dialog can name a
-        row the operator recognises. Reads tab states rather than tmux, because
-        it runs on the GTK thread.
+        Use the current tab observations for the confirmation prompt.
         """
         try:
             _saved, target = load_set(self.config_path, set_id)
@@ -775,8 +867,11 @@ class AtermApplication(Gtk.Application):
                     if terminal.id in kept:
                         continue
                     tab = self.workspace.tab_for(project.id, terminal.id)
-                    if tab is not None and tab.state() in ("terminal", "detached"):
-                        omitted.append((group.name, project.name, terminal))
+                    status = tab.state() if tab is not None else "unknown"
+                    if status != "ended":
+                        omitted.append((
+                            group.name, project.name, terminal, status in ("terminal", "detached"),
+                        ))
         return omitted
 
     def _hidden_terminal_is_in_no_layout(self, terminal: Terminal) -> bool:
@@ -806,12 +901,12 @@ class AtermApplication(Gtk.Application):
         omitted = self._terminals_the_set_omits(set_id)
         save_first = any(
             self._hidden_terminal_is_in_no_layout(terminal)
-            for _group, _project, terminal in omitted
+            for _group, _project, terminal, _live in omitted
         )
-        if not omitted:
+        names = [terminal.session_name for _g, _p, terminal, live in omitted if live]
+        if not names:
             self._prompt_load(set_id, name, omitted, save_first, {})
             return
-        names = [terminal.session_name for _g, _p, terminal in omitted]
         # One off-thread query for every hidden terminal; the dialog waits for
         # its own data rather than blocking the GTK thread (STB-10).
         self._run_background(
@@ -821,10 +916,11 @@ class AtermApplication(Gtk.Application):
             name,
             omitted,
             save_first,
+            self._lifecycle_generation,
         )
 
-    def _finish_load_prompt(self, future, set_id, name, omitted, save_first) -> bool:
-        if self._closing:
+    def _finish_load_prompt(self, future, set_id, name, omitted, save_first, generation) -> bool:
+        if self._closing or generation != self._lifecycle_generation:
             return False
         try:
             processes = future.result()
@@ -840,11 +936,19 @@ class AtermApplication(Gtk.Application):
             "whose session has ended are shown as ended, never recreated."
         )
         if omitted:
-            count = len(omitted)
             rows = []
-            for group, project, terminal in omitted:
+            live_count = sum(live for _g, _p, _t, live in omitted)
+            counts = []
+            if live_count:
+                counts.append(f"{live_count} live terminal{'' if live_count == 1 else 's'}")
+            unknown_count = len(omitted) - live_count
+            if unknown_count:
+                counts.append(f"{unknown_count} unverified terminal{'' if unknown_count == 1 else 's'}")
+            for group, project, terminal, live in omitted:
                 commands = processes.get(terminal.session_name)
-                if commands is None:
+                if not live:
+                    what = "session unverified"
+                elif commands is None:
                     what = "process list unavailable"
                 elif commands:
                     what = ", ".join(commands)
@@ -852,12 +956,9 @@ class AtermApplication(Gtk.Application):
                     what = "no running processes"
                 rows.append(f"  \u2022 {group} > {project} > {terminal.name}: {what}")
             detail += (
-                f"\n\n{count} live terminal{'' if count == 1 else 's'} "
-                f"{'is' if count == 1 else 'are'} not in this layout and will "
-                "have no tab afterwards:\n"
+                f"\n\nThis layout omits {' and '.join(counts)}.\n"
                 + "\n".join(rows)
-                + "\n\nThey keep running. Loading a layout that contains one "
-                "shows it again."
+                + "\n\nLive sessions keep running. Use View → Recover Terminals to show them again."
             )
             if save_first:
                 detail += (
@@ -874,7 +975,29 @@ class AtermApplication(Gtk.Application):
                 return
         elif choice != "load":
             return
-        self.load_named_set(set_id)
+        if not self.tmux_path:
+            self.load_named_set(set_id)
+            return
+        if not self._begin_lifecycle("checking sessions before layout load"):
+            return
+        tmux_path = self.tmux_path
+        self._run_background(
+            lambda: discover_sessions(tmux_path),
+            self._finish_load_discovery,
+            set_id,
+            self._lifecycle_generation,
+        )
+
+    def _finish_load_discovery(self, future, set_id: str, generation: int) -> bool:
+        self._end_lifecycle("checking sessions before layout load")
+        if self._closing or generation != self._lifecycle_generation:
+            return False
+        try:
+            discovery = future.result()
+        except (OSError, TmuxError, TimeoutError, CancelledError):
+            discovery = None
+        self.load_named_set(set_id, discovery=discovery)
+        return False
 
     def on_delete_set(self, set_id: str, name: str) -> None:
         if not dialogs.confirm(
@@ -890,6 +1013,198 @@ class AtermApplication(Gtk.Application):
     def _bump_generation(self) -> None:
         """Invalidate every completion that belongs to the previous world."""
         self._store.bump_generation()
+        if self._recovery_dialog is not None:
+            self._recovery_dialog.destroy()
+        if self._marked_dialog is not None:
+            self._marked_dialog.destroy()
+
+    def show_terminal_recovery(self) -> None:
+        if self.window is None or self._closing:
+            return
+        if self._recovery_dialog is None:
+            dialog = RecoveryDialog(
+                self.window, self._refresh_terminal_recovery,
+                self._begin_recovery, self._add_recovery_project,
+            )
+            self._recovery_dialog = dialog
+            dialog.connect("destroy", self._on_recovery_destroyed)
+            dialog.show_all()
+            self._refresh_terminal_recovery()
+        if self._recovery_dialog is not None:
+            self._recovery_dialog.present()
+
+    def _on_recovery_destroyed(self, dialog: RecoveryDialog) -> None:
+        if self._recovery_dialog is dialog:
+            self._recovery_dialog = None
+
+    def _add_recovery_project(self) -> None:
+        if self._recovery_dialog is not None:
+            self._recovery_dialog.destroy()
+        self.on_add_project()
+
+    def _refresh_terminal_recovery(self) -> None:
+        dialog = self._recovery_dialog
+        if dialog is None:
+            return
+        tmux_path = self.tmux_path
+        if not tmux_path:
+            self._show_recovery_listing(dialog, Discovery(False, {}, "tmux is unavailable"))
+            return
+        dialog.set_busy(True)
+        self._run_background(
+            lambda: discover_recovery_sessions(tmux_path),
+            self._finish_recovery_listing, dialog, self._lifecycle_generation,
+        )
+
+    def _finish_recovery_listing(self, future, dialog: RecoveryDialog, generation: int) -> bool:
+        if not self._recovery_is_current(dialog, generation):
+            return False
+        try:
+            discovery = future.result()
+        except (OSError, TmuxError, TimeoutError, CancelledError) as exc:
+            discovery = Discovery(False, {}, str(exc) or "tmux did not return a session listing")
+        self._prune_outside_layout(discovery)
+        candidates = {
+            name for name in discovery.identities.keys() - self._store.owned_session_names()
+            if SESSION_PATTERN.fullmatch(name) and discovery.is_live(name)
+        }
+        if candidates:
+            self._run_file_background(
+                lambda: saved_terminal_hints(self.config_path, candidates),
+                self._finish_recovery_hints, dialog, discovery, generation,
+            )
+        else:
+            self._show_recovery_listing(dialog, discovery)
+        return False
+
+    def _finish_recovery_hints(
+        self, future, dialog: RecoveryDialog, discovery: Discovery, generation: int,
+    ) -> bool:
+        if not self._recovery_is_current(dialog, generation):
+            return False
+        try:
+            hints = future.result()
+        except (OSError, SetError, CancelledError):
+            hints = {}
+        self._show_recovery_listing(dialog, discovery, hints)
+        return False
+
+    def _recovery_is_current(self, dialog: RecoveryDialog, generation: int) -> bool:
+        return (
+            not self._closing
+            and dialog is self._recovery_dialog
+            and generation == self._lifecycle_generation
+        )
+
+    def _show_recovery_listing(
+        self, dialog: RecoveryDialog, discovery: Discovery, hints: dict[str, str] | None = None,
+    ) -> None:
+        hints = hints or {}
+        rows = []
+        for entry in self.state.outside_layout:
+            terminal = entry.terminal
+            identity = discovery.identities.get(terminal.session_name)
+            live = identity is not None and discovery.is_live(terminal.session_name)
+            rows.append(RecoveryRow(
+                terminal.session_name, terminal.name,
+                f"{entry.project_name} · {'Live' if live else 'Unverified'}",
+                identity if live else None, entry.project_id,
+                "" if live else "Refresh to verify that this session is still running.",
+            ))
+        owned = self._store.owned_session_names()
+        for name, identity in sorted(discovery.identities.items()):
+            if name in owned or not SESSION_PATTERN.fullmatch(name) or not discovery.is_live(name):
+                continue
+            compatible = ID_PATTERN.fullmatch(name.removeprefix(SESSION_PREFIX))
+            label = hints.get(name, name)
+            context_label = "Unverified ownership"
+            if label != name:
+                context_label += f" · {name}"
+            rows.append(RecoveryRow(
+                name, label, context_label, identity,
+                unavailable="" if compatible else "This session name cannot be used as a terminal ID.",
+            ))
+        context = project_path_context(self.state)
+        projects = [
+            (project.id, f"{project.name} · {context[project.id]}" if project.id in context else project.name)
+            for project in iter_projects(self.state)
+        ]
+        message = discovery.error or (
+            "Some sessions could not be verified. Refresh to try again."
+            if not discovery.complete else ""
+        )
+        if not rows and not message:
+            message = "There are no recoverable terminals."
+        dialog.show_listing(rows, projects, message)
+        dialog.set_busy(False)
+
+    def _begin_recovery(self, row: RecoveryRow, project_id: str) -> None:
+        dialog = self._recovery_dialog
+        tmux_path, identity = self.tmux_path, row.identity
+        if (
+            dialog is None or not tmux_path or identity is None
+            or identity.name != row.session_name or row.unavailable
+        ):
+            return
+        if not self._begin_lifecycle("recovering a terminal"):
+            return
+        dialog.set_busy(True)
+        self._run_background(
+            lambda: verify_recovery_session(tmux_path, identity),
+            self._finish_recovery, dialog, row, project_id, self._lifecycle_generation,
+        )
+
+    def _finish_recovery(
+        self, future, dialog: RecoveryDialog, row: RecoveryRow, project_id: str, generation: int,
+    ) -> bool:
+        try:
+            if not self._recovery_is_current(dialog, generation):
+                return False
+            try:
+                verified = future.result()
+            except (OSError, TmuxError, TimeoutError, CancelledError):
+                verified = False
+            if not verified:
+                dialogs.show_info(dialog, "Could not verify session", "Refresh to check the current session.")
+                return False
+            self._save_recovered_terminal(dialog, row, project_id)
+        finally:
+            self._end_lifecycle("recovering a terminal")
+            if self._recovery_dialog is dialog:
+                dialog.set_busy(False)
+        return False
+
+    def _save_recovered_terminal(self, dialog: RecoveryDialog, row: RecoveryRow, project_id: str) -> None:
+        project = find_project(self.state, project_id)
+        if project is None:
+            dialogs.show_info(dialog, "Destination is unavailable", "Refresh and choose an existing project.")
+            return
+        entry = next(
+            (item for item in self.state.outside_layout if item.terminal.session_name == row.session_name),
+            None,
+        )
+        if row.original_project_id is not None:
+            if entry is None:
+                return
+            original = find_project(self.state, entry.project_id)
+            if original is not None and original.id != project_id:
+                return
+            terminal = entry.terminal
+        else:
+            if row.session_name in self._store.owned_session_names():
+                return
+            terminal = Terminal(
+                row.session_name.removeprefix(SESSION_PREFIX), row.name, row.session_name,
+            )
+        restore = self._store.checkpoint()
+        project.terminals.append(terminal)
+        if entry is not None:
+            self.state.outside_layout.remove(entry)
+        if not self._commit(restore, project_id):
+            return
+        dialog.destroy()
+        self._attach_terminal(project, terminal)
+        self.workspace.show_terminal(project_id, terminal.id)
 
     def _begin_lifecycle(self, what: str) -> bool:
         """Claim the single lifecycle slot, or refuse with a visible reason."""
@@ -980,7 +1295,9 @@ class AtermApplication(Gtk.Application):
     def _finish_discovery(self, future, generation: int | None = None) -> bool:
         if self._closing:
             return False
-        if generation is not None and generation != self._lifecycle_generation:
+        if generation is None:
+            generation = self._lifecycle_generation
+        if generation != self._lifecycle_generation:
             # The layout this discovery described has been replaced; acting on
             # it would attach or mark ended terminals of a world that is gone.
             return False
@@ -1006,18 +1323,33 @@ class AtermApplication(Gtk.Application):
             )
             self._reconcile(discovery)
             return False
+        self._prune_outside_layout(discovery)
         if discovery.server_present:
             self._run_background(
                 lambda: ensure_server_options(self.tmux_path),
                 self._finish_safety,
                 discovery,
+                generation,
             )
         else:
             self._reconcile(discovery)
         return False
 
-    def _finish_safety(self, future, discovery) -> bool:
-        if self._closing:
+    def _prune_outside_layout(self, discovery: Discovery) -> None:
+        if self._lifecycle_op is not None:
+            return
+        retained = self._store.retained_ownership(discovery)
+        if len(retained) == len(self.state.outside_layout):
+            return
+        try:
+            save_config(self.config_path, replace(self.state, outside_layout=retained))
+        except ConfigError:
+            # The next verified discovery can retry this cleanup.
+            return
+        self.state.outside_layout = retained
+
+    def _finish_safety(self, future, discovery, generation: int) -> bool:
+        if self._closing or generation != self._lifecycle_generation:
             return False
         try:
             result = future.result()
@@ -2218,19 +2550,30 @@ class AtermApplication(Gtk.Application):
     def _sync_terminal_overview(self) -> None:
         visible_states = self._store.terminal_states
         summaries = {}
+        any_marked = False
         for group in self.state.groups:
             group_counts = Counter()
+            marked_count = 0
             for project in group.projects:
                 counts = Counter(
                     state for terminal in project.terminals
                     if (state := visible_states.get(terminal.id)) is not None
                 )
                 group_counts.update(counts)
+                marked_count += sum(terminal.marked for terminal in project.terminals)
                 if status := terminal_status_summary(counts):
                     summaries[KIND_PROJECT, project.id] = status
-            if status := terminal_status_summary(group_counts):
+            status = terminal_status_summary(group_counts)
+            if marked_count:
+                any_marked = True
+                marks = f"{marked_count} Marked"
+                status = f"{marks}\n{status}" if status else marks
+            if status:
                 summaries[KIND_GROUP, group.id] = status
         self.navigator.set_terminal_summaries(summaries)
+        if self._jump_marked_item is not None:
+            self._jump_marked_item.set_sensitive(any_marked)
+        self._sync_marked_list()
         if not isinstance(self.window, Gtk.Window):
             return
         selected = self.state.selected_project_id
@@ -2788,6 +3131,11 @@ def build_menu_bar(app: AtermApplication) -> Gtk.MenuBar:
     view_menu = Gtk.Menu()
     view_item.set_submenu(view_menu)
     view_menu.append(item("Activity Dashboard", app.show_activity_dashboard))
+    view_menu.append(item("Recover Terminals", app.show_terminal_recovery))
+    view_menu.append(item("Marked Terminals", app.show_marked_terminals))
+    app._jump_marked_item = item("Jump to Next Marked Terminal", app.jump_to_next_marked_terminal)
+    app._jump_marked_item.set_sensitive(app._store.next_marked_terminal(None) is not None)
+    view_menu.append(app._jump_marked_item)
     bar.append(view_item)
 
     help_item = Gtk.MenuItem(label="Help")

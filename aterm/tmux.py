@@ -11,12 +11,13 @@ import re
 import shutil
 import subprocess
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable, Iterable
 
 from aterm.model import SESSION_PATTERN
 
 TMUX_SERVER = "aterm"
+_SESSION_PANE_STATES = "#{W:#{P:#{pane_dead}}}"
 
 # Decision D1 (2026-11-30): ATerm draws its own tab bar and names, so tmux's
 # chrome is redundant, and an agent should get Escape as soon as it is pressed.
@@ -72,12 +73,24 @@ class HistoryPane:
 
 
 @dataclass(frozen=True)
+class SessionIdentity:
+    """The identity observed for an existing session on the dedicated server."""
+
+    name: str
+    created: int
+    server_pid: int
+    session_id: str
+
+
+@dataclass(frozen=True)
 class Discovery:
     """Result of a read-only session discovery."""
 
     server_present: bool
-    sessions: dict[str, bool]  # session name -> pane_dead
+    sessions: dict[str, bool]  # session name -> all panes ended
     error: str | None = None
+    complete: bool = True
+    identities: dict[str, SessionIdentity] = field(default_factory=dict)
 
     def is_live(self, session_name: str) -> bool:
         return (
@@ -85,6 +98,10 @@ class Discovery:
             and session_name in self.sessions
             and not self.sessions[session_name]
         )
+
+    def definitely_ended(self, session_name: str) -> bool:
+        """An incomplete listing cannot establish that an identity is gone."""
+        return self.complete and self.error is None and not self.is_live(session_name)
 
 
 def _validate_session_name(session_name: str) -> None:
@@ -361,18 +378,14 @@ def list_sessions_argv(tmux_path: str) -> list[str]:
 
 
 def list_sessions_state_argv(tmux_path: str) -> list[str]:
-    """List session names with their ``pane_dead`` flag.
-
-    A listed session with ``pane_dead=1`` is ended, not live, when
-    ``remain-on-exit`` is on.
-    """
+    """List session names with the state of every pane in every window."""
     return [
         tmux_path,
         "-L",
         TMUX_SERVER,
         "list-sessions",
         "-F",
-        "#{session_name}\t#{pane_dead}",
+        f"#{{session_name}}\t{_SESSION_PANE_STATES}",
     ]
 
 
@@ -579,8 +592,14 @@ def parse_session_list(stdout: str) -> list[str]:
     return [line for line in stdout.splitlines() if line]
 
 
+def _all_panes_ended(flags: str) -> bool:
+    if not re.fullmatch(r"[01]+", flags):
+        raise ValueError("invalid tmux pane state")
+    return "0" not in flags
+
+
 def parse_session_state_list(stdout: str) -> list[tuple[str, bool]]:
-    """Parse ``session_name<TAB>pane_dead`` lines; skip malformed output."""
+    """Parse session names and classify liveness across their panes."""
     states: list[tuple[str, bool]] = []
     if not stdout:
         return states
@@ -590,7 +609,11 @@ def parse_session_state_list(stdout: str) -> list[tuple[str, bool]]:
         parts = line.split("\t")
         if len(parts) != 2 or not parts[0]:
             continue
-        states.append((parts[0], parts[1].strip() == "1"))
+        try:
+            ended = _all_panes_ended(parts[1].strip())
+        except ValueError:
+            continue
+        states.append((parts[0], ended))
     return states
 
 
@@ -674,7 +697,7 @@ def run_metadata(argv: list[str], timeout: float = 5.0) -> CommandResult:
 
     Callers must invoke this off the GTK main thread (or use
     :class:`AsyncRunner`). Non-zero exits are returned, not raised; only exec
-    failure and timeout raise :class:`TmuxError`.
+    failure, timeout and unreadable output raise :class:`TmuxError`.
     """
     if (
         not isinstance(argv, (list, tuple))
@@ -690,6 +713,8 @@ def run_metadata(argv: list[str], timeout: float = 5.0) -> CommandResult:
         raise TmuxError(f"tmux command timed out after {timeout}s: {argv!r}") from exc
     except OSError as exc:
         raise TmuxError(f"could not execute {argv[0]!r}: {exc}") from exc
+    except UnicodeError as exc:
+        raise TmuxError("tmux returned unreadable session metadata") from exc
     return CommandResult(
         returncode=completed.returncode,
         stdout=completed.stdout or "",
@@ -700,7 +725,7 @@ def run_metadata(argv: list[str], timeout: float = 5.0) -> CommandResult:
 def discover_sessions(
     tmux_path: str, run: Callable[..., CommandResult] | None = None
 ) -> Discovery:
-    """Read live sessions and their ``pane_dead`` state.
+    """Read sessions and whether their panes have all ended.
 
     rc 0 with names means the server is present. rc 1 for an absent/stale
     socket means no server (not an error). Any other failure is reported.
@@ -708,13 +733,79 @@ def discover_sessions(
     runner = run_metadata if run is None else run
     result = runner(list_sessions_state_argv(tmux_path))
     if result.returncode == 0:
-        return Discovery(True, dict(parse_session_state_list(result.stdout)))
+        sessions = dict(parse_session_state_list(result.stdout))
+        lines = [line for line in result.stdout.splitlines() if line]
+        complete = bool(sessions) and len(sessions) == len(lines) and not result.stderr.strip()
+        return Discovery(True, sessions, complete=complete)
     if is_no_server(result.returncode, result.stderr):
         return Discovery(False, {}, None)
     detail = (result.stderr or "").strip() or (
         f"list-sessions exited {result.returncode}"
     )
     return Discovery(False, {}, detail)
+
+
+_RECOVERY_FORMAT = (
+    f"#{{session_name}}\t{_SESSION_PANE_STATES}\t#{{session_created}}\t#{{pid}}\t#{{session_id}}"
+)
+
+
+def _read_recovery_row(line: str) -> tuple[SessionIdentity, bool]:
+    name, dead, created, pid, session_id = line.split("\t")
+    if not name or not re.fullmatch(r"\$[0-9]+", session_id):
+        raise ValueError("invalid tmux session identity")
+    identity = SessionIdentity(name, int(created), int(pid), session_id)
+    if identity.created <= 0 or identity.server_pid <= 0:
+        raise ValueError("invalid tmux session identity")
+    return identity, _all_panes_ended(dead)
+
+
+def discover_recovery_sessions(
+    tmux_path: str, run: Callable[..., CommandResult] | None = None,
+) -> Discovery:
+    """Read liveness and creation identity together in one tmux request."""
+    runner = run_metadata if run is None else run
+    result = runner([tmux_path, "-L", TMUX_SERVER, "list-sessions", "-F", _RECOVERY_FORMAT])
+    if result.returncode != 0:
+        if is_no_server(result.returncode, result.stderr):
+            return Discovery(False, {})
+        return Discovery(False, {}, result.stderr.strip() or "tmux could not list sessions")
+
+    sessions: dict[str, bool] = {}
+    identities: dict[str, SessionIdentity] = {}
+    complete = bool(result.stdout.strip()) and not result.stderr.strip()
+    for line in result.stdout.splitlines():
+        try:
+            identity, dead = _read_recovery_row(line)
+        except ValueError:
+            complete = False
+            continue
+        if identity.name in sessions:
+            complete = False
+            identities.pop(identity.name, None)
+            continue
+        sessions[identity.name] = dead
+        identities[identity.name] = identity
+    return Discovery(True, sessions, complete=complete, identities=identities)
+
+
+def verify_recovery_session(
+    tmux_path: str, identity: SessionIdentity, run: Callable[..., CommandResult] | None = None,
+) -> bool:
+    """Check the exact session a recovery action was offered for."""
+    _validate_session_name(identity.name)
+    runner = run_metadata if run is None else run
+    result = runner([
+        tmux_path, "-L", TMUX_SERVER, "display-message", "-p",
+        "-t", "=" + identity.name + ":", _RECOVERY_FORMAT,
+    ])
+    if result.returncode != 0 or result.stderr.strip():
+        return False
+    try:
+        actual, dead = _read_recovery_row(result.stdout.rstrip("\r\n"))
+    except ValueError:
+        return False
+    return not dead and actual == identity
 
 
 class AsyncRunner:

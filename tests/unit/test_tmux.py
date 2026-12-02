@@ -10,6 +10,7 @@ from aterm.tmux import (
     attach_session_argv,
     create_session_argv,
     descendant_commands,
+    discover_recovery_sessions,
     discover_sessions,
     ensure_server_options,
     ergonomics_options_argv,
@@ -29,6 +30,7 @@ from aterm.tmux import (
     run_metadata,
     safety_options_argv,
     session_gone,
+    verify_recovery_session,
 )
 
 TMUX = "/home/dev/.local/bin/tmux"
@@ -208,7 +210,7 @@ def test_session_state_listing_includes_pane_dead():
         "aterm",
         "list-sessions",
         "-F",
-        "#{session_name}\t#{pane_dead}",
+        "#{session_name}\t#{W:#{P:#{pane_dead}}}",
     ]
     assert parse_session_state_list("aterm_t_1\t0\naterm_t_2\t1\n") == [
         ("aterm_t_1", False),
@@ -216,6 +218,10 @@ def test_session_state_listing_includes_pane_dead():
     ]
     assert parse_session_state_list("") == []
     assert parse_session_state_list("malformed\n") == []
+    assert parse_session_state_list("aterm_t_1\t0101\naterm_t_2\t111\n") == [
+        ("aterm_t_1", False),
+        ("aterm_t_2", True),
+    ]
 
 
 def test_resolve_tmux_prefers_which():
@@ -342,6 +348,68 @@ def test_discover_sessions_malformed_lines_are_ignored():
 
     discovery = discover_sessions(TMUX, run=fake_run)
     assert discovery.sessions == {"aterm_t_1": False}
+    assert not discovery.complete
+    assert not discovery.definitely_ended("aterm_t_missing")
+
+
+def test_recovery_checks_the_exact_live_session_and_creation_identity():
+    row = f"{NAME}\t0\t1234\t5678\t$4\n"
+    commands = []
+
+    def run(argv):
+        commands.append(argv)
+        return CommandResult(0, row, "")
+
+    observed = discover_recovery_sessions(TMUX, run)
+    assert observed.complete
+    assert observed.is_live(NAME)
+    assert verify_recovery_session(TMUX, observed.identities[NAME], run)
+    assert commands[0][:5] == [TMUX, "-L", "aterm", "list-sessions", "-F"]
+    assert commands[1][0:7] == [TMUX, "-L", "aterm", "display-message", "-p", "-t", f"={NAME}:"]
+
+    for different in (row.replace("1234", "1235"), row.replace("$4", "$5"), row.replace("\t0\t", "\t1\t")):
+        assert not verify_recovery_session(
+            TMUX, observed.identities[NAME], lambda _: CommandResult(0, different, "")
+        )
+
+
+def test_duplicate_or_malformed_recovery_rows_cannot_prove_absence():
+    row = f"{NAME}\t0\t1234\t5678\t$4\n"
+    result = discover_recovery_sessions(
+        TMUX, lambda _: CommandResult(0, row + row + "malformed\n", "")
+    )
+
+    assert NAME not in result.identities
+    assert not result.definitely_ended("aterm_t_missing")
+
+
+def test_unreadable_tmux_output_is_a_metadata_failure(monkeypatch):
+    def unreadable(*_args, **_kwargs):
+        raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+
+    monkeypatch.setattr("aterm.tmux.subprocess.run", unreadable)
+    with pytest.raises(TmuxError, match="unreadable session metadata"):
+        discover_recovery_sessions(TMUX)
+
+
+def test_discovery_keeps_a_session_with_a_dead_active_pane(tmp_path, live_server):
+    from tests.waiting import wait_until
+
+    live_server.new_session(NAME, str(tmp_path))
+    target = f"={NAME}:"
+    options = live_server.run("set-option", "-w", "-t", target, "remain-on-exit", "on")
+    assert options.returncode == 0, options.stderr
+    split = live_server.run("split-window", "-t", target, "/usr/bin/false")
+    assert split.returncode == 0, split.stderr
+
+    assert wait_until(
+        lambda: live_server.run("display-message", "-p", "-t", target, "#{pane_dead}").stdout.strip() == "1",
+        timeout=4,
+    )
+    assert discover_sessions(live_server.tmux).is_live(NAME)
+    recovery = discover_recovery_sessions(live_server.tmux)
+    assert recovery.is_live(NAME)
+    assert verify_recovery_session(live_server.tmux, recovery.identities[NAME])
 
 
 def test_list_panes_argv_names_the_exact_pane():

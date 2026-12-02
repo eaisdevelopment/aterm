@@ -4,7 +4,7 @@ import ast
 import symtable
 from pathlib import Path
 
-from aterm.model import AppState, Group, Project, Terminal, move_project
+from aterm.model import AppState, Group, OutsideTerminal, Project, Terminal, move_project
 from aterm.state import StateStore, TerminalState
 
 
@@ -53,6 +53,61 @@ def test_status_is_id_keyed_even_for_a_terminal_outside_the_layout():
         ("t_outside", TerminalState.DETACHED),
         ("t_outside", TerminalState.ENDED),
     ]
+
+
+def test_rollback_preserves_outside_ownership_and_terminal_identity():
+    terminal = Terminal("t_outside", "Agent")
+    entry = OutsideTerminal(terminal, "p_original", "Original")
+    layout = AppState(outside_layout=[entry])
+    store = StateStore(layout)
+    original = layout.outside_layout
+
+    restore = store.checkpoint()
+    layout.outside_layout.clear()
+    layout.outside_layout = []
+    terminal.rename("Unsaved name")
+    restore()
+
+    assert layout.outside_layout is original
+    assert original[0] is entry
+    assert entry.terminal is terminal
+    assert terminal.name == "Agent"
+
+
+def test_next_mark_follows_layout_order_and_wraps_after_a_current_terminal():
+    first = Terminal("t_first", "First", marked=True)
+    current = Terminal("t_current", "Current")
+    second = Terminal("t_second", "Second", marked=True)
+    layout = AppState([
+        Group("g_first", "First", [Project("p_first", "First", "/tmp/first", [first, current])]),
+        Group("g_second", "Second", [Project("p_second", "Second", "/tmp/second", [second])]),
+    ], outside_layout=[OutsideTerminal(Terminal("t_hidden", "Hidden", marked=True), "p_old", "Old")])
+    store = StateStore(layout)
+    assert store.next_marked_terminal(None) == ("p_first", "t_first")
+    assert store.next_marked_terminal(current.id) == ("p_second", "t_second")
+    assert store.next_marked_terminal(second.id) == ("p_first", "t_first")
+    first.marked = second.marked = False
+    assert store.next_marked_terminal(None) is None
+
+
+def test_marks_path_uses_metadata_without_terminal_text_or_tmux_commands():
+    source = Path(__file__).resolve().parents[2] / "aterm"
+    methods = {
+        "set_terminal_mark", "show_marked_terminals", "_sync_marked_list",
+        "_open_marked_terminal", "jump_to_next_marked_terminal", "_sync_terminal_overview",
+    }
+    app_tree = ast.parse((source / "app.py").read_text())
+    mark_nodes = [node for node in ast.walk(app_tree)
+                  if isinstance(node, ast.FunctionDef) and node.name in methods]
+    mark_nodes.append(ast.parse((source / "marked.py").read_text()))
+    symbols = [child for node in mark_nodes for child in ast.walk(node)]
+    names = {child.attr for child in symbols if isinstance(child, ast.Attribute)}
+    names.update(child.id for child in symbols if isinstance(child, ast.Name))
+    assert not names.intersection({
+        "_vte", "capture_pane", "get_text", "get_text_format", "get_text_range_format",
+        "_attach_terminal", "_run_background", "runner", "sessions",
+        "run_metadata", "feed_child", "send_idle_prompt", "_sync_activity",
+    })
 
 
 def test_callbacks_use_ids_for_layout_records():
