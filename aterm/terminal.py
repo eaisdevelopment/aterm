@@ -20,7 +20,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, Vte  # noqa: E402
 
 from aterm.activity_observer import ActivityObserver  # noqa: E402
 from aterm.model import Project, Terminal  # noqa: E402
-from aterm.tmux import CommandResult, attach_session_argv  # noqa: E402
+from aterm.tmux import CommandResult, attach_session_argv, pane_mode_argv  # noqa: E402
 
 # Explicit bound: VTE's default is larger and the specification requires
 # bounded scrollback rather than relying on a toolkit default.
@@ -424,7 +424,9 @@ class TerminalTab:
             and callback is not None
             and hasattr(tab, "get_text_format")
         ):
-            self._activity_observer = ActivityObserver(tab, callback)
+            self._activity_observer = ActivityObserver(
+                tab, callback, pane_mode_argv(self.tmux_path, self.terminal.session_name)
+            )
 
     def _stop_activity(self) -> None:
         self._attached = False
