@@ -69,6 +69,8 @@ def test_a_newer_schema_is_refused_and_nothing_is_written(tmp_path):
         load_config(path)
 
     assert "version 99" in str(info.value)
+    with pytest.raises(ConfigError, match="version 99"):
+        save_config(path, _state())
     assert path.read_bytes() == before
     assert sorted(p.name for p in path.parent.iterdir()) == ["config.json"]
 
@@ -104,17 +106,27 @@ def test_a_current_config_gets_no_pre_migration_copy(tmp_path):
     assert not (path.parent / ("config.json" + pre_migration_suffix(1))).exists()
 
 
-def test_unknown_fields_are_ignored_on_load_and_dropped_on_save(tmp_path):
-    """The forward-compatibility rule, stated once and pinned."""
+@pytest.mark.parametrize("record", ["root", "group", "project", "terminal"])
+@pytest.mark.parametrize("version", [1, CONFIG_VERSION])
+def test_unknown_fields_are_readable_but_protected_from_rewrite(
+    tmp_path, record, version,
+):
     data = _v1_config()
-    data["from_the_future"] = {"nested": True}
-    data["groups"][0]["extra"] = "x"
+    if version != 1:
+        data["version"] = version
+    group = data["groups"][0]
+    project = group["projects"][0]
+    terminal = {"id": "t_1", "name": "Agent", "session_name": "aterm_t_1"}
+    project["terminals"].append(terminal)
+    records = {"root": data, "group": group, "project": project, "terminal": terminal}
+    records[record]["from_the_future"] = {"nested": True}
     path = _write(tmp_path / "aterm" / "config.json", data)
+    before = path.read_bytes()
 
     state = load_config(path)
-    save_config(path, state)
+    state.groups[0].rename("Renamed")
+    with pytest.raises(ConfigError, match="unknown fields.*from_the_future"):
+        save_config(path, state)
 
-    written = json.loads(path.read_text(encoding="utf-8"))
-    assert "from_the_future" not in written
-    assert "extra" not in written["groups"][0]
-    assert written["version"] == CONFIG_VERSION
+    assert path.read_bytes() == before
+    assert sorted(p.name for p in path.parent.iterdir()) == ["config.json"]
