@@ -89,8 +89,16 @@ def test_observer_filters_redraws_and_rebaselines_the_same_pane(
 
     def update(raw):
         previous = count("text")
+        before = tab._activity_observer._frame if tab._activity_observer else None
         os.write(fifo_fd, raw)
-        assert _spin_until(lambda: count("text") > previous), events
+        if not _spin_until(lambda: count("text") > previous):
+            pytest.fail(
+                f"Expected text event for {raw!r}\n"
+                f"Previous screen {before!r}\n"
+                f"Current screen {tab._activity_observer._frame!r}\n"
+                f"Sampled text {list(samples)!r}",
+                pytrace=False,
+            )
 
     def stays_quiet(action):
         previous = count("text")
