@@ -40,7 +40,7 @@ MUTATIONS = [
     ),
     (
         "aterm/app.py",
-        "if not self._confirm_dirty_viewers():\n            return False",
+        "if not self.viewers.confirm_dirty():\n            return False",
         "if False:\n            return False",
         "every reset is guarded by the dirty-viewer prompt",
     ),

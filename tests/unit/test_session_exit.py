@@ -154,7 +154,7 @@ def test_bulk_quit_stops_when_unsaved_edits_are_kept(tmp_path, monkeypatch):
     _run_inline(app, monkeypatch)
     killed = []
     monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: True)
-    monkeypatch.setattr(app, "_confirm_dirty_viewers", lambda *a, **k: False)
+    monkeypatch.setattr(app.viewers, "confirm_dirty", lambda *a, **k: False)
     monkeypatch.setattr("aterm.app.run_metadata", lambda argv: killed.append(argv) or _Result())
     destroyed = []
     monkeypatch.setattr(
@@ -175,7 +175,7 @@ def test_a_session_that_will_not_die_keeps_its_entry(tmp_path, monkeypatch):
     doomed, stubborn = terminals[0].session_name, terminals[1].session_name
     errors = []
     monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: True)
-    monkeypatch.setattr(app, "_confirm_dirty_viewers", lambda *a, **k: True)
+    monkeypatch.setattr(app.viewers, "confirm_dirty", lambda *a, **k: True)
     monkeypatch.setattr(dialogs, "show_error", lambda parent, title, detail: errors.append(detail))
     monkeypatch.setattr(app, "window", type("W", (), {"destroy": lambda self: None})())
     monkeypatch.setattr(
@@ -196,7 +196,7 @@ def test_an_already_ended_session_is_not_reported_as_a_failure(tmp_path, monkeyp
     _run_inline(app, monkeypatch)
     errors = []
     monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: True)
-    monkeypatch.setattr(app, "_confirm_dirty_viewers", lambda *a, **k: True)
+    monkeypatch.setattr(app.viewers, "confirm_dirty", lambda *a, **k: True)
     monkeypatch.setattr(dialogs, "show_error", lambda parent, title, detail: errors.append(title))
     monkeypatch.setattr(app, "window", type("W", (), {"destroy": lambda self: None})())
     monkeypatch.setattr(
@@ -214,7 +214,7 @@ def test_the_kill_loop_is_scheduled_off_the_main_thread(tmp_path, monkeypatch):
     app, _project = _app(tmp_path)
     scheduled = []
     monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: True)
-    monkeypatch.setattr(app, "_confirm_dirty_viewers", lambda *a, **k: True)
+    monkeypatch.setattr(app.viewers, "confirm_dirty", lambda *a, **k: True)
     monkeypatch.setattr(
         app, "_run_background", lambda work, done, *args: scheduled.append(work)
     )

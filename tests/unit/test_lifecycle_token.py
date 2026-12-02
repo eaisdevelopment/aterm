@@ -69,7 +69,7 @@ def test_create_close_load_create_all_succeed_in_sequence(tmp_path, monkeypatch)
     _inline(app, monkeypatch)
     monkeypatch.setattr(dialogs, "show_error", lambda *a, **k: None)
     monkeypatch.setattr(dialogs, "confirm_close", lambda *a, **k: True)
-    monkeypatch.setattr(app, "_confirm_dirty_viewers", lambda *a, **k: True)
+    monkeypatch.setattr(app.viewers, "confirm_dirty", lambda *a, **k: True)
     # creation persists the identity, then "attaches"
     from aterm.model import Terminal as _Terminal
 
