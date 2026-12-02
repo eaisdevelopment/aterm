@@ -1,0 +1,150 @@
+"""Exercise live viewer saving and reload on an isolated ATerm display.
+
+Run under the private display, D-Bus, XDG and tmux environment from the
+acceptance README. Pass `--keys xdotool` for X11 or `--keys wtype`
+for native Wayland, with the same focus and injection rules as the
+activity dashboard fixture.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+import shlex
+import stat
+import subprocess
+import sys
+import tempfile
+import tty
+
+
+def write_from_terminal(target: Path) -> None:
+    tty.setraw(0)
+    os.write(1, b"Press w to write the test file\r\n")
+    for text in ("from terminal\n", "after replacement\n"):
+        while (data := os.read(0, 1)) != b"w":
+            if not data:
+                return
+        target.write_text(text, encoding="utf-8")
+    while os.read(0, 1):
+        pass
+
+
+def main() -> None:
+    from activity_dashboard_live import check, key, until
+    from isolation import require_isolated_environment
+
+    from aterm.app import create_application
+    from aterm.config import resolve_config_path, save_config
+    from aterm.model import AppState, Group, Project, Terminal
+    from aterm.tmux import create_session_argv, kill_session_argv, resolve_tmux_path
+    from aterm.watchcap import can_watch
+    from gi.repository import Vte
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--keys", required=True)
+    options = parser.parse_args()
+    require_isolated_environment(__file__)
+    backend = os.environ["GDK_BACKEND"]
+    keyboard = shlex.split(options.keys)
+    tmux = resolve_tmux_path()
+    check("fixture.tmux", tmux is not None)
+
+    with tempfile.TemporaryDirectory(prefix="aterm-viewer-reload-") as temporary:
+        root = Path(temporary)
+        target = root / "notes.txt"
+        target.write_text("original\n", encoding="utf-8")
+        target.chmod(0o640)
+        path = str(target)
+        available, reason = can_watch(str(root))
+        check("QLT-53", available, reason=reason)
+
+        terminal = Terminal("t_reload", "File writer")
+        project = Project("p_reload", "Viewer acceptance", str(root), [terminal])
+        save_config(resolve_config_path(), AppState([Group("g_reload", "Acceptance", [project])]))
+        subprocess.run(
+            [*create_session_argv(tmux, terminal.session_name, str(root)),
+             sys.executable, str(Path(__file__).resolve()), "--producer", path],
+            check=True, timeout=5,
+        )
+        try:
+            app = create_application(tmux)
+            check("application.private", app.register(None) and not app.get_is_remote())
+            app.do_activate()
+            window = app.window
+            check("application.mapped", window is not None and window.get_mapped())
+            try:
+                app.navigator.select_project(project.id)
+
+                def tab():
+                    return app.workspace.tab_for(project.id, terminal.id)
+
+                check("fixture.terminal", until(
+                    lambda: tab() is not None and tab()._attached and
+                    "Press w" in (tab()._vte.get_text_format(Vte.Format.TEXT) or "")
+                ))
+
+                def pane_identity() -> str:
+                    return subprocess.check_output(
+                        [tmux, "-L", "aterm", "display-message", "-p", "-t",
+                         f"={terminal.session_name}:", "#{pane_id}:#{pane_pid}"],
+                        text=True, timeout=5,
+                    ).strip()
+
+                original_pane = pane_identity()
+                app.on_open_file(path)
+                check("viewer.opened", until(lambda: app.workspace.tab_for_viewer(project.id, path) is not None))
+                viewer = app.workspace.tab_for_viewer(project.id, path)
+                check("viewer.initial", viewer.text() == "original\n"
+                      and not viewer.watch_warning.get_text(),
+                      warning=viewer.watch_warning.get_text())
+
+                buffer = viewer.text_view.get_buffer()
+                buffer.place_cursor(buffer.get_end_iter())
+                viewer.text_view.grab_focus()
+                check("viewer.focus", until(lambda: window.get_focus() is viewer.text_view))
+                key(window, "s", backend, keyboard)
+                check("E8.edited", until(lambda: viewer.text() == "original\ns" and viewer.is_dirty()))
+                key(window, "ctrl+s", backend, keyboard)
+                check("E8.saved", until(lambda: target.read_text() == "original\ns" and not viewer.is_dirty()))
+                check("E8.mode-preserved", stat.S_IMODE(target.stat().st_mode) == 0o640)
+                check("undo.before-reload", viewer.undo() and viewer.text() == "original\n"
+                      and viewer.redo() and viewer.text() == "original\ns" and not viewer.is_dirty())
+
+                def write_in_pane() -> None:
+                    check("fixture.show-terminal", app.workspace.show_terminal(project.id, terminal.id))
+                    tab().grab_focus()
+                    check("fixture.terminal-focused", until(lambda: window.get_focus() is tab()._vte))
+                    key(window, "w", backend, keyboard)
+
+                write_in_pane()
+                check("E3", until(lambda: viewer.text() == "from terminal\n" and not viewer.is_dirty()))
+                check("Undo after reload", not viewer.undo() and not viewer.redo()
+                      and viewer.text() == "from terminal\n")
+                replacement = root / "replacement.txt"
+                replacement.write_text("atomic replacement\n", encoding="utf-8")
+                os.replace(replacement, target)
+                check("E4.replacement", until(lambda: viewer.text() == "atomic replacement\n"))
+                write_in_pane()
+                check("E4.subsequent-change", until(lambda: viewer.text() == "after replacement\n"))
+
+                monitor = viewer._monitor
+                reloads = viewer.reload_count
+                check("E5.closed", app.close_viewer(project, path))
+                target.write_text("viewer closed\n", encoding="utf-8")
+                check("E5.watch-released", monitor is not None and monitor.is_cancelled()
+                      and not until(lambda: viewer.reload_count != reloads, duration=0.3)
+                      and app.workspace.tab_for_viewer(project.id, path) is None)
+                check("fixture.same-pane", pane_identity() == original_pane)
+            finally:
+                window.destroy()
+        finally:
+            subprocess.run(kill_session_argv(tmux, terminal.session_name), capture_output=True, timeout=5)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--producer":
+        write_from_terminal(Path(sys.argv[2]))
+    else:
+        main()
