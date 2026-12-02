@@ -63,7 +63,7 @@ def _set_path(config_path: str | os.PathLike, set_id: str) -> Path:
     return sets_directory(config_path) / f"{set_id}.json"
 
 
-def _read(path: Path) -> tuple[str, AppState]:
+def _read(path: Path, *, reject_unknown: bool = False) -> tuple[str, AppState]:
     try:
         raw_bytes = path.read_bytes()
     except OSError as exc:
@@ -83,12 +83,15 @@ def _read(path: Path) -> tuple[str, AppState]:
         raise SetError(f"set {path.name} is nested too deeply to read") from exc
     if not isinstance(data, dict):
         raise SetError(f"set {path.name} must be a JSON object")
+    unknown = data.keys() - {"name", "groups"}
+    if reject_unknown and unknown:
+        raise SetError(f"set {path.name} contains unknown fields {sorted(unknown)}")
     name = _clean_name(data.get("name"))
     groups = data.get("groups")
     if not isinstance(groups, list):
         raise SetError(f"set {path.name} has no groups list")
     try:
-        state = validate_config_data({"groups": groups})
+        state = validate_config_data({"groups": groups}, reject_unknown=reject_unknown)
     except (ValueError, TypeError) as exc:
         raise SetError(f"set {path.name} is invalid: {exc}") from exc
     return name, state
@@ -169,6 +172,8 @@ def save_set(
     )
     set_id = existing.id if existing is not None else new_id("set")
     path = _set_path(config_path, set_id)
+    if existing is not None:
+        _read(path, reject_unknown=True)
     _write(path, clean, state)
     return SavedSet(set_id, clean, path)
 
