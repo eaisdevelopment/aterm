@@ -4,19 +4,52 @@ All notable changes to ATerm are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.2.2] — 2026-12-01
+## [0.2.2] — 2026-12-02
 
 ### Changed
 
-- **Editing is limited to 1 MiB; a larger file opens read-only.** The owner revised D-14 on
-  2026-12-01: ATerm still opens text files up to 16 MiB, but only text up to **1 MiB** is
-  editable. Above it the viewer shows a banner naming the size and the limit, Save is disabled,
-  and no undo snapshots are taken. `EDIT_CAP_BYTES` is now its own constant rather than a copy of
-  the open cap, so raising what ATerm will open can never silently raise what it will edit.
-- **Undo keeps a byte budget that the 1 MiB edit limit can no longer reach.** The snapshot stack
-  is still bounded at one file's worth of text (16 MiB). With editing capped at 1 MiB the bound
-  is a guard rather than a limit anyone will meet; it stays so that a future change to the edit
-  cap cannot make undo unbounded (D-14 a2, STB-06).
+- On desktops with a compatible systemd user manager, start the dedicated tmux server in
+  its own scope so sessions survive when the launcher scope stops (STB-15, #58).
+
+- Open and reload text files up to **16 MiB**. Files over **1 MiB** open read-only with a
+  size warning and Save disabled. An oversized reload keeps the buffer already on screen
+  (D-14, STB-06).
+- Keep undo and redo within a shared **16 MiB** history budget. Reload clears both stacks
+  so Undo cannot bring back text from before an external change (STB-06, STB-11).
+
+### Fixed
+
+- Complete short reads before displaying a file. Reading stays within the 16 MiB limit plus
+  one byte, including when a file grows while being opened (STB-06, #56).
+- Keep terminal operations responsive during file I/O, and use one process-list snapshot
+  for bulk quit (STB-06).
+- Prevent overlapping terminal and layout operations from committing stale results.
+  Reconciliation leaves in-flight creates alone, and closing an ended tab rechecks its
+  tmux session (ARC-50, STB-17).
+- Keep keyboard focus on the visible target during project navigation (STB-02).
+- Keep all tiles visible when the terminal grid has a short last row, fit renamed
+  terminal labels, and keep the Projects and Files panes balanced on Wayland (#60).
+- Report discovery failures without blocking startup, and show how to install tmux
+  when it is unavailable (STB-04).
+- Allow **Save As** when an edited file has been deleted, explain that option on
+  a conflict, and keep readable layouts available when another layout is unreadable
+  (STB-09).
+- Warn when the host cannot watch a file for automatic reload (QLT-53).
+
+### Security
+
+- Check the pane's starting directory after creation, and keep ATerm's Python module
+  search path out of new shells (SEC-11, SEC-12).
+- Verify that OSC 52 clipboard writes are ignored on the tested VTE configuration. Document
+  Shift-drag selection when a program has enabled mouse reporting (SEC-13).
+
+### Documentation and verification
+
+- Document private test servers, config recovery, worktree setup, and the behavior after
+  tmux server loss (DOC-01).
+- Isolate tests and acceptance helpers from the user's tmux socket and configuration.
+  Add lifecycle invariant tests and a mutation-sensitivity check (QLT-03, #54, #57).
+- Measure editable, read-only, and refused files with both long and short lines (PRF-07).
 
 ## [0.2.1] — 2026-11-30
 
