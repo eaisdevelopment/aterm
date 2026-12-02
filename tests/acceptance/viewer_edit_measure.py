@@ -26,10 +26,10 @@ def measure(path: Path, lines: int, gutter_visible: bool) -> None:
     path.write_text(content, encoding="utf-8")
     tab = ViewerTab(str(path), content)
     tab.set_show_line_numbers(True)
-    tab.set_show_line_numbers(gutter_visible)
     window = Gtk.Window()
     window.add(tab.widget)
     window.show_all()
+    tab.set_show_line_numbers(gutter_visible)
     buffer = tab.text_view.get_buffer()
     buffer.insert(buffer.get_start_iter(), "x")
     reads = 0

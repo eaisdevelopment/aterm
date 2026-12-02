@@ -84,3 +84,8 @@ def test_the_gutter_is_clipped_so_it_cannot_dictate_window_height(tmp_path):
     assert horizontal == Gtk.PolicyType.NEVER
     assert vertical == Gtk.PolicyType.EXTERNAL
     assert tab.show_line_numbers() is True
+
+    tab.set_show_line_numbers(False)
+    tab.widget.show_all()
+    assert tab.show_line_numbers() is False
+    tab.destroy()

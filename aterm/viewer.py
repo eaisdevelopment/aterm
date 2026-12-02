@@ -426,6 +426,7 @@ class ViewerTab:
             self.view_box.pack_start(self.gutter_scroller, False, False, 0)
             self.view_box.reorder_child(self.gutter_scroller, 0)
             self.gutter_scroller.show_all()
+            self.gutter_scroller.set_no_show_all(True)
             return
         if self.gutter_scroller is not None:
             self.gutter_scroller.set_visible(bool(show))
