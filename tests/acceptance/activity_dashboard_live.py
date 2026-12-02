@@ -86,12 +86,13 @@ def key(window, name: str, backend: str, keyboard: list[str]) -> None:
                 check=True, timeout=5, capture_output=True,
             )
             check("wayland.focus", until(window.is_active), title=window.get_title())
-        if name == "ctrl+b":
-            chord = ["-M", "ctrl", "-k", "b", "-m", "ctrl"]
-        elif name == "shift+Return":
-            chord = ["-M", "shift", "-k", "Return", "-m", "shift"]
-        else:
-            chord = ["-k", name]
+        *modifiers, key_name = name.split("+")
+        chord = []
+        for modifier in modifiers:
+            chord.extend(["-M", modifier.lower()])
+        chord.extend(["-k", key_name])
+        for modifier in reversed(modifiers):
+            chord.extend(["-m", modifier.lower()])
         subprocess.run([*keyboard, *chord], check=True, timeout=5)
         return
     import gi
