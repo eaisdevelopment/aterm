@@ -85,7 +85,8 @@ def test_a_save_into_an_unwritable_directory_names_the_directory(tmp_path):
         with pytest.raises(SaveError) as info:
             tab.save()
 
-        assert str(directory) in str(info.value)
+        assert f"the directory {directory} is not writable" in str(info.value)
+        assert path.read_text(encoding="utf-8") == "original\n"
     finally:
         directory.chmod(0o700)
         tab.destroy()
@@ -106,10 +107,10 @@ def test_a_full_disk_is_reported_as_no_space_not_as_an_unwritable_directory(
         buffer = tab.text_view.get_buffer()
         buffer.insert(buffer.get_end_iter(), "more\n")
 
-        def full_device(target, text, mode):
+        def full_device(*args, **kwargs):
             raise OSError(errno.ENOSPC, "No space left on device")
 
-        monkeypatch.setattr(viewer_module, "write_text_atomic", full_device)
+        monkeypatch.setattr(viewer_module, "write_atomic", full_device)
 
         with pytest.raises(SaveError) as info:
             tab.save()
@@ -133,10 +134,10 @@ def test_an_unwritable_directory_still_says_so(tmp_path, monkeypatch):
         buffer = tab.text_view.get_buffer()
         buffer.insert(buffer.get_end_iter(), "more\n")
 
-        def refused(target, text, mode):
+        def refused(*args, **kwargs):
             raise OSError(errno.EACCES, "Permission denied")
 
-        monkeypatch.setattr(viewer_module, "write_text_atomic", refused)
+        monkeypatch.setattr(viewer_module, "write_atomic", refused)
 
         with pytest.raises(SaveError) as info:
             tab.save()
