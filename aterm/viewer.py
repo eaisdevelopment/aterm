@@ -11,6 +11,8 @@ import errno
 import os
 import stat as stat_module
 import time
+from concurrent.futures import Future
+from dataclasses import dataclass
 
 import gi
 
@@ -19,14 +21,21 @@ from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from aterm import watchcap  # noqa: E402
 from aterm.atomicfile import new_file_mode, write_atomic  # noqa: E402
+from aterm.files import submit_file_task  # noqa: E402
 from aterm.gutter import LineNumberGutter  # noqa: E402
 
 DEBOUNCE_MS = 120
+MAX_RELOAD_DELAY_MS = 500
 DIRTY_MARK = "●"
+DiskSignature = tuple[int, int, int, int]
 
 
 class ViewerError(Exception):
     """A file cannot be shown as text."""
+
+    def __init__(self, message: str, *, signature: DiskSignature | None = None) -> None:
+        super().__init__(message)
+        self.signature = signature
 
 
 # One number for the cap: D-14(a1) was decided by the owner 2026-12-01, so this
@@ -64,7 +73,19 @@ def decode_text(data: bytes) -> str:
         raise ViewerError(f"unsupported text encoding: {exc}") from exc
 
 
-def read_text_file(path: str) -> str:
+@dataclass(frozen=True)
+class TextSnapshot:
+    """Text and the identity of the open file that supplied it."""
+
+    text: str
+    signature: DiskSignature
+
+
+def _signature(info: os.stat_result) -> DiskSignature:
+    return info.st_dev, info.st_ino, info.st_mtime_ns, info.st_size
+
+
+def read_text_snapshot(path: str, *, for_reload: bool = False) -> TextSnapshot:
     """Read a text file, refusing anything that is not a regular file.
 
     ``O_NONBLOCK`` is not decoration: ``open()`` on a FIFO with no writer
@@ -83,19 +104,21 @@ def read_text_file(path: str) -> str:
         raise ViewerError(f"{path}: permission denied") from exc
     except OSError as exc:
         raise ViewerError(f"{path}: {exc.strerror or exc}") from exc
+    signature = None
     try:
         info = os.fstat(fd)
+        signature = _signature(info)
         if not stat_module.S_ISREG(info.st_mode):
             raise ViewerError(
-                f"{path}: not a regular file, so ATerm will not read it"
+                f"{path}: not a regular file, so ATerm will not read it", signature=signature
             )
-        # One size check, before any byte is read. cap + 1 below catches a file
-        # that grew between this fstat and the read, so a second check here
-        # would only duplicate the message.
-        if info.st_size > MAX_FILE_BYTES:
+        # Initial open can refuse a known oversize file immediately. The
+        # cap + 1 limit below also bounds a growing file and every reload.
+        if not for_reload and info.st_size > MAX_FILE_BYTES:
             raise ViewerError(
                 f"{path}: {info.st_size:,} bytes is above the "
-                f"{MAX_FILE_BYTES // (1024 * 1024)} MiB limit ATerm will open"
+                f"{MAX_FILE_BYTES // (1024 * 1024)} MiB limit ATerm will open",
+                signature=signature,
             )
         # Exact count, no buffering: a buffered file object asks the kernel
         # for more than the caller requested (strace saw 4,095 extra bytes on a
@@ -120,25 +143,41 @@ def read_text_file(path: str) -> str:
         fd = -1
         data = b"".join(chunks)
     except OSError as exc:
-        raise ViewerError(f"{path}: {exc.strerror or exc}") from exc
+        raise ViewerError(f"{path}: {exc.strerror or exc}", signature=signature) from exc
     finally:
         if fd >= 0:
             os.close(fd)
     if len(data) > MAX_FILE_BYTES:
+        if for_reload:
+            raise ViewerError(
+                f"{path}: the file is too large for ATerm "
+                f"({len(data)} bytes; the limit is {MAX_FILE_BYTES}). "
+                "The buffer keeps what was open.", signature=signature
+            )
         # It grew between the fstat and the read; cap + 1 is what catches it.
         raise ViewerError(
-            f"{path}: the file is too large for ATerm (over {MAX_FILE_BYTES} bytes)"
+            f"{path}: the file is too large for ATerm (over {MAX_FILE_BYTES} bytes)",
+            signature=signature,
         )
-    return decode_text(data)
+    try:
+        text = decode_text(data)
+    except ViewerError as exc:
+        raise ViewerError(str(exc), signature=signature) from exc
+    return TextSnapshot(text, signature)
 
 
-def disk_signature(path: str) -> tuple[int, int] | None:
+def read_text_file(path: str) -> str:
+    """Read and validate the text at a path."""
+    return read_text_snapshot(path).text
+
+
+def disk_signature(path: str) -> DiskSignature | None:
     """Cheap identity for "did this file change since we looked" checks."""
     try:
         info = os.stat(path)
     except OSError:
         return None
-    return (info.st_mtime_ns, info.st_size)
+    return _signature(info)
 
 
 def write_text_atomic(path: str, text: str, mode: int | None = None) -> None:
@@ -201,10 +240,16 @@ class Debouncer:
         self._delay = delay_ms
         self._callback = callback
         self._source: int | None = None
+        self._deadline = 0.0
 
     def trigger(self) -> None:
-        self.cancel()
-        self._source = GLib.timeout_add(self._delay, self._fire)
+        now = time.monotonic()
+        if self._source is None:
+            self._deadline = now + MAX_RELOAD_DELAY_MS / 1000
+        else:
+            GLib.source_remove(self._source)
+        remaining = max(0, int((self._deadline - now) * 1000))
+        self._source = GLib.timeout_add(min(self._delay, remaining), self._fire)
 
     def _fire(self) -> bool:
         self._source = None
@@ -230,7 +275,7 @@ EDIT_CAP_BYTES = 1 * 1024 * 1024
 
 
 class ViewerTab:
-    """A read-only text tab that reloads by path when the file changes."""
+    """An editable or read-only text tab that follows its file on disk."""
 
     def __init__(
         self,
@@ -238,6 +283,7 @@ class ViewerTab:
         content: str | None = None,
         *,
         status: str | None = None,
+        signature: DiskSignature | None = None,
         debounce_ms: int = DEBOUNCE_MS,
         on_dirty_changed=None,
         on_save_requested=None,
@@ -245,7 +291,7 @@ class ViewerTab:
     ) -> None:
         self.path = os.path.abspath(path)
         self._watch_path = os.path.realpath(self.path)
-        self._content = content.encode("utf-8") if content is not None else b""
+        self._content = content
         self._saved_text = content if content is not None else ""
         size = None
         try:
@@ -270,14 +316,15 @@ class ViewerTab:
         self._last_snapshot_at = 0.0
         self._discard_pending = False
         self.conflict_pending = False
-        self._disk = disk_signature(self.path) if self._editable else None
+        self._disk = signature
+        if self._disk is None and content is not None:
+            self._disk = disk_signature(self.path)
         self._on_dirty_changed = on_dirty_changed
         self._on_save_requested = on_save_requested
         self._on_save_as_requested = on_save_as_requested
         self.reload_count = 0
-        self._read_cancellable: Gio.Cancellable | None = None
-        self._read_chunks: list[bytes] = []
-        self._read_total = 0
+        self._read_future: Future[TextSnapshot] | None = None
+        self._reload_queued = False
         self._monitor: Gio.FileMonitor | None = None
         self._monitor_handler: int | None = None
 
@@ -376,7 +423,7 @@ class ViewerTab:
         self.watch_warning.set_margin_start(8)
         self.watch_warning.set_margin_end(8)
         self.watch_warning.set_margin_bottom(6)
-        self.watch_warning.hide()
+        self.watch_warning.set_no_show_all(True)
 
         self.view_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
         self.view_box.pack_start(self.scrolled, True, True, 0)
@@ -399,6 +446,9 @@ class ViewerTab:
 
         self._debouncer = Debouncer(debounce_ms, self._reload)
         self._start_monitor()
+        current = disk_signature(self.path)
+        if current != self._disk and (signature is not None or current is not None):
+            self._debouncer.trigger()
 
     def text(self) -> str:
         buffer = self.text_view.get_buffer()
@@ -703,7 +753,7 @@ class ViewerTab:
             )
         if not force and self._disk is not None:
             current = disk_signature(self.path)
-            if current is not None and current != self._disk:
+            if current != self._disk:
                 self.conflict_pending = True
                 raise SaveConflictError(
                     "The file changed on disk while you were editing it."
@@ -713,7 +763,8 @@ class ViewerTab:
         # link path would turn the link into a regular file.
         target = os.path.realpath(self.path) if os.path.islink(self.path) else self.path
         write_text_atomic(target, text, mode)
-        self._content = text.encode("utf-8")
+        self._cancel_reload()
+        self._content = text
         self._disk = disk_signature(self.path)
         self.conflict_pending = False
         self._mark_saved(text)
@@ -736,8 +787,9 @@ class ViewerTab:
         else:
             mode = new_file_mode()
         write_text_atomic(target, text, mode)
+        self._cancel_reload()
         self._retarget(selected_path, target)
-        self._content = text.encode("utf-8")
+        self._content = text
         self._disk = disk_signature(target)
         self.conflict_pending = False
         self._mark_saved(text)
@@ -774,6 +826,7 @@ class ViewerTab:
         directory = os.path.dirname(self._watch_path) or "."
         ok, message = watchcap.can_watch(directory)
         if ok:
+            self.watch_warning.set_text("")
             self.watch_warning.hide()
             return
         self.watch_warning.set_text(message or "")
@@ -801,114 +854,48 @@ class ViewerTab:
         if action == "reload":
             self._debouncer.trigger()
         elif action == "lost":
+            self._cancel_reload()
             self._set_status("File was deleted or renamed.")
             self._refresh_disk_access()
         if self._monitor is not None and self._monitor.is_cancelled():
             self._restart_monitor()
 
     def _reload(self) -> None:
-        if self._read_cancellable is not None:
-            self._read_cancellable.cancel()
-        self._read_cancellable = Gio.Cancellable()
-        gfile = Gio.File.new_for_path(self.path)
-        # Read through a stream with a byte bound rather than
-        # load_contents_async, which loads the whole file and only then checks
-        # its size: a growing log could take the GUI's memory with it (STB-06).
-        gfile.read_async(
-            GLib.PRIORITY_DEFAULT, self._read_cancellable, self._on_stream_ready
+        if self._read_future is not None:
+            self._reload_queued = True
+            return
+        path = self.path
+        future = submit_file_task(lambda: read_text_snapshot(path, for_reload=True))
+        self._read_future = future
+        future.add_done_callback(
+            lambda completed: GLib.idle_add(self._finish_reload, completed)
         )
 
-    def _on_stream_ready(self, gfile, result, *_args) -> None:
-        try:
-            stream = gfile.read_finish(result)
-        except GLib.Error as exc:
-            self._read_failed(exc)
-            return
-        self._read_stream = stream
-        self._read_chunks = []
-        self._read_total = 0
-        self._request_chunk()
-
-    def _request_chunk(self) -> None:
-        """Ask for the next slice, never more than cap+1 in total.
-
-        A GInputStream may return fewer bytes than requested - a short read is
-        legal, and common on FUSE and network mounts - so one read_bytes_async
-        is not the file. The loop stops at EOF or when the bytes already in
-        hand exceed the cap, which is what makes an oversize file refusable
-        without loading it (STB-06).
-        """
-        stream = self._read_stream
-        if stream is None:
-            return
-        remaining = MAX_FILE_BYTES + 1 - self._read_total
-        stream.read_bytes_async(
-            max(1, remaining),
-            GLib.PRIORITY_DEFAULT,
-            self._read_cancellable,
-            self._on_bytes_ready,
-        )
-
-    def _on_bytes_ready(self, stream, result, *_args) -> None:
-        try:
-            data = stream.read_bytes_finish(result)
-        except GLib.Error as exc:
-            self._close_read_stream()
-            self._read_failed(exc)
-            return
-        chunk = bytes(data.get_data())
-        self._read_chunks.append(chunk)
-        self._read_total += len(chunk)
-        if chunk and self._read_total <= MAX_FILE_BYTES:
-            self._request_chunk()
-            return
-        self._close_read_stream()
-        self._apply_loaded(b"".join(self._read_chunks))
-
-    def _close_read_stream(self) -> None:
-        stream = getattr(self, "_read_stream", None)
-        self._read_stream = None
-        if stream is not None:
-            try:
-                stream.close(None)
-            except GLib.Error:
-                pass
-
-    def _read_failed(self, exc: GLib.Error) -> None:
-        if exc.matches(Gio.io_error_quark(), int(Gio.IOErrorEnum.CANCELLED)):
-            return
-        self._set_status(f"Could not read file: {exc.message}")
-        self._discard_pending = False
-
-    def _apply_loaded(self, raw: bytes) -> None:
-        """Decide what a reload means; the cap applies here too (STB-06)."""
+    def _finish_reload(self, completed: Future[TextSnapshot]) -> bool:
+        if completed is not self._read_future:
+            return GLib.SOURCE_REMOVE
+        self._read_future = None
+        queued = self._reload_queued
+        self._reload_queued = False
         self._refresh_disk_access()
-        if len(raw) > MAX_FILE_BYTES:
-            self._set_status(
-                f"{self.path}: the file is too large for ATerm "
-                f"({len(raw)} bytes; the limit is {MAX_FILE_BYTES}). "
-                "The buffer keeps what was open."
-            )
-            self._discard_pending = False
-            return
-        if raw == self._content:
-            # Nothing to apply: a pending discard request must not stay armed
-            # for a later external change.
-            self._discard_pending = False
-            return
         try:
-            text = decode_text(raw)
+            snapshot = completed.result()
         except ViewerError as exc:
-            self._set_status(str(exc))
+            self._set_status(f"Could not read file: {exc}")
             self._discard_pending = False
-            return
-        if self.apply_external_text(text):
-            # Only content the viewer actually accepted counts as the disk
-            # state; recording a kept buffer's disk copy would make the next
-            # identical event look like a no-op and hide the conflict.
-            self._content = raw
+        else:
+            if snapshot.text == self._content and not (self._discard_pending and self.is_dirty()):
+                self._disk = snapshot.signature
+                self._discard_pending = False
+            elif self.apply_external_text(snapshot.text, signature=snapshot.signature):
+                self._content = snapshot.text
+        if queued:
+            self._reload()
+        return GLib.SOURCE_REMOVE
 
-    def apply_external_text(self, text: str) -> bool:
+    def apply_external_text(
+        self, text: str, *, signature: DiskSignature | None = None
+    ) -> bool:
         """Apply content read from disk; False when pending edits were kept."""
         if self.is_dirty() and not self._discard_pending:
             self.conflict_pending = True
@@ -917,7 +904,7 @@ class ViewerTab:
             )
             return False
         self._discard_pending = False
-        self._disk = disk_signature(self.path)
+        self._disk = signature if signature is not None else disk_signature(self.path)
         self.conflict_pending = False
         self._apply_text(text)
         return True
@@ -935,9 +922,18 @@ class ViewerTab:
     def _apply_text(self, text: str) -> None:
         adjustment = self.scrolled.get_vadjustment()
         value = adjustment.get_value()
+        buffer = self.text_view.get_buffer()
+        cursor = buffer.get_iter_at_mark(buffer.get_insert())
+        line, column = cursor.get_line(), cursor.get_line_offset()
         self._applying = True
         try:
-            self.text_view.get_buffer().set_text(text)
+            buffer.set_text(text)
+            cursor = buffer.get_iter_at_line(min(line, buffer.get_line_count() - 1))
+            line_end = cursor.copy()
+            if not line_end.ends_line():
+                line_end.forward_to_line_end()
+            cursor.set_line_offset(min(column, line_end.get_line_offset()))
+            buffer.place_cursor(cursor)
         finally:
             self._applying = False
         # A reload replaces the buffer with the disk's truth, so the history of
@@ -968,11 +964,16 @@ class ViewerTab:
     def grab_focus(self) -> None:
         self.text_view.grab_focus()
 
-    def disconnect_handlers(self) -> None:
+    def _cancel_reload(self) -> None:
         self._debouncer.cancel()
-        if self._read_cancellable is not None:
-            self._read_cancellable.cancel()
-            self._read_cancellable = None
+        self._reload_queued = False
+        self._discard_pending = False
+        future, self._read_future = self._read_future, None
+        if future is not None:
+            future.cancel()
+
+    def disconnect_handlers(self) -> None:
+        self._cancel_reload()
         if self._monitor is not None:
             if self._monitor_handler is not None:
                 try:

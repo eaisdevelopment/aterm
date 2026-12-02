@@ -16,6 +16,7 @@ from aterm.app import (
     next_terminal_name,
 )
 from aterm.model import AppState, Group, Project, Terminal
+from aterm.viewer import ViewerTab
 
 
 def _display_available() -> bool:
@@ -85,6 +86,41 @@ def test_window_layout_is_nested_panes_with_navigator_and_workspace():
     assert app.add_terminal_button.get_sensitive() is False
 
     window.destroy()
+
+
+def test_reactivation_presents_without_reshowing_hidden_viewer_widgets(tmp_path, monkeypatch):
+    app = create_application()
+    window = build_test_window(app)
+    app.window = window
+    project = Project("p_open", "Project", str(tmp_path))
+    path = tmp_path / "file.txt"
+    path.write_text("original", encoding="utf-8")
+    viewer = ViewerTab(str(path), "original")
+    app.workspace.add_viewer(project, str(path), viewer, path.name, on_close=lambda *_: None)
+    try:
+        window.show_all()
+        viewer.set_show_line_numbers(True)
+        viewer.set_show_line_numbers(False)
+        watch_warning_was_visible = viewer.watch_warning.get_visible()
+        assert watch_warning_was_visible == bool(viewer.watch_warning.get_text())
+        calls = []
+        monkeypatch.setattr(window, "show_all", lambda: calls.append("show_all"))
+        present = window.present
+
+        def present_window():
+            calls.append("present")
+            present()
+
+        monkeypatch.setattr(window, "present", present_window)
+        app.do_activate()
+        assert calls == ["present"]
+        assert not viewer.show_line_numbers()
+        assert not viewer.warning_label.get_visible()
+        assert not viewer.status_label.get_visible()
+        assert viewer.watch_warning.get_visible() == watch_warning_was_visible
+    finally:
+        viewer.disconnect_handlers()
+        window.destroy()
 
 
 def test_selecting_a_project_shows_it_and_enables_new_terminal():
