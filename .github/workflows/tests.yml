@@ -20,7 +20,7 @@ jobs:
           for attempt in 1 2 3; do
             sudo apt-get install -y --no-install-recommends \
               python3-gi python3-pytest python3-pil python3-pyflakes \
-              gir1.2-gtk-3.0 gir1.2-vte-2.91 tmux xvfb dbus-x11 && break
+              gir1.2-gtk-3.0 gir1.2-vte-2.91 tmux xvfb dbus-x11 xdotool && break
             sleep 10
           done
 
@@ -30,6 +30,8 @@ jobs:
       - name: Run the suite under Xvfb
         env:
           G_DEBUG: fatal-criticals
+          GDK_BACKEND: x11
+          ATERM_TEST_CLIPBOARD_KEYS: x11
           # The OSC 52 probe writes and reads the system clipboard, which is
           # disposable on this runner and must not be touched on a real desktop.
           ATERM_CLIPBOARD_PROBE: "1"
@@ -42,6 +44,28 @@ jobs:
           case "$summary" in
             *skipped*) echo "tests were skipped; the display path is broken"; exit 1 ;;
           esac
+
+  wayland:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install GTK, VTE, tmux and Weston
+        run: |
+          sudo apt-get update
+          for attempt in 1 2 3; do
+            sudo apt-get install -y --no-install-recommends \
+              python3-gi python3-pytest python3-pil python3-pyflakes \
+              gir1.2-gtk-3.0 gir1.2-vte-2.91 tmux dbus-x11 \
+              weston libweston-13-dev gcc pkg-config && exit 0
+            sleep 10
+          done
+          exit 1
+
+      - name: Map ATerm and run the suite on native Wayland
+        run: bash tests/acceptance/wayland_ci.sh
 
   launch:
     runs-on: ubuntu-24.04

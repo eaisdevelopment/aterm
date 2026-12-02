@@ -33,6 +33,21 @@ tmux -L aterm kill-server
 
 ATerm itself never runs `kill-server`; this is test-only cleanup.
 
+## Supplemental clipboard and Wayland CI
+
+The `tests` workflow runs the live VTE clipboard test on Xvfb and on native
+Wayland under headless Weston 13. It observes what reaches a disposable tmux
+pane when Ctrl+C is pressed with and without a selection, Ctrl+V pastes
+clipboard text, and Ctrl+Shift+C passes through under the current key policy.
+The test uses XTEST via xdotool on X11 and a private Weston keyboard on Wayland.
+These checks supplement the release acceptance rows.
+
+From the repository root on Ubuntu 24.04, with `weston`, `libweston-13-dev`,
+`gcc`, `pkg-config` and the regular test dependencies available, run
+`bash tests/acceptance/wayland_ci.sh`. It starts its own compositor and D-Bus
+sessions, verifies that ATerm maps on Wayland, and runs the full pytest suite.
+The clipboard test changes the clipboard on that private display.
+
 ## Recording
 
 Save one JSON evidence file per candidate. Each element in the array uses
