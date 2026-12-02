@@ -5,7 +5,7 @@
 #   - aterm/__init__.py on origin/main says __version__ = VERSION;
 #   - CHANGELOG.md has a "## [VERSION]" section (used as the release notes);
 #   - the tag does not exist yet;
-#   - the latest CI run on main for that commit succeeded.
+#   - the tests workflow on main succeeded for that commit;
 #   - acceptance evidence covers that revision.
 # Moving `stable` is a separate step (scripts/ops/move-stable.sh), because it
 # waits for the owner's sign-off.
@@ -30,7 +30,7 @@ notes=$(git -C "$OPS_ROOT" show origin/main:CHANGELOG.md | awk -v v="$version" '
 
 git -C "$OPS_ROOT" rev-parse -q --verify "refs/tags/$tag" >/dev/null && die "$tag already exists"
 
-ci=$(gh run list -R "$OPS_REPO" --branch main --commit "$commit" --limit 1 --json conclusion --jq '.[0].conclusion // "none"')
+ci=$(gh run list -R "$OPS_REPO" --workflow tests.yml --branch main --commit "$commit" --limit 1 --json conclusion --jq '.[0].conclusion // "none"')
 [ "$ci" = success ] || die "CI on main at ${commit:0:7} is '$ci', not success"
 
 git -C "$OPS_ROOT" show "$commit:tests/acceptance/summarise.py" |
