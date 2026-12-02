@@ -17,6 +17,9 @@ each project, switches among projects and tabs without interrupting those sessio
 ordinary text files in read-only tabs. ATerm is not an IDE, an agent orchestrator, or a task
 manager: CLI agents are ordinary interactive programs running in the terminals.
 
+The [agent activity dashboard](../015-agent-activity-dashboard/spec.md) adds
+opt-in terminal text recency and operator Enter timing to the approved scope.
+
 Stack: Python 3, GTK 3 via PyGObject, VTE for GTK 3, a dedicated tmux server (`aterm`), a local
 JSON configuration file, and GIO file monitoring.
 
