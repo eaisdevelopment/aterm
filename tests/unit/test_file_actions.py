@@ -7,6 +7,7 @@ gi.require_version("Vte", "2.91")
 
 import pytest
 
+from gui_helpers import wait_for_listed_file
 from monitor_probe import REASON, host_delivers_monitor_events
 from gi.repository import GLib, Gtk
 
@@ -148,12 +149,17 @@ def test_late_file_open_does_not_switch_the_selected_project(tmp_path):
 def test_project_selection_reroots_the_file_tree_and_workspace(tmp_path):
     app, project = _app(tmp_path)
 
+    first = tmp_path / "project" / "first.txt"
+    second = tmp_path / "other" / "second.txt"
+    first.touch()
+    second.touch()
+
     app.on_project_selected("p_1")
-    assert app.file_tree._root == project.path
+    assert wait_for_listed_file(app, str(first))
     assert app.workspace.visible_project_id() == "p_1"
 
     app.on_project_selected("p_2")
-    assert app.file_tree._root == app.state.groups[0].projects[1].path
+    assert wait_for_listed_file(app, str(second))
     assert app.workspace.visible_project_id() == "p_2"
 
 

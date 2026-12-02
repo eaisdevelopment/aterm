@@ -6,7 +6,7 @@ gi.require_version("Vte", "2.91")
 import pytest
 from gi.repository import Gtk
 
-from gui_helpers import build_test_window
+from gui_helpers import build_test_window, wait_for_listed_file
 
 from aterm.app import create_application
 from aterm.config import save_config
@@ -62,6 +62,9 @@ def test_the_group_action_tiles_that_groups_terminals(tmp_path):
 
 def test_renaming_another_project_keeps_the_grid_and_file_root(tmp_path):
     app, group, project = _app(tmp_path)
+    marker = tmp_path / "one" / "grid-project.txt"
+    marker.touch()
+    app.refresh_file_tree()
     other = Project(id="p_2", name="Two", path=str(tmp_path))
     group.projects.append(other)
     app.navigator.load(app.state)
@@ -73,7 +76,7 @@ def test_renaming_another_project_keeps_the_grid_and_file_root(tmp_path):
 
     assert app.workspace.visible_child_name() == "grid"
     assert app.state.selected_project_id == project.id
-    assert app.file_tree._root == project.path
+    assert wait_for_listed_file(app, str(marker))
     assert terminal.widget.get_parent() is parent
 
 
