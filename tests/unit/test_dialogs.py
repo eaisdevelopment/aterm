@@ -122,13 +122,19 @@ def test_dialog_buttons_have_distinct_mnemonics_and_destructive_styles(monkeypat
 
     def inspect(dialog):
         rows = []
-        for button in buttons_in(dialog.get_action_area()):
-            label = button.get_child()
-            rows.append((
-                label.get_text(),
-                label.get_mnemonic_keyval(),
-                button.get_style_context().has_class("destructive-action"),
-            ))
+        areas = [dialog.get_action_area(), dialog.get_header_bar()]
+        for area in areas:
+            if area is None:
+                continue
+            for button in buttons_in(area):
+                if dialog.get_response_for_widget(button) == Gtk.ResponseType.NONE:
+                    continue
+                label = button.get_child()
+                rows.append((
+                    label.get_text(),
+                    label.get_mnemonic_keyval(),
+                    button.get_style_context().has_class("destructive-action"),
+                ))
         seen.append(rows)
         return Gtk.ResponseType.CANCEL
 
