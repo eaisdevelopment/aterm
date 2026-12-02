@@ -68,3 +68,47 @@ Keep display and input conditions the same. These single-run observations are
 the starting point for trends. The [large-file runner](viewer_measure.py)
 and the [snapshot undo runner](viewer_edit_measure.py) measure the separate
 GTK workloads. [PRF-01](prf01-results.md) records the earlier undo comparison.
+
+## PRF-05 attachment timing experiment
+
+On 2026-12-02 the local 0.4.0 integration trial
+`cbe1110a4267e8df9465bebd6afe92278f6bd5de` ran 24 paired samples in private
+Xvfb or native Weston sessions. Each pair used the same configuration,
+number of live tmux panes and output cadence. The first project was selected
+as soon as the window built. The comparison used the current eager path
+and a probe that postponed VTE attachment for unwatched terminals in hidden
+projects until the first visit. The mixed workload kept 18 watched hidden
+terminals attached from startup and confirmed that streaming text updates
+arrived while those projects were hidden.
+
+Startup runs from importing the application to the first mapped, focused
+terminal showing its own fixture text. First visit runs from the request to
+open a previously unseen project to the same readiness check, including any
+postponed attachments. The table gives the median change across three
+pairs with the range in parentheses. Negative values mean the probe was
+faster. Client counts come from the private tmux server.
+
+| Display | Terminals | Output | Watched hidden | Startup change, ms | First visit change, ms | Initial clients, eager → deferred |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| X11 | 24 | Idle | 0 | +302 (+2 to +623) | +157 (+141 to +198) | 24 → 6 |
+| X11 | 24 | Streaming | 0 | −576 (−579 to −480) | +240 (+106 to +261) | 24 → 6 |
+| X11 | 48 | Idle | 0 | −78 (−242 to +717) | +442 (+283 to +480) | 48 → 12 |
+| X11 | 48 | Streaming | 0 | +306 (−90 to +472) | +346 (+307 to +385) | 48 → 12 |
+| X11 | 48 | Idle | 18 | −300 (−450 to +203) | +174 (+114 to +218) | 48 → 30 |
+| X11 | 48 | Streaming | 18 | −285 (−841 to +116) | +221 (+193 to +286) | 48 → 30 |
+| Wayland | 24 | Streaming | 0 | +172 (−76 to +796) | +199 (+186 to +328) | 24 → 6 |
+| Wayland | 48 | Streaming | 18 | −9 (−78 to +23) | +162 (+69 to +233) | 48 → 30 |
+
+All 48 runs recovered the same session names, window IDs, pane IDs and pane
+PIDs by the time all four projects had been visited. The 16-CPU host's
+one-minute load average ranged from 62 to 82 during the probes. Pair order
+alternated to reduce ordering effects. A production implementation would
+require its own launch and session-survival measurements.
+
+The 24-terminal X11 streaming workload gained about half a second at startup.
+The corresponding native Wayland workload showed no repeatable gain. With
+48 streaming terminals and 18 watched hidden terminals, native Wayland
+showed a 9 ms median startup gain and a 162 ms median first-visit cost.
+Keeping the eager path for 0.4.0 is recommended, pending the owner's
+disposition. A fresh trial should measure startup and first visits together
+with the owner's normal Watch coverage.
