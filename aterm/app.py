@@ -67,6 +67,7 @@ from aterm.sets import (  # noqa: E402
     save_set,
 )
 from aterm.state import StateStore, TerminalState  # noqa: E402
+from aterm.terminal_status import summary as terminal_status_summary  # noqa: E402
 from aterm.terminal import (  # noqa: E402
     TerminalDiscardedError,
     TerminalKeptError,
@@ -370,6 +371,7 @@ class AtermApplication(Gtk.Application):
         # Showing a project leaves the grid on its own: the workspace restores
         # the terminals it was holding (UX-01).
         self.state.selected_project_id = project_id
+        self._sync_terminal_overview()
         self._sync_add_terminal_button()
         if self.refresh_files_button is not None:
             self.refresh_files_button.set_sensitive(project_id is not None)
@@ -1275,6 +1277,7 @@ class AtermApplication(Gtk.Application):
                     self.state.selected_project_id = None
                 self.navigator.load(self.state, preserve_selection=False)
                 self.workspace.enter_grid(grid_group)
+                self._sync_terminal_overview()
                 self._sync_activity()
                 return
             self.workspace.exit_grid()
@@ -1288,6 +1291,8 @@ class AtermApplication(Gtk.Application):
         self.navigator.load(self.state, preserve_selection=target is not None)
         if target is None:
             self.on_project_selected(None)
+        else:
+            self._sync_terminal_overview()
         self._sync_add_terminal_button()
         self._sync_activity()
 
@@ -2178,6 +2183,7 @@ class AtermApplication(Gtk.Application):
                     self.window, "Cannot save configuration", str(exc)
                 )
         self.navigator.load(self.state)
+        self._sync_terminal_overview()
 
     def _keep_terminal_as_unknown(
         self, project: Project, terminal: Terminal
@@ -2205,18 +2211,50 @@ class AtermApplication(Gtk.Application):
             on_context_menu=lambda event: self._show_terminal_menu(terminal_id, event),
             reveal=reveal,
         )
-        state = tab.state()
-        self._store.set_terminal_state(
-            terminal_id,
-            TerminalState.UNKNOWN if state == "terminal" else TerminalState(state),
-        )
+        tab_state = tab.state()
+        state = TerminalState.CONNECTING if tab_state == "terminal" else TerminalState(tab_state)
+        if self._store.terminal_states.get(terminal_id) == state:
+            self.workspace.set_terminal_state(project.id, terminal_id, state)
+        self._store.set_terminal_state(terminal_id, state)
         if terminal.monitor_activity:
             self._set_activity_observer(project.id, terminal.id, tab, True)
             self._queue_activity_refresh()
 
     def _on_terminal_state(self, terminal_id: str, state: TerminalState) -> None:
+        live = self._store.terminal(terminal_id)
+        if live is not None:
+            self.workspace.set_terminal_state(live[0].id, terminal_id, state)
+            self._sync_terminal_overview()
         if terminal_id in self._observations:
             self._queue_activity_refresh()
+
+    def _sync_terminal_overview(self) -> None:
+        visible_states = self._store.terminal_states
+        summaries = {}
+        for group in self.state.groups:
+            group_counts = Counter()
+            for project in group.projects:
+                counts = Counter(
+                    state for terminal in project.terminals
+                    if (state := visible_states.get(terminal.id)) is not None
+                )
+                group_counts.update(counts)
+                if status := terminal_status_summary(counts):
+                    summaries[KIND_PROJECT, project.id] = status
+            if status := terminal_status_summary(group_counts):
+                summaries[KIND_GROUP, group.id] = status
+        self.navigator.set_terminal_summaries(summaries)
+        if not isinstance(self.window, Gtk.Window):
+            return
+        selected = self.state.selected_project_id
+        project = find_project(self.state, selected) if selected is not None else None
+        title = WINDOW_TITLE
+        if project is not None:
+            title = f"{project.name} - {title}"
+            if status := summaries.get((KIND_PROJECT, project.id)):
+                title += f" · {status}"
+        if title != self.window.get_title():
+            self.window.set_title(title)
 
     def _attach_terminal(self, project: Project, terminal: Terminal) -> None:
         if self.workspace.tab_for(project.id, terminal.id) is not None:
@@ -2622,6 +2660,7 @@ class AtermApplication(Gtk.Application):
                 project.terminals.remove(terminal)
                 self._store.index_layout()
                 self._store.terminal_states.pop(terminal.id, None)
+        self._sync_terminal_overview()
         try:
             save_config(self.config_path, self.state)
         except ConfigError as exc:
