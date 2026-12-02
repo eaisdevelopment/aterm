@@ -120,7 +120,7 @@ def test_absent_session_after_client_exit_shows_ended(server_present):
 
     assert tab.state() == "ended"
     assert "not recovered" in (tab.ended_reason or "").lower()
-    assert "Use + to start a new terminal." in tab.ended_reason
+    assert "Use + in the project view to start a new terminal." in tab.ended_reason
     assert ("could not find its tmux server" in tab.ended_reason) == (not server_present)
 
 
@@ -254,7 +254,7 @@ def test_reconcile_with_absent_server_marks_all_ended():
 
     assert [entry[0] for entry in calls] == ["t_1", "t_2"]
     assert all("could not find its tmux server" in reason for _, reason in calls)
-    assert all("Use + to start a new terminal." in reason for _, reason in calls)
+    assert all("Use + in the project view to start a new terminal." in reason for _, reason in calls)
     assert app.workspace.visible_project_id() is None
 
 

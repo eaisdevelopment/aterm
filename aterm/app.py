@@ -131,11 +131,11 @@ CONFIG_RECOVERY_URL = "https://github.com/eaisdevelopment/aterm#recovering-a-dam
 
 def _ended_session_message(discovery: Discovery, note: str | None = None) -> str:
     detail = "Session ended. It was not recovered."
+    if note:
+        detail = f"{note}. The session has ended."
     if not discovery.server_present:
         detail = f"ATerm could not find its tmux server. {detail}"
-    elif note:
-        detail = f"{note}. The session has ended."
-    return f"{detail} Use + to start a new terminal."
+    return f"{detail} Use + in the project view to start a new terminal."
 
 
 def next_terminal_name(project: Project) -> str:
