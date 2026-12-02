@@ -10,6 +10,7 @@ from aterm.model import AppState, Group, Project, Terminal, find_terminal
 
 
 class TerminalState(StrEnum):
+    CONNECTING = "connecting"
     ATTACHED = "terminal"
     DETACHED = "detached"
     ENDED = "ended"
