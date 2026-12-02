@@ -151,7 +151,13 @@ def write_text_atomic(path: str, text: str, mode: int | None = None) -> None:
             prefix=".aterm-edit.",
         )
     except OSError as exc:
-        raise SaveError(f"{path}: {exc.strerror or exc}") from exc
+        detail = exc.strerror or str(exc)
+        directory = os.path.dirname(path) or "."
+        if exc.errno in (errno.EACCES, errno.EPERM, errno.EROFS):
+            detail = f"the directory {directory} is not writable ({detail})"
+        elif exc.errno == errno.ENOSPC:
+            detail = f"no space left on the device holding {directory} ({detail})"
+        raise SaveError(f"{path}: {detail}") from exc
 
 
 def classify_monitor_event(
@@ -706,23 +712,7 @@ class ViewerTab:
         # Write through a symlink instead of replacing it: os.replace onto the
         # link path would turn the link into a regular file.
         target = os.path.realpath(self.path) if os.path.islink(self.path) else self.path
-        try:
-            write_text_atomic(target, text, mode)
-        except OSError as exc:
-            if exc.errno in (errno.EACCES, errno.EPERM, errno.EROFS):
-                raise SaveError(
-                    f"{self.path}: the directory "
-                    f"{os.path.dirname(target)} is not writable "
-                    f"({exc.strerror or exc})"
-                ) from exc
-            if exc.errno == errno.ENOSPC:
-                # A full device is not an unwritable directory: saying so
-                # sends the user to permissions when the disk is the problem.
-                raise SaveError(
-                    f"{self.path}: no space left on the device holding "
-                    f"{os.path.dirname(target)}"
-                ) from exc
-            raise
+        write_text_atomic(target, text, mode)
         self._content = text.encode("utf-8")
         self._disk = disk_signature(self.path)
         self.conflict_pending = False

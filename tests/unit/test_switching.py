@@ -7,7 +7,7 @@ gi.require_version("Vte", "2.91")
 import pytest
 from gi.repository import Gtk
 
-from gui_helpers import build_test_window
+from gui_helpers import build_test_window, wait_for_listed_file
 
 import aterm.app as app_module
 from aterm.app import create_application
@@ -112,6 +112,10 @@ def _app(tmp_path):
 
 def test_switching_projects_preserves_terminal_tabs_and_aligns_the_tree(tmp_path):
     app, project1, project2 = _app(tmp_path)
+    first = tmp_path / "one" / "first.txt"
+    second = tmp_path / "two" / "second.txt"
+    first.touch()
+    second.touch()
     tab1 = FakeTab()
     tab2 = FakeTab()
     app.workspace.add_terminal(
@@ -129,7 +133,7 @@ def test_switching_projects_preserves_terminal_tabs_and_aligns_the_tree(tmp_path
 
     app.on_project_selected("p_1")
     assert app.workspace.visible_project_id() == "p_1"
-    assert app.file_tree._root == project1.path
+    assert wait_for_listed_file(app, str(first))
     _pump()
     assert tab1.focus_count >= 1
     assert app.workspace.notebook_for("p_1").get_n_pages() == 1
@@ -138,7 +142,7 @@ def test_switching_projects_preserves_terminal_tabs_and_aligns_the_tree(tmp_path
     app.on_project_selected("p_2")
     _pump()
     assert app.workspace.visible_project_id() == "p_2"
-    assert app.file_tree._root == project2.path
+    assert wait_for_listed_file(app, str(second))
     assert app.workspace.notebook_for("p_1").get_n_pages() == 1
 
     app.on_project_selected("p_1")

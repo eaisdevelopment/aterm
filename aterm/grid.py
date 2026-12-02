@@ -7,6 +7,8 @@ ratio, so a wide window gets more columns than a tall one for the same count.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import gi
 
 gi.require_version("Gtk", "3.0")
@@ -16,6 +18,17 @@ from aterm.state import TerminalState  # noqa: E402
 from aterm.terminal_status import apply_status  # noqa: E402
 
 CELL_LABEL_MAX = 60
+FOCUS_STYLE = b"""
+.aterm-grid-cell { border: 2px solid transparent; }
+.aterm-grid-cell.aterm-focused { border-color: @theme_selected_bg_color; }
+"""
+
+
+@dataclass
+class _CellLabels:
+    title: Gtk.Label
+    status: Gtk.Label
+    focus: Gtk.Label
 
 
 def grid_shape(count: int, width: int, height: int) -> tuple[int, int]:
@@ -83,7 +96,12 @@ class TerminalGrid(Gtk.Box):
         self._shape: tuple[int, int] | None = None
         self._size = (0, 0)
         self.cells: list[tuple[str, Gtk.Widget, Gtk.Widget]] = []
-        self._cell_status: dict[Gtk.Widget, Gtk.Label] = {}
+        self._cell_labels: dict[Gtk.Widget, _CellLabels] = {}
+        self._focused_frame: Gtk.Widget | None = None
+        self._focus_owner: Gtk.Window | None = None
+        self._focus_handler: int | None = None
+        self._focus_style = Gtk.CssProvider()
+        self._focus_style.load_from_data(FOCUS_STYLE)
 
         self.title_label = Gtk.Label(label="")
         self.title_label.set_xalign(0.0)
@@ -114,39 +132,45 @@ class TerminalGrid(Gtk.Box):
         self.pack_start(header, False, False, 0)
         self.pack_start(self.area, True, True, 0)
         self.connect("size-allocate", self._on_size_allocate)
+        self.connect("map", self._watch_focus)
+        self.connect("unmap", self._stop_watching_focus)
         self.show_all()
 
     # ---- content -------------------------------------------------------
 
     def set_cells(self, cells: list[tuple[str, Gtk.Widget]]) -> None:
-        """Show ``cells`` as (title, widget) pairs, detaching them anywhere.
+        """Retain the live widget and frame for every cell still in the grid."""
+        if cells == [(title, widget) for title, widget, _frame in self.cells]:
+            return
+        previous = {widget: frame for _title, widget, frame in self.cells}
+        wanted = {widget for _title, widget in cells}
+        for widget, frame in previous.items():
+            if widget in wanted:
+                continue
+            if widget.get_parent() is frame:
+                frame.remove(widget)
+            self.area.remove(frame)
+            self._cell_labels.pop(frame)
 
-        The live widgets are taken out of their old cell boxes *before* the
-        boxes are removed: a removed box loses its last reference, GTK disposes
-        it, and disposing a container destroys its children - which would
-        destroy the tab's stack and the VTE inside it, killing the attach
-        client on every reflow (STB-02).
-        """
-        for _title, widget, _frame in self.cells:
-            parent = widget.get_parent()
-            if parent is not None:
-                parent.remove(widget)
-        for child in list(self.area.get_children()):
-            self.area.remove(child)
         self.cells = []
-        self._cell_status.clear()
-        self._shape = None
-        if cells:
-            for title, widget in cells:
+        for title, widget in cells:
+            frame = previous.get(widget)
+            if frame is None:
                 parent = widget.get_parent()
                 if parent is not None:
                     parent.remove(widget)
                 frame = self._build_cell(title, widget)
-                self.cells.append((title, widget, frame))
+            else:
+                self._cell_labels[frame].title.set_text(title)
+            self.cells.append((title, widget, frame))
+        self._shape = None
         self.reflow(*self._size)
 
     def _build_cell(self, title: str, widget: Gtk.Widget) -> Gtk.Widget:
         cell = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        style = cell.get_style_context()
+        style.add_provider(self._focus_style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        style.add_class("aterm-grid-cell")
         label = Gtk.Label(label=title)
         label.set_xalign(0.0)
         label.set_ellipsize(Pango.EllipsizeMode.END)
@@ -159,8 +183,12 @@ class TerminalGrid(Gtk.Box):
         status = Gtk.Label()
         status.set_no_show_all(True)
         status.set_margin_end(6)
-        self._cell_status[widget] = status
+        focus = Gtk.Label(label="Focused")
+        focus.set_no_show_all(True)
+        focus.set_margin_end(6)
+        self._cell_labels[cell] = _CellLabels(label, status, focus)
         header.pack_start(label, True, True, 0)
+        header.pack_end(focus, False, False, 0)
         header.pack_end(status, False, False, 0)
         cell.pack_start(header, False, False, 0)
         cell.pack_start(widget, True, True, 0)
@@ -172,9 +200,9 @@ class TerminalGrid(Gtk.Box):
         return cell
 
     def set_cell_state(self, widget: Gtk.Widget, state: TerminalState) -> None:
-        status = self._cell_status.get(widget)
-        if status is not None:
-            apply_status(status, state)
+        labels = self._cell_labels.get(widget.get_parent())
+        if labels is not None:
+            apply_status(labels.status, state)
 
     def has_placeholder(self) -> bool:
         return not self.cells
@@ -182,66 +210,69 @@ class TerminalGrid(Gtk.Box):
     # ---- layout --------------------------------------------------------
 
     def _on_size_allocate(self, _widget, allocation) -> None:
-        self._size = (allocation.width, allocation.height)
-        self.reflow(*self._size)
+        self.reflow(allocation.width, allocation.height)
 
     def reflow(self, width: int, height: int) -> None:
-        """Lay the cells out again when the area changes shape.
-
-        A size-allocate arrives for reasons other than a real change, and
-        removing a frame that holds the focus widget unsets the window's focus,
-        so a layout identical to the one on screen is left alone (STB-02).
-        """
-        if self.cells:
-            wanted = grid_shape(len(self.cells), width, height)
-        else:
-            wanted = (1, 1)
-        if self._shape == wanted and self._size == (width, height):
+        """Move existing grid children through their attachment properties."""
+        self._size = (width, height)
+        shape = grid_shape(len(self.cells), width, height)
+        if self._shape == shape:
             return
-        # Removing a child from the grid unsets a focus held inside it, so a
-        # real shape change used to take the keyboard out of the cell the user
-        # was typing in. Remember it, re-attach, and give it back if it is
-        # still on screen (STB-02 follow-up).
-        window = self.get_ancestor(Gtk.Window)
-        focused = window.get_focus() if window is not None else None
-        keep = focused if focused is not None and self._holds(focused) else None
-        for child in list(self.area.get_children()):
-            self.area.remove(child)
+        self._shape = shape
         if not self.cells:
-            self._shape = (1, 1)
-            self._size = (width, height)
-            self.area.attach(self.placeholder, 0, 0, 1, 1)
-            self.placeholder.show()
+            if self.placeholder.get_parent() is None:
+                self.area.attach(self.placeholder, 0, 0, 1, 1)
+                self.placeholder.show()
             return
-        columns, rows = grid_shape(len(self.cells), width, height)
-        if columns == 1:
-            self.area.set_row_homogeneous(False)
-            self.area.set_column_homogeneous(False)
-        else:
-            self.area.set_row_homogeneous(True)
-            self.area.set_column_homogeneous(True)
-        widths = cell_widths(len(self.cells), columns)
+        if self.placeholder.get_parent() is self.area:
+            self.area.remove(self.placeholder)
+
+        columns, _rows = shape
+        self.area.set_row_homogeneous(columns > 1)
+        self.area.set_column_homogeneous(columns > 1)
         column, row = 0, 0
+        widths = cell_widths(len(self.cells), columns)
         for (_title, _widget, frame), span in zip(self.cells, widths, strict=True):
-            self.area.attach(frame, column, row, span, 1)
-            frame.show_all()
+            if frame.get_parent() is self.area:
+                self.area.child_set_property(frame, "left-attach", column)
+                self.area.child_set_property(frame, "top-attach", row)
+                self.area.child_set_property(frame, "width", span)
+            else:
+                self.area.attach(frame, column, row, span, 1)
             column += span
             if column == columns:
                 column = 0
                 row += 1
-        self._shape = (columns, rows)
-        self._size = (width, height)
-        if keep is not None and keep.get_mapped():
-            keep.grab_focus()
 
-    def _holds(self, widget) -> bool:
-        """True when ``widget`` is inside the grid's area."""
-        parent = widget.get_parent()
-        while parent is not None:
-            if parent is self.area:
-                return True
-            parent = parent.get_parent()
-        return False
+    def _watch_focus(self, _widget) -> None:
+        window = self.get_ancestor(Gtk.Window)
+        if window is not None:
+            self._focus_owner = window
+            self._focus_handler = window.connect("set-focus", self._sync_focus)
+            self._sync_focus(window, window.get_focus())
+
+    def _stop_watching_focus(self, _widget) -> None:
+        if self._focus_owner is not None:
+            self._focus_owner.disconnect(self._focus_handler)
+            self._focus_owner = self._focus_handler = None
+        self._sync_focus(None, None)
+
+    def _sync_focus(self, _window, focused) -> None:
+        frame = focused
+        while frame is not None and frame.get_parent() is not self.area:
+            frame = frame.get_parent()
+        if frame not in self._cell_labels:
+            frame = None
+        previous = self._focused_frame
+        if previous is frame:
+            return
+        self._focused_frame = frame
+        if previous in self._cell_labels:
+            previous.get_style_context().remove_class("aterm-focused")
+            self._cell_labels[previous].focus.hide()
+        if frame is not None:
+            frame.get_style_context().add_class("aterm-focused")
+            self._cell_labels[frame].focus.show()
 
     def shape(self) -> tuple[int, int]:
         return self._shape or (1, 1)
