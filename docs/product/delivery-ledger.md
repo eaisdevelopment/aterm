@@ -61,7 +61,7 @@ work. Milestone criterion numbers below follow the roadmap's order.
 | Task | Deliverable | Depends on | Evidence or next action |
 | --- | --- | --- | --- |
 | FEAT-015 | Agent activity dashboard (spec 015) | — | Integrated in [#62](https://github.com/eaisdevelopment/aterm/pull/62) at `7597a69`. Release pending. |
-| ARC-01 | Config schema residual: migration chain with backup, unknown-field rule and rollback test | QLT-01, ARC-51 | Merged at `72d578c`. Schema v3 migrations and both older loaders passed rollback checks. [#63](https://github.com/eaisdevelopment/aterm/pull/63) |
+| ARC-01 | Config schema residual: migration chain with backup, unknown-field rule and rollback test | QLT-01, ARC-51 | The v3 migration chain and rollback checks landed in [#63](https://github.com/eaisdevelopment/aterm/pull/63) at `72d578c`. The follow-up guards rewrites of config and saved layouts with unknown fields and names a validated backup in startup errors. |
 | STB-12 | Save safety residual: File Info lines, ownership check and unwritable-directory message | — | Merged at `563e914`. All 50 focused viewer and save-safety tests passed. [#65](https://github.com/eaisdevelopment/aterm/pull/65) |
 | ARC-05 | Persistence hygiene residual: write-target resolver, umask, tightening the config dir, dead code | — | The owner approved the write-target rules recorded below. |
 | QLT-04 | Smoke test residual: seeded attach, SIGKILL with the same pane PID, and relaunch-reattach; broader live suite | QLT-02 | Merged at `6131242`. SIGKILL and reattachment passed on X11, native Wayland and [CI](https://github.com/eaisdevelopment/aterm/actions/runs/46925628303). [#64](https://github.com/eaisdevelopment/aterm/pull/64) |

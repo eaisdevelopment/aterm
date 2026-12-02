@@ -35,6 +35,7 @@ from aterm.config import (  # noqa: E402
     resolve_config_path,
     save_config,
     secure_config_directory,
+    valid_config_backup,
 )
 from aterm.deps import report_failures, run_checks  # noqa: E402
 from aterm.files import FileTree  # noqa: E402
@@ -175,10 +176,14 @@ class AtermApplication(Gtk.Application):
             try:
                 self.state = load_config(self.config_path)
             except ConfigError as exc:
+                message = f"ATerm did not modify the file.\n\n{exc}"
+                backup = valid_config_backup(self.config_path)
+                if backup is not None:
+                    message += f"\n\nATerm can read the backup at {backup}."
                 dialogs.show_error(
                     None,
                     "Cannot read configuration",
-                    f"ATerm did not modify the file.\n\n{exc}",
+                    message,
                 )
                 self.quit()
                 return
