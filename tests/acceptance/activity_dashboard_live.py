@@ -88,6 +88,8 @@ def key(window, name: str, backend: str, keyboard: list[str]) -> None:
             check("wayland.focus", until(window.is_active), title=window.get_title())
         if name == "ctrl+b":
             chord = ["-M", "ctrl", "-k", "b", "-m", "ctrl"]
+        elif name == "shift+Return":
+            chord = ["-M", "shift", "-k", "Return", "-m", "shift"]
         else:
             chord = ["-k", name]
         subprocess.run([*keyboard, *chord], check=True, timeout=5)
@@ -270,6 +272,24 @@ def main() -> None:
               pty_input=list(key_path.read_bytes()) if key_path.exists() else [])
         check("enter.other-dash", row("b").enter_age is None)
 
+        last_enter = observe("a").last_enter
+        clock.time += 1
+        key(app.window, "shift+Return", backend, keyboard)
+        check("enter.modified-not-recorded", until(lambda: key_path.read_bytes() == b"\r\r")
+              and observe("a").last_enter == last_enter)
+        vte = tab("a")._vte
+        vte.set_input_enabled(False)
+        key(app.window, "Return", backend, keyboard)
+        check("enter.disabled-not-recorded", not until(
+            lambda: key_path.read_bytes() != b"\r\r" or observe("a").last_enter != last_enter,
+            duration=0.35,
+        ))
+        vte.set_input_enabled(True)
+        vte.paste_text("a\nb")
+        check("enter.paste-not-recorded", until(lambda: key_path.read_bytes() == b"\r\ra\rb")
+              and observe("a").last_enter == last_enter)
+        input_before_dashboard = key_path.read_bytes()
+
         clock.time += 1
         text_update("a", b"\x1b[?1049l" + b"History line\r\n" * 70, "text.history-fixture")
         clock.time = observe("a").last_text + 600
@@ -300,7 +320,7 @@ def main() -> None:
         jumped = until(lambda: app._activity_dashboard is None and app.window.get_focus() is tab("a")._vte)
         check("dashboard.jump", jumped
               and app.workspace.current_terminal_id("p_a") == "t_a"
-              and key_path.read_bytes() == b"\r",
+              and key_path.read_bytes() == input_before_dashboard,
               dashboard_closed=app._activity_dashboard is None,
               terminal_focused=app.window.get_focus() is tab("a")._vte,
               pty_input=list(key_path.read_bytes()))

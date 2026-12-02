@@ -23,6 +23,12 @@ class _Screen:
     origin: int | None
     viewport: bool
     has_text: bool
+    cursor_row: int
+
+
+def _screen_text(text: str) -> str:
+    """Remove padding cells which can change when the same line is styled."""
+    return "\n".join(line.rstrip(" ") for line in text.split("\n")).rstrip("\n")
 
 
 class ActivityObserver:
@@ -126,12 +132,13 @@ class ActivityObserver:
             text, origin = self._live_text(columns, rows)
         else:
             text, origin = self._never_mapped_text(columns, rows), None
-        content = text.rstrip("\n")
+        content = _screen_text(text)
+        cursor_row = self._terminal.get_cursor_position().row
         if self._viewport_ready and origin is None:
             previous_origin = self._frame.origin if self._frame else None
             if (
                 previous_origin is not None
-                and self._text_at(previous_origin, columns, rows).rstrip("\n") == content
+                and _screen_text(self._text_at(previous_origin, columns, rows)) == content
             ):
                 # On an unchanged screen the caret offset can lag a cursor
                 # move onto a blank line. The known range still identifies it.
@@ -140,7 +147,8 @@ class ActivityObserver:
                 origin = self._screen_origin(rows)
         digest = blake2b(content.encode("utf-8"), digest_size=16).digest()
         frame = _Screen(
-            (columns, rows), digest, origin, self._viewport_ready, bool(content.strip())
+            (columns, rows), digest, origin, self._viewport_ready,
+            bool(content.strip()), cursor_row,
         )
         geometry = (columns, rows, self._viewport_ready)
         if self._geometry is not None and self._geometry != geometry:
@@ -213,6 +221,7 @@ class ActivityObserver:
                     and frame.origin is not None
                     and previous.origin is not None
                     and frame.origin > previous.origin
+                    and frame.cursor_row > previous.cursor_row
                 )
                 if frame.digest != previous.digest or scrolled:
                     self._report("text", now)
