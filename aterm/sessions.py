@@ -178,7 +178,9 @@ def reconcile_action(
         return ReconcileAction.UNKNOWN if tab_state is None else None
     if discovery.is_live(session_name):
         return ReconcileAction.ATTACH if tab_state is None else ReconcileAction.REATTACH
-    return ReconcileAction.ENDED
+    if discovery.definitely_ended(session_name):
+        return ReconcileAction.ENDED
+    return ReconcileAction.UNKNOWN if tab_state is None else None
 
 
 def owned_terminals(layout: AppState) -> list[Terminal]:

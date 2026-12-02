@@ -78,6 +78,7 @@ class Discovery:
     server_present: bool
     sessions: dict[str, bool]  # session name -> pane_dead
     error: str | None = None
+    complete: bool = True
 
     def is_live(self, session_name: str) -> bool:
         return (
@@ -85,6 +86,10 @@ class Discovery:
             and session_name in self.sessions
             and not self.sessions[session_name]
         )
+
+    def definitely_ended(self, session_name: str) -> bool:
+        """An incomplete listing cannot establish that an identity is gone."""
+        return self.complete and self.error is None and not self.is_live(session_name)
 
 
 def _validate_session_name(session_name: str) -> None:
@@ -588,7 +593,7 @@ def parse_session_state_list(stdout: str) -> list[tuple[str, bool]]:
         if not line:
             continue
         parts = line.split("\t")
-        if len(parts) != 2 or not parts[0]:
+        if len(parts) != 2 or not parts[0] or parts[1].strip() not in ("0", "1"):
             continue
         states.append((parts[0], parts[1].strip() == "1"))
     return states
@@ -708,7 +713,10 @@ def discover_sessions(
     runner = run_metadata if run is None else run
     result = runner(list_sessions_state_argv(tmux_path))
     if result.returncode == 0:
-        return Discovery(True, dict(parse_session_state_list(result.stdout)))
+        sessions = dict(parse_session_state_list(result.stdout))
+        lines = [line for line in result.stdout.splitlines() if line]
+        complete = bool(sessions) and len(sessions) == len(lines) and not result.stderr.strip()
+        return Discovery(True, sessions, complete=complete)
     if is_no_server(result.returncode, result.stderr):
         return Discovery(False, {}, None)
     detail = (result.stderr or "").strip() or (

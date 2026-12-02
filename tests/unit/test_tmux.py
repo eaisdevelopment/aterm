@@ -342,6 +342,8 @@ def test_discover_sessions_malformed_lines_are_ignored():
 
     discovery = discover_sessions(TMUX, run=fake_run)
     assert discovery.sessions == {"aterm_t_1": False}
+    assert not discovery.complete
+    assert not discovery.definitely_ended("aterm_t_missing")
 
 
 def test_list_panes_argv_names_the_exact_pane():

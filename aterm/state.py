@@ -4,9 +4,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Callable
+from typing import TYPE_CHECKING, Callable
 
-from aterm.model import AppState, Group, Project, Terminal, find_terminal
+from aterm.model import (
+    AppState, Group, OutsideTerminal, Project, Terminal, find_terminal, iter_projects,
+)
+
+if TYPE_CHECKING:
+    from aterm.tmux import Discovery
 
 
 class TerminalState(StrEnum):
@@ -74,6 +79,35 @@ class StateStore:
     def terminal(self, terminal_id: str) -> tuple[Project, Terminal] | None:
         # Layout builders can populate a project before publishing the edit.
         return self._terminals.get(terminal_id) or find_terminal(self.layout, terminal_id)
+
+    def retained_ownership(self, discovery: Discovery | None) -> list[OutsideTerminal]:
+        """Keep ownership until a complete read verifies a session has ended."""
+        return [
+            entry for entry in self.layout.outside_layout
+            if discovery is None or not discovery.definitely_ended(entry.terminal.session_name)
+        ]
+
+    def outside_after_load(
+        self, target: AppState, discovery: Discovery | None,
+    ) -> list[OutsideTerminal]:
+        """Build the retained records for a proposed visible layout."""
+        visible = {
+            terminal.session_name
+            for project in iter_projects(target)
+            for terminal in project.terminals
+        }
+        retained = [
+            entry for entry in self.retained_ownership(discovery)
+            if entry.terminal.session_name not in visible
+        ]
+        retained.extend(
+            OutsideTerminal(terminal, project.id, project.name)
+            for project in iter_projects(self.layout)
+            for terminal in project.terminals
+            if terminal.session_name not in visible
+            and (discovery is None or not discovery.definitely_ended(terminal.session_name))
+        )
+        return retained
 
     def publish_layout(self, selected_project_id: str | None) -> None:
         """Publish an edit after the caller has successfully persisted it."""

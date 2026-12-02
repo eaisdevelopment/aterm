@@ -1,4 +1,5 @@
 import os
+from concurrent.futures import Future
 
 import gi
 
@@ -10,8 +11,9 @@ from gi.repository import GLib, Gtk
 import aterm.app as app_module
 from aterm.app import create_application
 from aterm.config import ConfigError, load_config, save_config
-from aterm.model import AppState, Group, Project, Terminal, find_project
+from aterm.model import AppState, Group, MAX_OUTSIDE_LAYOUT, OutsideTerminal, Project, Terminal, find_project
 from aterm.sets import list_sets, save_set
+from aterm.tmux import Discovery
 
 
 def _display_available() -> bool:
@@ -106,6 +108,126 @@ def test_load_named_set_replaces_metadata_and_resets_tabs(tmp_path, monkeypatch)
         for group in persisted.groups
         for project in group.projects
     ] == ["New"]
+
+
+def test_load_carries_omitted_ownership_and_restores_a_saved_terminal(tmp_path):
+    state = _state()
+    project = state.groups[0].projects[0]
+    terminal = Terminal("t_live", "Agent", monitor_activity=True)
+    project.terminals.append(terminal)
+    retained = OutsideTerminal(Terminal("t_prior", "Earlier"), "p_prior", "Prior")
+    state.outside_layout.append(retained)
+    app = _app(tmp_path, state)
+    current = save_set(app.config_path, "Current", state)
+    other = save_set(app.config_path, "Other", AppState())
+
+    assert app.load_named_set(other.id)
+    assert app.state.groups == []
+    assert load_config(app.config_path).outside_layout == [
+        retained, OutsideTerminal(terminal, project.id, project.name),
+    ]
+
+    assert app.load_named_set(current.id)
+    result = load_config(app.config_path)
+    assert result.groups[0].projects[0].terminals == [terminal]
+    assert result.outside_layout == [retained]
+
+
+@pytest.mark.parametrize("discovery", [
+    Discovery(True, {"aterm_t_ended": True}),
+    Discovery(True, {}, complete=False),
+    Discovery(False, {}, error="timed out"),
+])
+def test_menu_load_prunes_only_after_complete_discovery(tmp_path, monkeypatch, discovery):
+    state = _state()
+    terminal = Terminal("t_ended", "Previous run")
+    state.groups[0].projects[0].terminals.append(terminal)
+    app = _app(tmp_path, state)
+    other = save_set(app.config_path, "Other", AppState())
+    app.tmux_path = "/test/tmux"
+    _inline(app, monkeypatch)
+    monkeypatch.setattr(app_module, "discover_sessions", lambda path: discovery)
+    monkeypatch.setattr(app_module.dialogs, "ask_load_layout", lambda *args: "load")
+
+    app.on_load_set(other.id, "Other")
+
+    loaded = load_config(app.config_path)
+    assert loaded.groups == []
+    assert bool(loaded.outside_layout) is (not discovery.definitely_ended(terminal.session_name))
+    assert app._lifecycle_op is None
+
+
+def test_a_stale_load_discovery_cannot_replace_the_current_layout(tmp_path, monkeypatch):
+    app = _app(tmp_path)
+    saved = save_set(app.config_path, "Other", AppState())
+    app.tmux_path = "/test/tmux"
+    pending = []
+    monkeypatch.setattr(app_module.dialogs, "ask_load_layout", lambda *args: "load")
+    monkeypatch.setattr(app, "_run_background", lambda worker, callback, *args: pending.append((callback, args)))
+    app.on_load_set(saved.id, "Other")
+    callback, args = pending.pop()
+    app._bump_generation()
+    earlier = Future()
+    earlier.set_result(Discovery(False, {}))
+
+    callback(earlier, *args)
+
+    assert app.state.groups[0].projects[0].id == "p_1"
+    assert load_config(app.config_path) == app.state
+    assert app._lifecycle_op is None
+
+
+def test_failed_ownership_cleanup_can_retry(tmp_path, monkeypatch):
+    state = _state()
+    state.outside_layout = [
+        OutsideTerminal(Terminal("t_outside", "Outside"), "p_other", "Other"),
+    ]
+    app = _app(tmp_path, state)
+    original = app.config_path.read_bytes()
+    discovery = Future()
+    discovery.set_result(Discovery(False, {}))
+    monkeypatch.setattr(app, "_reconcile", lambda result: None)
+    attempts = []
+
+    def fail_first(path, proposed):
+        attempts.append(path)
+        if len(attempts) == 1:
+            raise ConfigError(path, "Cannot write")
+        save_config(path, proposed)
+
+    monkeypatch.setattr(app_module, "save_config", fail_first)
+    app._finish_discovery(discovery, app._lifecycle_generation)
+    assert len(app.state.outside_layout) == 1
+    assert app.config_path.read_bytes() == original
+    app._finish_discovery(discovery, app._lifecycle_generation)
+    assert app.state.outside_layout == []
+    assert load_config(app.config_path).outside_layout == []
+
+
+def test_layout_load_over_capacity_keeps_current_tabs_and_disk_state(tmp_path, monkeypatch):
+    state = _state()
+    project = state.groups[0].projects[0]
+    terminal = Terminal("t_visible", "Visible")
+    project.terminals.append(terminal)
+    state.outside_layout = [
+        OutsideTerminal(Terminal(f"t_{i}", "Retained"), "p_original", "Original")
+        for i in range(MAX_OUTSIDE_LAYOUT)
+    ]
+    app = _app(tmp_path, state)
+    tab = FakeTab()
+    app.workspace.add_terminal(project, terminal, tab, on_close=lambda *_: None)
+    target = save_set(app.config_path, "Empty", AppState())
+    original = app.config_path.read_bytes()
+    errors = []
+    monkeypatch.setattr(app_module.dialogs, "show_error", lambda *args: errors.append(args[-1]))
+
+    assert not app.load_named_set(target.id)
+
+    assert errors and "257 records (limit 256)" in errors[0]
+    assert app.workspace.tab_for(project.id, terminal.id) is tab
+    assert tab.destroyed == 0
+    assert app.state is state
+    assert app.config_path.read_bytes() == original
 
 
 def test_load_failure_leaves_the_current_layout_untouched(

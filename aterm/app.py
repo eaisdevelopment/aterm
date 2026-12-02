@@ -12,6 +12,7 @@ import sys
 import time
 from collections import Counter
 from concurrent.futures import CancelledError, Future
+from dataclasses import replace
 from typing import Callable
 
 import gi
@@ -83,6 +84,7 @@ from aterm.terminal_status import summary as terminal_status_summary  # noqa: E4
 from aterm.tmux import (  # noqa: E402
     AsyncRunner,
     CommandResult,
+    Discovery,
     TmuxError,
     create_session_command,
     server_presence,
@@ -671,8 +673,8 @@ class AtermApplication(Gtk.Application):
             return False
         return True
 
-    def load_named_set(self, set_id: str) -> bool:
-        """Replace the hierarchy with a saved layout; never touch tmux."""
+    def load_named_set(self, set_id: str, *, discovery: Discovery | None = None) -> bool:
+        """Replace the visible hierarchy and persist retained ownership with it."""
         if self._creating or self._closing:
             dialogs.show_error(
                 self.window,
@@ -698,6 +700,7 @@ class AtermApplication(Gtk.Application):
             return False
 
         # Persist first: if this fails, the current layout remains untouched.
+        state.outside_layout = self._store.outside_after_load(state, discovery)
         try:
             save_config(self.config_path, state)
         except ConfigError as exc:
@@ -821,10 +824,11 @@ class AtermApplication(Gtk.Application):
             name,
             omitted,
             save_first,
+            self._lifecycle_generation,
         )
 
-    def _finish_load_prompt(self, future, set_id, name, omitted, save_first) -> bool:
-        if self._closing:
+    def _finish_load_prompt(self, future, set_id, name, omitted, save_first, generation) -> bool:
+        if self._closing or generation != self._lifecycle_generation:
             return False
         try:
             processes = future.result()
@@ -874,7 +878,29 @@ class AtermApplication(Gtk.Application):
                 return
         elif choice != "load":
             return
-        self.load_named_set(set_id)
+        if not self.tmux_path:
+            self.load_named_set(set_id)
+            return
+        if not self._begin_lifecycle("checking sessions before layout load"):
+            return
+        tmux_path = self.tmux_path
+        self._run_background(
+            lambda: discover_sessions(tmux_path),
+            self._finish_load_discovery,
+            set_id,
+            self._lifecycle_generation,
+        )
+
+    def _finish_load_discovery(self, future, set_id: str, generation: int) -> bool:
+        self._end_lifecycle("checking sessions before layout load")
+        if self._closing or generation != self._lifecycle_generation:
+            return False
+        try:
+            discovery = future.result()
+        except (OSError, TmuxError, TimeoutError, CancelledError):
+            discovery = None
+        self.load_named_set(set_id, discovery=discovery)
+        return False
 
     def on_delete_set(self, set_id: str, name: str) -> None:
         if not dialogs.confirm(
@@ -980,7 +1006,9 @@ class AtermApplication(Gtk.Application):
     def _finish_discovery(self, future, generation: int | None = None) -> bool:
         if self._closing:
             return False
-        if generation is not None and generation != self._lifecycle_generation:
+        if generation is None:
+            generation = self._lifecycle_generation
+        if generation != self._lifecycle_generation:
             # The layout this discovery described has been replaced; acting on
             # it would attach or mark ended terminals of a world that is gone.
             return False
@@ -1006,18 +1034,33 @@ class AtermApplication(Gtk.Application):
             )
             self._reconcile(discovery)
             return False
+        self._prune_outside_layout(discovery)
         if discovery.server_present:
             self._run_background(
                 lambda: ensure_server_options(self.tmux_path),
                 self._finish_safety,
                 discovery,
+                generation,
             )
         else:
             self._reconcile(discovery)
         return False
 
-    def _finish_safety(self, future, discovery) -> bool:
-        if self._closing:
+    def _prune_outside_layout(self, discovery: Discovery) -> None:
+        if self._lifecycle_op is not None:
+            return
+        retained = self._store.retained_ownership(discovery)
+        if len(retained) == len(self.state.outside_layout):
+            return
+        try:
+            save_config(self.config_path, replace(self.state, outside_layout=retained))
+        except ConfigError:
+            # The next verified discovery can retry this cleanup.
+            return
+        self.state.outside_layout = retained
+
+    def _finish_safety(self, future, discovery, generation: int) -> bool:
+        if self._closing or generation != self._lifecycle_generation:
             return False
         try:
             result = future.result()
