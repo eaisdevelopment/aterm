@@ -11,7 +11,6 @@ import os
 import sys
 import time
 from collections import Counter
-from collections.abc import Iterable
 from concurrent.futures import CancelledError, Future
 from typing import Callable
 
@@ -60,6 +59,17 @@ from aterm.navigator import (  # noqa: E402
     KIND_PROJECT,
     Navigator,
 )
+from aterm.sessions import (  # noqa: E402
+    ReconcileAction,
+    SessionService,
+    TerminalDiscardedError,
+    TerminalKeptError,
+    kill_exact,
+    owned_terminals,
+    reconcile_action,
+    register_terminal,
+    session_names,
+)
 from aterm.sets import (  # noqa: E402
     SetError,
     delete_set,
@@ -68,20 +78,13 @@ from aterm.sets import (  # noqa: E402
     save_set,
 )
 from aterm.state import StateStore, TerminalState  # noqa: E402
+from aterm.terminal import TerminalTab  # noqa: E402
 from aterm.terminal_status import summary as terminal_status_summary  # noqa: E402
-from aterm.terminal import (  # noqa: E402
-    TerminalDiscardedError,
-    TerminalKeptError,
-    TerminalTab,
-    create_named_session,
-    register_terminal,
-)
 from aterm.tmux import (  # noqa: E402
     AsyncRunner,
     CommandResult,
     TmuxError,
     create_session_command,
-    creation_plan,
     server_presence,
     systemd_run_available,
     descendant_commands,
@@ -90,9 +93,7 @@ from aterm.tmux import (  # noqa: E402
     classify_session_probe,
     has_session_argv,
     pane_mode_argv,
-    pane_start_path_argv,
     is_no_server,
-    kill_session_argv,
     list_panes_argv,
     parse_pane_pids,
     parse_process_table,
@@ -158,7 +159,7 @@ class AtermApplication(Gtk.Application):
         self.tmux_path = tmux_path
         # Two pools with different jobs: tmux metadata must never wait behind
         # a slow file read (STB-06, the rest of SESS-03).
-        self.runner = AsyncRunner(max_workers=2)
+        self.sessions = SessionService()
         self.file_runner = AsyncRunner(max_workers=2)
         self.navigator = Navigator(
             self.on_project_selected, on_show_grid=self.show_group_grid
@@ -183,6 +184,10 @@ class AtermApplication(Gtk.Application):
         self._activity_dashboard: ActivityDashboard | None = None
         self._activity_source: int | None = None
         self._activity_refresh_source: int | None = None
+
+    @property
+    def runner(self) -> AsyncRunner:
+        return self.sessions.runner
 
     @property
     def state(self) -> AppState:
@@ -1041,39 +1046,25 @@ class AtermApplication(Gtk.Application):
         for project in iter_projects(self.state):
             for terminal in project.terminals:
                 existing = self.workspace.tab_for(project.id, terminal.id)
-                if existing is not None:
-                    # An Unknown tab is a promise to ask again. Reconciliation
-                    # used to skip it, so a Retry that succeeded left every tab
-                    # Unknown for ever (STB-04 audit).
-                    if existing.state() != "unknown":
-                        continue
-                    if discovery is None or discovery.error:
-                        continue
-                    try:
-                        if discovery.is_live(terminal.session_name):
-                            existing.reattach()
-                        else:
-                            existing.show_ended(
-                                "Session ended. It was not recovered."
-                            )
-                    except Exception as exc:  # noqa: BLE001
-                        dialogs.show_error(
-                            self.window,
-                            "Could not restore terminal",
-                            f"{terminal.name} ({terminal.session_name}): {exc}",
-                        )
-                    continue
-                if terminal.id in self._creating_terminals:
-                    # Its worker has not returned yet: Ended would be a guess,
-                    # and the completion will build the tab (STB-17).
-                    continue
+                tab_state = existing.state() if existing is not None else None
                 try:
-                    if discovery is None or discovery.error:
+                    action = reconcile_action(
+                        discovery,
+                        terminal.session_name,
+                        tab_state,
+                        terminal.id in self._creating_terminals,
+                    )
+                    if action is ReconcileAction.UNKNOWN:
                         self._show_unknown_terminal(project, terminal)
-                    elif discovery.is_live(terminal.session_name):
+                    elif action is ReconcileAction.ATTACH:
                         self._attach_terminal(project, terminal)
-                    else:
-                        self._show_ended_terminal(project, terminal)
+                    elif action is ReconcileAction.REATTACH:
+                        existing.reattach()
+                    elif action is ReconcileAction.ENDED:
+                        if existing is None:
+                            self._show_ended_terminal(project, terminal)
+                        else:
+                            existing.show_ended("Session ended. It was not recovered.")
                 except Exception as exc:  # noqa: BLE001 - one tab must not block the rest
                     dialogs.show_error(
                         self.window,
@@ -1652,12 +1643,7 @@ class AtermApplication(Gtk.Application):
         dialog.destroy()
 
     def _owned_terminals(self):
-        return [
-            terminal
-            for group in self.state.groups
-            for project in group.projects
-            for terminal in project.terminals
-        ]
+        return owned_terminals(self.state)
 
     def on_quit_and_close_sessions(self) -> None:
         """End every ATerm session, then quit. Nothing else is touched."""
@@ -1672,7 +1658,7 @@ class AtermApplication(Gtk.Application):
             return
         if not self._begin_lifecycle("closing every terminal session"):
             return
-        names = self._session_names(self._owned_terminals())
+        names = session_names(self._owned_terminals())
         if not names:
             self._end_lifecycle("closing every terminal session")
             self.on_quit()
@@ -1693,42 +1679,10 @@ class AtermApplication(Gtk.Application):
             names,
         )
 
-    @staticmethod
-    def _session_names(terminals: Iterable[Terminal | str]) -> tuple[str, ...]:
-        return tuple(t if isinstance(t, str) else t.session_name for t in terminals)
-
     def _collect_session_processes(self, terminals) -> dict:
-        """Processes per session; None marks a lookup that failed (STB-14).
-
-        An empty list means the session is running nothing; None means ATerm
-        could not tell, and the dialog says so instead of implying an idle
-        terminal.
-        """
-        names = self._session_names(terminals)
-        found: dict[str, list[str] | None] = {}
-        if not self.tmux_path:
-            return dict.fromkeys(names)
-        try:
-            table_result = run_metadata(process_table_argv())
-        except Exception:  # noqa: BLE001 - reported per session
-            table_result = None
-        table = None
-        if table_result is not None and table_result.returncode == 0:
-            table = parse_process_table(table_result.stdout)
-        for name in names:
-            try:
-                panes = run_metadata(list_panes_argv(self.tmux_path, name))
-            except Exception:  # noqa: BLE001
-                found[name] = None
-                continue
-            if panes.returncode != 0 or table is None:
-                found[name] = None
-                continue
-            commands: list[str] = []
-            for pid in parse_pane_pids(panes.stdout):
-                commands.extend(descendant_commands(pid, table))
-            found[name] = sorted(set(commands))
-        return found
+        return self.sessions.collect_session_processes(
+            self.tmux_path, session_names(terminals), run=run_metadata,
+        )
 
     def _finish_close_all_sessions(self, future, terminals, generation: int | None = None) -> bool:
         if self._closing:
@@ -1738,7 +1692,7 @@ class AtermApplication(Gtk.Application):
             processes = future.result()
         except Exception:  # noqa: BLE001
             processes = {}
-        names = self._session_names(terminals)
+        names = session_names(terminals)
         targets = set(names)
         rows = [
             (
@@ -1786,26 +1740,9 @@ class AtermApplication(Gtk.Application):
         return False
 
     def _kill_sessions(self, terminals) -> tuple[set, list]:
-        """Kill each session in a worker. Returns (closed, failures)."""
-        closed: set[str] = set()
-        failures: list[str] = []
-        for name in self._session_names(terminals):
-            # One session's timeout must not abandon the rest: each is caught
-            # here and named, and the loop carries on (STB-14).
-            try:
-                result = run_metadata(
-                    kill_session_argv(self.tmux_path, name)
-                )
-            except Exception:  # noqa: BLE001 - named as a failure below
-                failures.append(name)
-                continue
-            if result.returncode == 0 or session_gone(
-                result.returncode, getattr(result, "stderr", "") or ""
-            ):
-                closed.add(name)
-            else:
-                failures.append(name)
-        return closed, failures
+        return self.sessions.kill_sessions(
+            self.tmux_path, session_names(terminals), run=run_metadata,
+        )
 
     def _after_kill_sessions(self, future, generation: int | None = None) -> bool:
         self._end_lifecycle("closing every terminal session")
@@ -2093,34 +2030,14 @@ class AtermApplication(Gtk.Application):
         target_directory = directory or project.path
 
         def work():
-            create_named_session(
+            self.sessions.create(
+                self.tmux_path,
                 session_name,
                 target_directory,
-                create_session=lambda session_name, target: run_metadata(
-                    create_session_command(
-                        self.tmux_path,
-                        session_name,
-                        target,
-                        # Decided here, in the worker, at the moment of
-                        # creation: presence now, scope availability now, and
-                        # "refuse" when the answer is unclear and there is no
-                        # scope to make the attempt safe (STB-15).
-                        plan=creation_plan(
-                            server_presence(self.tmux_path),
-                            systemd_run_available(),
-                        ),
-                    )
-                ),
-                has_session=lambda session_name: run_metadata(
-                    has_session_argv(self.tmux_path, session_name)
-                ).returncode
-                == 0,
-                pane_start_path=lambda session_name: run_metadata(
-                    pane_start_path_argv(self.tmux_path, session_name)
-                ).stdout.strip(),
-                kill_session=lambda session_name: run_metadata(
-                    kill_session_argv(self.tmux_path, session_name)
-                ),
+                run=run_metadata,
+                command=create_session_command,
+                presence=server_presence,
+                scope_available=systemd_run_available,
             )
             return terminal_id
 
@@ -2674,9 +2591,10 @@ class AtermApplication(Gtk.Application):
             )
             self._end_lifecycle(held)
             return
-        argv = kill_session_argv(self.tmux_path, terminal.session_name)
+        session_name = terminal.session_name
+        tmux_path = self.tmux_path
         self._run_background(
-            lambda: run_metadata(argv),
+            lambda: kill_exact(tmux_path, session_name, run=run_metadata),
             self._finish_close,
             project,
             terminal,
