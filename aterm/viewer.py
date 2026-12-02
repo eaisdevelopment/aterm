@@ -16,8 +16,8 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
-from aterm.atomicfile import write_atomic  # noqa: E402
 from aterm import watchcap  # noqa: E402
+from aterm.atomicfile import new_file_mode, write_atomic  # noqa: E402
 from aterm.gutter import LineNumberGutter  # noqa: E402
 
 DEBOUNCE_MS = 120
@@ -663,15 +663,16 @@ class ViewerTab:
             raise SaveRefusedError(
                 "This viewer is read-only, so it will not write the file."
             )
-        target = os.path.abspath(path)
+        selected_path = os.path.abspath(path)
+        target = os.path.realpath(selected_path)
         text = self.text()
         mode = None
         if os.path.exists(target):
             mode = stat_module.S_IMODE(os.stat(target).st_mode)
         else:
-            mode = 0o644
+            mode = new_file_mode()
         write_text_atomic(target, text, mode)
-        self._retarget(target)
+        self._retarget(selected_path, target)
         self._saved_text = text
         self._content = text.encode("utf-8")
         self._disk = disk_signature(target)
@@ -685,9 +686,9 @@ class ViewerTab:
         except OSError:
             return None
 
-    def _retarget(self, path: str) -> None:
+    def _retarget(self, path: str, watch_path: str) -> None:
         self.path = path
-        self._watch_path = os.path.realpath(path)
+        self._watch_path = watch_path
         self._restart_monitor()
 
     def _start_monitor(self) -> None:

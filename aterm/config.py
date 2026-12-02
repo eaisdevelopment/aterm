@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 import threading
 from pathlib import Path
 
@@ -296,6 +297,22 @@ def load_config(path: str | os.PathLike) -> AppState:
         return validate_config_data(data)
     except (ValueError, TypeError, RecursionError) as exc:
         raise ConfigError(path, f"invalid configuration: {exc}") from exc
+
+
+def secure_config_directory(directory: Path) -> None:
+    """Make the application's existing config directory owner-only."""
+    try:
+        fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError:
+        return
+    try:
+        info = os.fstat(fd)
+        if info.st_uid == os.geteuid() and stat.S_IMODE(info.st_mode) != 0o700:
+            os.fchmod(fd, 0o700)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
 
 
 def _keep_previous(path: Path) -> None:
