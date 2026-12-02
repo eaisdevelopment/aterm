@@ -82,7 +82,7 @@ work. Milestone criterion numbers below follow the roadmap's order.
 | RSH-02 | BEL check (code-free) before the attention decision (D-04) | — | Recorded agent versions and settings, BEL counts from a replayed terminal workload, tmux flags across attach and native Wayland urgency. Claude's opt-in completion was unverified at the usage limit. The owner decided D-04(a) and (b) on 2026-12-02. [Evidence](../../tests/acceptance/rsh02-bel.md) |
 | DOC-50 | Draft spec 010 'Terminal ownership and recovery' for the owner (D-07) | ARC-01 | [Spec 010](../../specs/010-terminal-ownership/spec.md), plan and tasks cover the FR-4 amendment, schema bump and same-pane acceptance. Spec Kit analysis mapped 13 requirements and acceptance criteria to nine tasks. The owner approved D-07(b) on 2026-12-02. [#75](https://github.com/eaisdevelopment/aterm/pull/75) |
 | UX-11 | Clipboard contract changes: Ctrl+Shift+C copies; stale-selection clearing only if approved (D-12) | RSH-01, FEAT-01 | D-12(a) and (b) await separate owner decisions informed by daily-use evidence. RSH-01 verified the existing image-paste route and closed the trigger for D-12(c). [Probe](../../tests/acceptance/rsh01-probes.md) |
-| REL-03 | 0.3.0 release gate | REL-01, REL-08, ARC-01, STB-12, ARC-05, QLT-04, QLT-05, QLT-06, ARC-02, ARC-04, UX-12, PRF-01, DOC-50, RSH-02 | Version and notes are staged on `main`. The current exact candidate is `4755e73`. Both CI jobs passed. Owner comprehension and publication are pending. [#91](https://github.com/eaisdevelopment/aterm/pull/91), [CI](https://github.com/eaisdevelopment/aterm/actions/runs/46955260088) |
+| REL-03 | 0.3.0 release gate | REL-01, REL-08, ARC-01, STB-12, ARC-05, QLT-04, QLT-05, QLT-06, ARC-02, ARC-04, UX-12, PRF-01, DOC-50, RSH-02 | Version and notes are staged on `main`. The current exact candidate is `4755e73`. Both CI jobs and all 110 technical acceptance results passed across X11 and native Wayland. The release verifier requires the four owner comprehension answers. [#91](https://github.com/eaisdevelopment/aterm/pull/91), [CI](https://github.com/eaisdevelopment/aterm/actions/runs/46955260088) |
 
 | Exit criterion | Requirement | Evidence or next action |
 | --- | --- | --- |
@@ -93,7 +93,7 @@ work. Milestone criterion numbers below follow the roadmap's order.
 | H1.5 | Spec 009 history route | Both history routes pass on the exact candidate, including clipboard, Vim and htop, and the activity clock during rapid browsing. [#82](https://github.com/eaisdevelopment/aterm/pull/82), [#83](https://github.com/eaisdevelopment/aterm/pull/83), [#93](https://github.com/eaisdevelopment/aterm/pull/93) |
 | H1.6 | Spec 010 proposal | DOC-50 and Spec Kit coverage verified. The owner approved D-07(b) for 0.4.0 on 2026-12-02. [Spec 010 merged](https://github.com/eaisdevelopment/aterm/pull/75) at `2e36e20`. |
 | H1.7 | BEL check and D-04 decision | BEL research recorded. The owner deferred Bell and approved persistent manual marks. [Evidence](../../tests/acceptance/rsh02-bel.md) |
-| H1.8 | 0.3.0 release gates and measurements | The candidate evidence and scale measurements are recorded. The comprehension answers and owner publication decision are open. |
+| H1.8 | 0.3.0 release gates and measurements | All technical rows pass on the exact candidate. Scale measurements cover 12, 24 and 48 attached sessions. The four owner comprehension answers are pending. |
 
 ## H2 · Improve the monitoring workspace (0.4.0)
 
