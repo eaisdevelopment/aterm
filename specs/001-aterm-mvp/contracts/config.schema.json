@@ -7,6 +7,7 @@
   "additionalProperties": false,
   "required": ["groups"],
   "properties": {
+    "version": { "type": "integer", "minimum": 1, "maximum": 3 },
     "groups": {
       "type": "array",
       "items": { "$ref": "#/$defs/group" }
@@ -74,7 +75,8 @@
       "properties": {
         "id": { "$ref": "#/$defs/identifier" },
         "name": { "$ref": "#/$defs/displayName" },
-        "session_name": { "$ref": "#/$defs/sessionName" }
+        "session_name": { "$ref": "#/$defs/sessionName" },
+        "monitor_activity": { "type": "boolean", "default": false }
       }
     }
   }

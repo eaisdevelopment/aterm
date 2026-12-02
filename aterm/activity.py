@@ -1,0 +1,99 @@
+"""Derive dashboard state from elapsed time and timestamp-only observations."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum
+
+
+class ActivityStatus(Enum):
+    WATCHING = (0, "Watching", "")
+    UNAVAILABLE = (0, "Activity unavailable", "")
+    ENDED = (0, "Ended", "")
+    RECENT = (1, "Recent activity", "#3584e4")
+    QUIET = (2, "Quiet", "#2e9d47")
+    QUIET_5M = (3, "Quiet 5m+", "#b2850d")
+    QUIET_10M = (4, "Quiet 10m+", "#d84848")
+
+    def __init__(self, priority: int, label: str, colour: str) -> None:
+        self.priority = priority
+        self.label = label
+        self.colour = colour
+
+
+@dataclass
+class Observation:
+    """One enabled terminal's in-memory timestamps for this GUI run."""
+
+    baseline: float | None = None
+    last_text: float | None = None
+    last_enter: float | None = None
+
+    def record(self, event: str, timestamp: float) -> None:
+        if event == "baseline":
+            self.baseline = timestamp
+            self.last_text = None
+        elif event == "text" and self.baseline is not None:
+            self.last_text = timestamp
+        elif event == "enter":
+            self.last_enter = timestamp
+
+    def detach(self) -> None:
+        """Discard the screen clock until a fresh baseline is observed."""
+        self.baseline = None
+        self.last_text = None
+
+    def age(self, now: float) -> float | None:
+        origin = self.last_text if self.last_text is not None else self.baseline
+        return None if origin is None else max(0.0, now - origin)
+
+    def status(self, attachment: str, now: float) -> ActivityStatus:
+        if attachment == "ended":
+            return ActivityStatus.ENDED
+        if attachment != "terminal":
+            return ActivityStatus.UNAVAILABLE
+        elapsed = self.age(now)
+        if elapsed is None:
+            return ActivityStatus.UNAVAILABLE
+        if elapsed >= 600:
+            return ActivityStatus.QUIET_10M
+        if elapsed >= 300:
+            return ActivityStatus.QUIET_5M
+        if elapsed >= 60:
+            return ActivityStatus.QUIET
+        return ActivityStatus.WATCHING if self.last_text is None else ActivityStatus.RECENT
+
+
+@dataclass(frozen=True)
+class ActivityRow:
+    project_id: str
+    terminal_id: str
+    project_name: str
+    terminal_name: str
+    status: ActivityStatus
+    activity_age: float | None
+    enter_age: float | None
+    has_update: bool
+
+    def sort_key(self) -> tuple[int, float, str]:
+        """Oldest quiet or last-submitted first within the relevant band."""
+        if self.status == ActivityStatus.RECENT:
+            age = self.enter_age
+        elif self.status.priority > ActivityStatus.RECENT.priority:
+            age = self.activity_age
+        else:
+            age = None
+        return -self.status.priority, -age if age is not None else 1.0, self.terminal_id
+
+
+def elapsed_text(seconds: float | None) -> str:
+    """Format a whole-second age with the dashboard's unobserved marker."""
+    if seconds is None:
+        return "—"
+    minutes, seconds = divmod(int(seconds), 60)
+    if minutes == 0:
+        return f"{seconds}s"
+    hours, minutes = divmod(minutes, 60)
+    if hours:
+        return f"{hours}h {minutes:02d}m"
+    return f"{minutes}m {seconds:02d}s"

@@ -13,12 +13,16 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, Pango  # noqa: E402
 
+from aterm.activity import ActivityStatus  # noqa: E402
+from aterm.activity_dashboard import activity_markup  # noqa: E402
 from aterm.model import AppState  # noqa: E402
 
 COL_KIND = 0
 COL_ID = 1
 COL_NAME = 2
 COL_ICON = 3
+COL_ACTIVITY = 4
+COL_ACTIVITY_LABEL = 5
 
 GRID_ICON = "view-grid-symbolic"
 
@@ -56,10 +60,12 @@ class Navigator(Gtk.ScrolledWindow):
         self._on_show_grid = on_show_grid or (lambda group_id: None)
         self._selected_project_id: str | None = None
         self._suppress_selection = False
+        self._activity_badges: dict[str, ActivityStatus] = {}
 
-        self.store = Gtk.TreeStore(str, str, str, str)
+        self.store = Gtk.TreeStore(str, str, str, str, str, str)
         self.view = Gtk.TreeView(model=self.store)
         self.view.set_headers_visible(False)
+        self.view.set_tooltip_column(COL_ACTIVITY_LABEL)
 
         renderer = Gtk.CellRendererText()
         renderer.set_property("ellipsize", Pango.EllipsizeMode.END)
@@ -68,6 +74,12 @@ class Navigator(Gtk.ScrolledWindow):
         # column below absorbs it and every name ellipsizes to "…".
         name_column.set_expand(True)
         self.view.append_column(name_column)
+
+        badge = Gtk.CellRendererText(ellipsize=Pango.EllipsizeMode.END)
+        self._activity_column = Gtk.TreeViewColumn("Activity", badge, markup=COL_ACTIVITY)
+        self._activity_column.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
+        self._activity_column.set_fixed_width(112)
+        self._activity_column.set_visible(False)
 
         # A click target on the group row itself: "show this group's terminals
         # tiled". Project rows leave the icon name empty, so nothing appears.
@@ -78,6 +90,7 @@ class Navigator(Gtk.ScrolledWindow):
         grid_column.set_min_width(28)
         grid_column.set_max_width(28)
         self.view.append_column(grid_column)
+        self.view.append_column(self._activity_column)
 
         # A pointer click moves the selection, so the chosen terminal may take
         # focus; an arrow key only moves the cursor. `_pointer_selecting` is
@@ -90,6 +103,7 @@ class Navigator(Gtk.ScrolledWindow):
         selection.connect("changed", self._on_selection_changed)
         self.view.connect("row-activated", self._on_row_activated)
         self.view.connect("key-press-event", self._on_key_press)
+        self.view.connect_after("row-expanded", self._describe_activity_badges)
 
         self.add(self.view)
         self.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
@@ -107,11 +121,17 @@ class Navigator(Gtk.ScrolledWindow):
             self.store.clear()
             for group in state.groups:
                 group_iter = self.store.append(
-                    None, [KIND_GROUP, group.id, group.name, GRID_ICON]
+                    None, [KIND_GROUP, group.id, group.name, GRID_ICON, "", None]
                 )
                 for project in group.projects:
+                    status = self._activity_badges.get(project.id)
                     self.store.append(
-                        group_iter, [KIND_PROJECT, project.id, project.name, ""]
+                        group_iter,
+                        [
+                            KIND_PROJECT, project.id, project.name, "",
+                            activity_markup(status) if status else "",
+                            status.label if status else None,
+                        ],
                     )
         finally:
             self._suppress_selection = False
@@ -119,6 +139,7 @@ class Navigator(Gtk.ScrolledWindow):
             model_iter = self._find_group_iter(group_id)
             if model_iter is not None:
                 self.view.expand_row(self.store.get_path(model_iter), False)
+        self._describe_activity_badges()
 
         target = state.selected_project_id
         if target is None and preserve_selection:
@@ -128,6 +149,38 @@ class Navigator(Gtk.ScrolledWindow):
             return
         if not self.select_project(target):
             self._selected_project_id = None
+
+    def set_activity_badges(self, badges: dict[str, ActivityStatus]) -> None:
+        """Change project activity cells without rebuilding or reordering."""
+        if badges == self._activity_badges:
+            return
+        for project_id in self._activity_badges.keys() | badges.keys():
+            status = badges.get(project_id)
+            if self._activity_badges.get(project_id) is status:
+                continue
+            project_iter = self._find_project_iter(project_id)
+            if project_iter is not None:
+                self.store.set(
+                    project_iter,
+                    COL_ACTIVITY, activity_markup(status) if status else "",
+                    COL_ACTIVITY_LABEL, status.label if status else None,
+                )
+        self._activity_badges = badges
+        self._activity_column.set_visible(bool(badges))
+        self._describe_activity_badges()
+
+    def _describe_activity_badges(self, *_args) -> None:
+        accessible = self.view.get_accessible()
+        row_index = 0
+        for group in self.store:
+            row_index += 1
+            if not self.view.row_expanded(group.path):
+                continue
+            for project in group.iterchildren() or ():
+                cell = accessible.ref_at(row_index, 0)
+                if cell is not None:
+                    cell.set_description(project[COL_ACTIVITY_LABEL] or "")
+                row_index += 1
 
     def grid_icon_at(self, path) -> str:
         """The icon shown for the row at ``path`` (empty for projects)."""

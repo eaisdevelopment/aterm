@@ -69,10 +69,13 @@ class Terminal:
     id: str
     name: str
     session_name: str = ""
+    monitor_activity: bool = False
 
     def __post_init__(self) -> None:
         _require_identifier(self.id, "terminal")
         _require_display_name(self.name, "terminal")
+        if not isinstance(self.monitor_activity, bool):
+            raise ValueError("monitor_activity must be a boolean")
         expected = derive_session_name(self.id)
         if self.session_name and self.session_name != expected:
             raise ValueError(

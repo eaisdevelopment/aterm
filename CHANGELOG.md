@@ -4,6 +4,21 @@ All notable changes to ATerm are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Enable **Monitor activity** from a terminal tab’s menu to include it in
+  **View → Activity Dashboard**. See quiet time, recent text changes, and the
+  time since your last Enter across projects. Select a row to open its terminal
+  ([spec 015](specs/015-agent-activity-dashboard/spec.md)).
+
+### Changed
+
+- The configuration uses schema version 3 for the per-terminal preference.
+  ATerm keeps a one-time `config.json.pre-v3` copy of an existing version 2
+  configuration before upgrading it.
+
 ## [0.2.2] — 2026-12-02
 
 ### Changed

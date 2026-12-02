@@ -29,12 +29,12 @@ CONFIG_FILE_NAME = "config.json"
 # newer write and resurrect a closed terminal or drop a new project.
 _SAVE_LOCK = threading.Lock()
 
-CONFIG_VERSION = 2
+CONFIG_VERSION = 3
 
 _ALLOWED_ROOT = {"version", "groups"}
 _ALLOWED_GROUP = {"id", "name", "projects"}
 _ALLOWED_PROJECT = {"id", "name", "path", "terminals"}
-_ALLOWED_TERMINAL = {"id", "name", "session_name"}
+_ALLOWED_TERMINAL = {"id", "name", "session_name", "monitor_activity"}
 
 
 class ConfigError(Exception):
@@ -146,6 +146,7 @@ def validate_config_data(data) -> AppState:
                     id=terminal_raw["id"],
                     name=terminal_raw["name"],
                     session_name=session_name,
+                    monitor_activity=terminal_raw.get("monitor_activity", False),
                 )
                 if terminal.id in terminal_ids:
                     raise ValueError(f"duplicate terminal id: {terminal.id}")
@@ -197,6 +198,7 @@ def serialize_config(state: AppState) -> dict:
                                 "id": terminal.id,
                                 "name": terminal.name,
                                 "session_name": terminal.session_name,
+                                "monitor_activity": terminal.monitor_activity,
                             }
                             for terminal in project.terminals
                         ],
@@ -266,27 +268,25 @@ def _keep_previous(path: Path) -> None:
         pass
 
 
-PRE_V2_SUFFIX = ".pre-v2"
-
-
-def preserve_pre_v2(path: Path) -> None:
-    """Keep one copy of a version-less configuration before it is rewritten.
-
-    From 0.2.0 every save writes ``"version": 2``, and v0.1.0's strict loader
-    refuses that file. The rolling ``config.json.bak`` is overwritten by the
-    next save, so it is not a downgrade route: this copy is written once, and
-    never touched again (ARC-51).
-    """
-    target = Path(path)
-    copy = target.with_name(target.name + PRE_V2_SUFFIX)
-    if copy.exists() or not target.exists():
-        return
+def _preserve_before_upgrade(path: Path) -> None:
+    """Keep a one-time copy that the previously released loader can read."""
     try:
-        raw = target.read_bytes()
+        raw = path.read_bytes()
         data = json.loads(raw.decode("utf-8"))
-    except (OSError, ValueError):
+    except (FileNotFoundError, ValueError, RecursionError):
         return
-    if isinstance(data, dict) and "version" not in data:
+    if not isinstance(data, dict):
+        return
+    version = data.get("version")
+    if "version" not in data:
+        # The versionless copy also remains readable by v0.1.0.
+        suffix = ".pre-v2"
+    elif type(version) is int and 1 <= version < CONFIG_VERSION:
+        suffix = f".pre-v{CONFIG_VERSION}"
+    else:
+        return
+    copy = path.with_name(path.name + suffix)
+    if not copy.exists():
         write_atomic(copy, raw)
 
 
@@ -302,7 +302,6 @@ def save_config(path: str | os.PathLike, state: AppState) -> None:
     """
     path = Path(path)
     with _SAVE_LOCK:
-        preserve_pre_v2(path)
         data = serialize_config(state)
         try:
             validate_config_data(data)
@@ -318,8 +317,9 @@ def save_config(path: str | os.PathLike, state: AppState) -> None:
                 path, f"cannot create configuration directory: {exc}"
             ) from exc
 
-        _keep_previous(path)
         try:
+            _preserve_before_upgrade(path)
+            _keep_previous(path)
             payload = (
                 json.dumps(data, ensure_ascii=False, indent=2) + "\n"
             ).encode("utf-8")

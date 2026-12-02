@@ -178,6 +178,7 @@ class Workspace(Gtk.Stack):
         *,
         on_close: Callable[[Project, Terminal], object],
         on_rename: Callable[[Project, Terminal], object] | None = None,
+        on_context_menu: Callable[[object], object] | None = None,
         reveal: bool = True,
     ) -> None:
         workspace = self.ensure_project(project)
@@ -196,6 +197,7 @@ class Workspace(Gtk.Stack):
                 else None
             ),
             close_tooltip="Close terminal",
+            on_context_menu=on_context_menu,
         )
         index = workspace.notebook.append_page(page, label_box)
         page.show_all()
@@ -429,6 +431,19 @@ class Workspace(Gtk.Stack):
         entry = workspace.tabs.get(terminal_id)
         return entry.tab if entry is not None else None
 
+    def show_terminal(self, project_id: str, terminal_id: str) -> bool:
+        """Select a terminal by identity through the normal notebook path."""
+        workspace = self._projects.get(project_id)
+        entry = workspace.tabs.get(terminal_id) if workspace is not None else None
+        if workspace is None or entry is None:
+            return False
+        page_index = workspace.notebook.page_num(entry.page)
+        if page_index < 0:
+            return False
+        workspace.notebook.set_current_page(page_index)
+        self.show_project(project_id)
+        return True
+
     def remove_terminal(self, project_id: str, terminal_id: str):
         workspace = self._projects.get(project_id)
         if workspace is None:
@@ -488,28 +503,20 @@ class Workspace(Gtk.Stack):
         # can collapse to "...". Pin the requested width to the name instead.
         _set_tab_label_text(label, name)
 
-        if on_rename is None and on_context_menu is not None:
-            event_box = Gtk.EventBox()
-            event_box.add(label)
-
-            def on_press(widget, event):
-                if event.button == 3:
-                    on_context_menu(event)
-                    return True
-                return False
-
-            event_box.connect("button-press-event", on_press)
-            box.pack_start(event_box, True, True, 0)
-        elif on_rename is None:
+        if on_rename is None and on_context_menu is None:
             box.pack_start(label, True, True, 0)
         else:
             event_box = Gtk.EventBox()
             event_box.add(label)
-            event_box.set_tooltip_text("Double-click to rename")
+            if on_rename is not None:
+                event_box.set_tooltip_text("Double-click to rename")
 
             def on_press(widget, event):
+                if event.button == 3 and on_context_menu is not None:
+                    on_context_menu(event)
+                    return True
                 double = getattr(Gdk.EventType, "_2BUTTON_PRESS", None)
-                if double is not None and event.type == double:
+                if on_rename is not None and double is not None and event.type == double:
                     on_rename()
                     return True
                 return False
