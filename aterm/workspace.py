@@ -261,7 +261,7 @@ class Workspace(Gtk.Stack):
         )
         workspace.tabs[terminal_id] = entry
         self._describe_close(project, entry, project.path)
-        self._describe_terminal(workspace.project, entry)
+        self._describe_terminal(workspace, entry)
         if self._grid_group is not None:
             # The grid is the page on screen, so its new cell is the reveal.
             self.refresh_grid()
@@ -548,7 +548,7 @@ class Workspace(Gtk.Stack):
             entry.base_label = name
             _set_tab_label_text(entry.label, name)
             self._describe_close(workspace.project, entry, workspace.project.path)
-            self._describe_terminal(workspace.project, entry)
+            self._describe_terminal(workspace, entry)
 
     def terminal_label_text(self, project_id: str, terminal_id: str) -> str | None:
         workspace = self._projects.get(project_id)
@@ -565,14 +565,14 @@ class Workspace(Gtk.Stack):
         entry.state = state
         apply_status(entry.status_label, state)
         self._grid.set_cell_state(entry.tab.widget, state)
-        self._describe_terminal(workspace.project, entry)
+        self._describe_terminal(workspace, entry)
 
     def set_terminal_mark(self, project_id: str, terminal_id: str, marked: bool) -> None:
         workspace = self._projects.get(project_id)
         entry = workspace.tabs.get(terminal_id) if workspace is not None else None
         if entry is not None:
             entry.mark_label.set_visible(marked)
-            self._describe_terminal(workspace.project, entry)
+            self._describe_terminal(workspace, entry)
 
     def set_terminal_activity(
         self, project_id: str, terminal_id: str, activity: str | None
@@ -581,7 +581,7 @@ class Workspace(Gtk.Stack):
         entry = workspace.tabs.get(terminal_id) if workspace is not None else None
         if entry is not None and entry.activity != activity:
             entry.activity = activity
-            self._describe_terminal(workspace.project, entry)
+            self._describe_terminal(workspace, entry)
 
     def refresh_project_accessibility(self, project_id: str) -> None:
         workspace = self._projects.get(project_id)
@@ -589,7 +589,7 @@ class Workspace(Gtk.Stack):
             return
         for entry in workspace.tabs.values():
             self._describe_close(workspace.project, entry, workspace.project.path)
-            self._describe_terminal(workspace.project, entry)
+            self._describe_terminal(workspace, entry)
         for key, entry in workspace.viewers.items():
             self._describe_close(workspace.project, entry, key)
 
@@ -600,15 +600,17 @@ class Workspace(Gtk.Stack):
         accessible.set_description(path)
 
     @staticmethod
-    def _describe_terminal(project: Project, entry: _TerminalEntry) -> None:
+    def _describe_terminal(workspace: ProjectWorkspace, entry: _TerminalEntry) -> None:
+        project = workspace.project
         name = f"{entry.base_label} in {project.name}"
-        parts = [state_name(entry.state or TerminalState.CONNECTING)]
+        status = state_name(entry.state or TerminalState.CONNECTING)
+        details = []
         if entry.mark_label.get_visible():
-            parts.append("Marked")
-        if entry.activity is not None and entry.activity not in parts:
-            parts.append(entry.activity)
-        parts.append(project.path)
-        description = ". ".join(parts)
+            details.append("Marked")
+        if entry.activity is not None and entry.activity not in (status, *details):
+            details.append(entry.activity)
+        details.append(project.path)
+        description = ". ".join((status, *details))
         widget = entry.tab.widget
         widgets = [entry.label_box, widget]
         if (
@@ -622,6 +624,19 @@ class Workspace(Gtk.Stack):
                 accessible.set_name(name)
             if accessible.get_description() != description:
                 accessible.set_description(description)
+
+        # Orca reads the notebook's page-tab object when focus is on the tab
+        # strip. GTK exposes that object separately from the tab-label widget.
+        index = workspace.notebook.page_num(entry.page)
+        if index >= 0:
+            page_tab = workspace.notebook.get_accessible().ref_accessible_child(index)
+            if page_tab is not None:
+                page_name = f"{name}. {status}"
+                page_description = ". ".join(details)
+                if page_tab.get_name() != page_name:
+                    page_tab.set_name(page_name)
+                if page_tab.get_description() != page_description:
+                    page_tab.set_description(page_description)
 
     def current_workspace_terminal(self, focus: Gtk.Widget | None) -> str | None:
         """Resolve the notebook tab or the grid terminal receiving focus."""
