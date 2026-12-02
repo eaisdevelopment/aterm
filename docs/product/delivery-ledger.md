@@ -142,7 +142,7 @@ work. Milestone criterion numbers below follow the roadmap's order.
 | QLT-08 | Nightly soak and fault injection in isolation (informs, never gates) | QLT-02, QLT-04 | Verify scope and completion against the roadmap. |
 | REL-02 | Pinned daily-driver install and a true version string | QLT-03 | Verify scope and completion against the roadmap. |
 | RSH-05 | Operator interviews on editor handoff and return patterns | RSH-03 | Verify scope and completion against the roadmap. |
-| REL-07 | 1.0: contract freeze, upgrade and rollback tests, user guide, support policy | ARC-06, REL-04, REL-05 | Verify scope and completion against the roadmap. |
+| REL-07 | 1.0: contract freeze, upgrade and rollback tests, user guide, support policy | ARC-06, REL-04, REL-05 | Compatibility CI draft at `b3647a0`. GitHub's merge tree matched the draft, and both display paths passed six scenarios using the actual historical writers and GUI loaders, including a same-schema reopen. Hosted suites passed 754 tests per display. The combined schema-4 trial `269f0c8` passed six scenarios on each display, preserving the original pane in every transition, including rollback to the pinned 0.3.0 candidate. Final release pins, the contract, documentation and sign-off remain open. [#105](https://github.com/eaisdevelopment/aterm/pull/105), [CI](https://github.com/eaisdevelopment/aterm/actions/runs/46988385568) |
 
 | Exit criterion | Requirement | Evidence or next action |
 | --- | --- | --- |
