@@ -17,6 +17,11 @@ from gi.repository import Gtk  # noqa: E402
 MAX_DISPLAY_NAME = 200
 
 
+def _add_destructive_button(dialog: Gtk.Dialog, label: str, response: Gtk.ResponseType) -> None:
+    button = dialog.add_button(label, response)
+    button.get_style_context().add_class("destructive-action")
+
+
 def validate_display_name(name: str) -> str | None:
     """Return an error message, or ``None`` when the name is acceptable."""
     if not isinstance(name, str):
@@ -89,8 +94,8 @@ def confirm_close(
         text=title,
         secondary_text=detail,
     )
-    dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
-    dialog.add_button("Close Terminal", Gtk.ResponseType.OK)
+    dialog.add_button("_Cancel", Gtk.ResponseType.CANCEL)
+    _add_destructive_button(dialog, "Close _Terminal", Gtk.ResponseType.OK)
     dialog.set_default_response(Gtk.ResponseType.CANCEL)
     response = dialog.run()
     dialog.destroy()
@@ -152,14 +157,15 @@ def ask_load_layout(
         secondary_text=detail,
     )
     plain_label, confirm_label = load_layout_labels(save_first)
-    dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
-    dialog.add_button(plain_label, Gtk.ResponseType.OK)
+    dialog.add_button("_Cancel", Gtk.ResponseType.CANCEL)
     save_response = Gtk.ResponseType.NONE
     if confirm_label is not None:
+        _add_destructive_button(dialog, f"_{plain_label}", Gtk.ResponseType.OK)
         save_response = Gtk.ResponseType.APPLY
-        dialog.add_button(confirm_label, Gtk.ResponseType.APPLY)
+        dialog.add_button(f"_{confirm_label}", Gtk.ResponseType.APPLY)
         dialog.set_default_response(Gtk.ResponseType.APPLY)
     else:
+        dialog.add_button(f"_{plain_label}", Gtk.ResponseType.OK)
         dialog.set_default_response(Gtk.ResponseType.OK)
     response = dialog.run()
     dialog.destroy()
@@ -170,7 +176,7 @@ def ask_load_layout(
     return None
 
 
-def confirm(parent, title: str, detail: str, ok_label: str = "OK") -> bool:
+def confirm(parent, title: str, detail: str, ok_label: str = "_OK") -> bool:
     """Ask for explicit confirmation; Cancel is the default."""
     dialog = Gtk.MessageDialog(
         transient_for=parent,
@@ -181,8 +187,8 @@ def confirm(parent, title: str, detail: str, ok_label: str = "OK") -> bool:
         text=title,
         secondary_text=detail,
     )
-    dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
-    dialog.add_button(ok_label, Gtk.ResponseType.OK)
+    dialog.add_button("_Cancel", Gtk.ResponseType.CANCEL)
+    _add_destructive_button(dialog, ok_label, Gtk.ResponseType.OK)
     dialog.set_default_response(Gtk.ResponseType.CANCEL)
     response = dialog.run()
     dialog.destroy()
@@ -243,9 +249,9 @@ def ask_save_changes(parent, file_name: str) -> str:
         text=title,
         secondary_text=detail,
     )
-    dialog.add_button("Save", Gtk.ResponseType.OK)
-    dialog.add_button("Discard", Gtk.ResponseType.REJECT)
-    dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+    dialog.add_button("_Save", Gtk.ResponseType.OK)
+    _add_destructive_button(dialog, "_Discard", Gtk.ResponseType.REJECT)
+    dialog.add_button("_Cancel", Gtk.ResponseType.CANCEL)
     dialog.set_default_response(Gtk.ResponseType.OK)
     response = dialog.run()
     dialog.destroy()
@@ -264,9 +270,9 @@ def ask_conflict(parent, path: str) -> str:
         text=title,
         secondary_text=detail,
     )
-    dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
-    dialog.add_button("Reload from Disk", Gtk.ResponseType.REJECT)
-    dialog.add_button("Overwrite File", Gtk.ResponseType.OK)
+    dialog.add_button("_Cancel", Gtk.ResponseType.CANCEL)
+    _add_destructive_button(dialog, "_Reload from Disk", Gtk.ResponseType.REJECT)
+    _add_destructive_button(dialog, "_Overwrite File", Gtk.ResponseType.OK)
     dialog.set_default_response(Gtk.ResponseType.CANCEL)
     response = dialog.run()
     dialog.destroy()
@@ -348,7 +354,7 @@ def ask_save_path(parent, current_path: str) -> str | None:
         action=Gtk.FileChooserAction.SAVE,
     )
     dialog.add_buttons(
-        "Cancel", Gtk.ResponseType.CANCEL, "Save", Gtk.ResponseType.OK
+        "_Cancel", Gtk.ResponseType.CANCEL, "_Save", Gtk.ResponseType.OK
     )
     dialog.set_do_overwrite_confirmation(True)
     dialog.set_current_name(os.path.basename(current_path) or "untitled.txt")
@@ -371,9 +377,9 @@ def ask_display_name(parent, title: str, initial: str = "") -> str | None:
         destroy_with_parent=True,
     )
     dialog.add_buttons(
-        "Cancel",
+        "_Cancel",
         Gtk.ResponseType.CANCEL,
-        "OK",
+        "_OK",
         Gtk.ResponseType.OK,
     )
     dialog.set_default_response(Gtk.ResponseType.OK)
@@ -381,20 +387,25 @@ def ask_display_name(parent, title: str, initial: str = "") -> str | None:
     entry = Gtk.Entry(text=initial)
     entry.set_activates_default(True)
     entry.select_region(0, -1)
-    dialog.get_content_area().add(entry)
+    content = dialog.get_content_area()
+    content.add(entry)
     entry.show()
+    error_label = Gtk.Label(xalign=0)
+    error_label.set_line_wrap(True)
+    error_label.set_no_show_all(True)
+    content.add(error_label)
 
-    result: str | None = None
-    while True:
-        response = dialog.run()
-        if response != Gtk.ResponseType.OK:
-            break
-        candidate = entry.get_text().strip()
-        error = validate_display_name(candidate)
-        if error is None:
-            result = candidate
-            break
-        show_error(dialog, "Invalid name", error)
+    def update_validation(*_args):
+        error = validate_display_name(entry.get_text())
+        dialog.set_response_sensitive(Gtk.ResponseType.OK, error is None)
+        error_label.set_text(error or "")
+        error_label.set_visible(error is not None)
 
+    entry.connect("changed", update_validation)
+    update_validation()
+    response = dialog.run()
+    candidate = entry.get_text().strip()
     dialog.destroy()
-    return result
+    if response == Gtk.ResponseType.OK and validate_display_name(candidate) is None:
+        return candidate
+    return None

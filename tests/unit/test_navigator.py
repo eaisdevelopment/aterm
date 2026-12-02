@@ -41,6 +41,37 @@ def _group_iter(nav: Navigator, index: int):
     return nav.store.iter_nth_child(None, index)
 
 
+def test_grid_tooltip_targets_the_group_icon():
+    nav = Navigator()
+    nav.load(_state())
+    row = _group_iter(nav, 0)
+    path = nav.store.get_path(row)
+    seen = []
+
+    class View:
+        def get_tooltip_context(self, x, y, keyboard_tip):
+            return True, x, y, nav.store, path, row
+
+        def get_path_at_pos(self, x, y):
+            column = nav.view.get_column(x)
+            return path, column, 0, y
+
+        def set_tooltip_cell(self, tooltip, row_path, column, renderer):
+            seen.append((row_path.to_string(), column, renderer))
+
+    class Tooltip:
+        def set_text(self, value):
+            seen.append(value)
+
+    view, tooltip = View(), Tooltip()
+    assert not nav._on_project_tooltip(view, 0, 0, False, tooltip)
+    assert nav._on_project_tooltip(view, 1, 0, False, tooltip)
+    assert seen == [
+        "Show this group's terminal grid",
+        ("0", nav.view.get_column(1), None),
+    ]
+
+
 def test_load_builds_groups_then_projects_in_order():
     nav = Navigator(on_project_selected=lambda project_id, focus: None)
     nav.load(_state())
