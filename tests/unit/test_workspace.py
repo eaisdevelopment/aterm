@@ -146,6 +146,37 @@ def test_terminal_describes_state_mark_and_activity_without_colour():
     assert accessible.get_description() == "Detached. /tmp/p_1"
 
 
+def test_page_tab_announces_the_terminal_state_after_rename_and_removal():
+    workspace = Workspace()
+    project = _project()
+    first, second = _terminal("t_first", "Planner"), _terminal("t_second", "Builder")
+    for terminal in (first, second):
+        workspace.add_terminal(project, terminal, FakeTab(), on_close=lambda *_: None)
+
+    notebook = workspace.notebook_for(project.id)
+    tabs = notebook.get_accessible()
+    builder = tabs.ref_accessible_child(1)
+    assert builder.get_role().value_nick == "page-tab"
+    assert builder.get_name() == "Builder in p_1. Connecting"
+
+    workspace.set_terminal_state(project.id, second.id, TerminalState.ENDED)
+    assert builder.get_name() == "Builder in p_1. Ended"
+    workspace.remove_terminal(project.id, first.id)
+    assert tabs.ref_accessible_child(0).get_name() == "Builder in p_1. Ended"
+
+    project.rename("Reports")
+    workspace.refresh_project_accessibility(project.id)
+    workspace.rename_terminal(project.id, second.id, "Agent")
+    workspace.set_terminal_state(project.id, second.id, TerminalState.DETACHED)
+    workspace.set_terminal_mark(project.id, second.id, True)
+    workspace.set_terminal_activity(project.id, second.id, "Quiet 10m+")
+    assert builder.get_name() == "Agent in Reports. Detached"
+    assert builder.get_description() == "Marked. Quiet 10m+. /tmp/p_1"
+
+    workspace.set_terminal_state(project.id, second.id, TerminalState.ATTACHED)
+    assert builder.get_name() == "Agent in Reports. Attached"
+
+
 def test_switching_projects_hides_without_removing_pages():
     workspace = Workspace()
     p1, p2 = _project("p_1"), _project("p_2")
