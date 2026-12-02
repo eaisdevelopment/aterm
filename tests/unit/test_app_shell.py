@@ -1,10 +1,13 @@
+import os
+import stat
+
 import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Vte", "2.91")
 
 import pytest
-from gi.repository import Gio, Gtk
+from gi.repository import Gio, GLib, Gtk
 
 from gui_helpers import build_test_window
 from tests.waiting import iterate_gtk, wait_until
@@ -12,10 +15,12 @@ from tests.waiting import iterate_gtk, wait_until
 from aterm import dialogs
 from aterm.app import (
     APP_ID,
+    CONFIG_RECOVERY_URL,
     create_application,
     next_terminal_name,
 )
-from aterm.model import AppState, Group, Project, Terminal
+from aterm.config import save_config
+from aterm.model import AppState, Group, OutsideTerminal, Project, Terminal
 
 
 def _display_available() -> bool:
@@ -43,14 +48,101 @@ def test_startup_error_names_only_a_readable_config_backup(tmp_path, monkeypatch
     if backup is not None:
         backup_path.write_bytes(backup)
     messages = []
-    monkeypatch.setattr(dialogs, "show_error", lambda *_args: messages.append(_args))
+    monkeypatch.setattr(dialogs, "show_error", lambda *args, **kwargs: messages.append((args, kwargs)))
 
     app.do_activate()
 
     assert len(messages) == 1
-    assert messages[0][1] == "Cannot read configuration"
-    assert (str(backup_path) in messages[0][2]) == (backup == b'{"groups": []}')
+    args, kwargs = messages[0]
+    assert args[1] == "Cannot read configuration"
+    assert (str(backup_path) in args[2]) == (backup == b'{"groups": []}')
+    assert kwargs["help_link"] == (CONFIG_RECOVERY_URL, "Configuration recovery guide")
     assert app.config_path.read_bytes() == b"broken"
+
+
+def test_invalid_config_dialog_lists_readable_copies_without_writing(tmp_path):
+    app = create_application()
+    directory = tmp_path / "aterm"
+    directory.mkdir(mode=0o750)
+    directory.chmod(0o750)
+    app.config_path = directory / "config.json"
+    app.config_path.write_bytes(b"broken")
+    rolling = directory / "config.json.bak"
+    pre_v2 = directory / "config.json.pre-v2"
+    invalid = directory / "config.json.pre-v3"
+    pipe = directory / "config.json.pre-v4"
+    project = Project("p_one", "Project", str(tmp_path), [Terminal("t_one", "Shell")])
+    retained = OutsideTerminal(Terminal("t_two", "Hidden"), "p_two", "Older project")
+    save_config(rolling, AppState(groups=[Group("g_one", "Group", [project])],
+                                   outside_layout=[retained]))
+    pre_v2.write_bytes(b'{"groups": []}')
+    invalid.write_bytes(b'{"version": 99, "groups": []}')
+    os.mkfifo(pipe)
+    paths = (app.config_path, rolling, pre_v2, invalid)
+    original_bytes = {path: path.read_bytes() for path in paths}
+    original_names = set(directory.iterdir())
+    seen = []
+
+    def inspect_dialog():
+        dialog = next(window for window in Gtk.Window.list_toplevels()
+                      if isinstance(window, Gtk.MessageDialog) and window.get_visible())
+        links = [child for child in dialog.get_message_area().get_children()
+                 if isinstance(child, Gtk.LinkButton)]
+        seen.append((dialog.props.secondary_text, [link.get_uri() for link in links]))
+        dialog.response(Gtk.ResponseType.CLOSE)
+        return GLib.SOURCE_REMOVE
+
+    GLib.idle_add(inspect_dialog)
+    app.do_activate()
+
+    detail, links = seen[0]
+    assert f"{rolling}\nVersion 4 · Groups 1 · Projects 1 · Terminals 1 · Outside layout 1" in detail
+    assert f"{pre_v2}\nVersion 1 · Groups 0 · Projects 0 · Terminals 0 · Outside layout 0" in detail
+    assert str(invalid) not in detail
+    assert str(pipe) not in detail
+    assert links == [CONFIG_RECOVERY_URL]
+    assert {path: path.read_bytes() for path in paths} == original_bytes
+    assert set(directory.iterdir()) == original_names
+    assert stat.S_IMODE(directory.stat().st_mode) == 0o750
+
+
+def test_empty_workspace_add_project_uses_the_normal_folder_chooser(tmp_path, monkeypatch):
+    app = create_application()
+    app.config_path = tmp_path / "aterm" / "config.json"
+    folder = tmp_path / "Project folder"
+    folder.mkdir()
+    window = build_test_window(app)
+    app.window = window
+    choosers = []
+
+    class ChooseFolder:
+        def __init__(self, **kwargs):
+            choosers.append(kwargs)
+
+        def run(self):
+            return Gtk.ResponseType.ACCEPT
+
+        def get_filename(self):
+            return str(folder)
+
+        def destroy(self):
+            pass
+
+    monkeypatch.setattr(Gtk, "FileChooserNative", ChooseFolder)
+    window.show_all()
+    try:
+        blank = app.workspace.get_visible_child()
+        button = next(child for child in blank.get_children() if isinstance(child, Gtk.Button))
+        assert button.get_label() == "Add Project"
+        assert button.get_mapped()
+        button.clicked()
+        assert len(choosers) == 1
+        assert choosers[0]["action"] == Gtk.FileChooserAction.SELECT_FOLDER
+        assert wait_until(lambda: app.workspace.visible_project_id() is not None, iterate=iterate_gtk)
+        assert app.state.groups[0].projects[0].path == str(folder)
+        assert app.config_path.is_file()
+    finally:
+        window.destroy()
 
 
 def test_window_layout_is_nested_panes_with_navigator_and_workspace():

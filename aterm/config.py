@@ -10,6 +10,7 @@ import json
 import os
 import stat
 import threading
+from dataclasses import dataclass
 from pathlib import Path
 
 from aterm.atomicfile import write_atomic  # noqa: E402
@@ -21,6 +22,7 @@ from aterm.model import (
     Project,
     SESSION_PATTERN,
     Terminal,
+    iter_projects,
 )
 
 APP_DIR_NAME = "aterm"
@@ -352,21 +354,46 @@ def _backup_path(path: Path) -> Path:
     return path.with_name(path.name + ".bak")
 
 
-def valid_config_backup(path: Path) -> Path | None:
-    """Return the backup path when the current loader can read it."""
-    backup = _backup_path(path)
-    if not backup.is_file():
-        return None
-    try:
-        _load_config_bytes(backup, backup.read_bytes())
-    except (ConfigError, OSError):
-        return None
-    return backup
-
-
 def pre_migration_suffix(from_version: int) -> str:
     """Name the one-time backup for the schema being upgraded."""
     return f".pre-v{from_version + 1}"
+
+
+@dataclass(frozen=True)
+class ConfigBackup:
+    """A readable configuration copy and the records it would restore."""
+
+    path: Path
+    version: int
+    groups: int
+    projects: int
+    terminals: int
+    outside_layout: int
+
+
+def valid_config_backups(path: Path) -> list[ConfigBackup]:
+    """Describe readable recovery copies using the normal loader."""
+    paths = [_backup_path(path)]
+    paths.extend(
+        path.with_name(path.name + pre_migration_suffix(version))
+        for version in MIGRATIONS
+    )
+    backups = []
+    for backup in paths:
+        try:
+            fd = os.open(backup, os.O_RDONLY | os.O_NONBLOCK)
+            with os.fdopen(fd, "rb") as source:
+                if not stat.S_ISREG(os.fstat(fd).st_mode):
+                    continue
+                version, state = _load_config_bytes(backup, source.read())
+        except (ConfigError, OSError):
+            continue
+        projects = list(iter_projects(state))
+        backups.append(ConfigBackup(
+            backup, version, len(state.groups), len(projects),
+            sum(len(project.terminals) for project in projects), len(state.outside_layout),
+        ))
+    return backups
 
 
 def _load_config_bytes(
