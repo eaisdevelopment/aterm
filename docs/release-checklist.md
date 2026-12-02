@@ -58,8 +58,8 @@ map to plan physical keyboard and pointer checks and select regressions.
 - [ ] Obtain the release decision and run the documented
       [release command](../scripts/ops/README.md) against the verified commit
       on `main`. Confirm the release tag resolves to that commit.
-- [ ] Check the draft notes and verify the SHA-256 for the published source
-      archive. Attach the completed checklist and acceptance report.
-- [ ] Verify the published release and pinned installation instructions.
+- [ ] Verify the published notes and source archive SHA-256. Confirm the
+      completed checklist, acceptance report and pinned installation
+      instructions are available from the release.
 - [ ] Record the owner's sign-off for the rollback checkpoint and move
       `stable` with `scripts/ops/move-stable.sh`. Check the remote tag.

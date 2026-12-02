@@ -19,13 +19,21 @@ its own PR), then use it.
 | `wait-main-ci.sh [MIN]` | Wait for the CI run on origin/main's commit; exit 0 only on success |
 | `rebase-branch.sh WT [ONTO]` | Rebase a worktree's branch onto origin/main and push with lease; aborts and lists files on conflict |
 | `close-pr.sh N REASON` | Close a PR with a comment and delete its branch |
-| `release.sh VERSION EVIDENCE.json` | Check version, changelog, CI and acceptance evidence on the exact revision on main, then tag and publish the GitHub release |
-| `move-stable.sh VERSION` | Point `stable` at a released tag, after the owner's sign-off |
+| `release.sh VERSION EVIDENCE.json CHECKLIST.md` | Verify the exact main candidate, wait for the tag workflow, attach the completed evidence, and publish the draft |
+| `move-stable.sh VERSION` | Point `stable` at a published release after the owner's sign-off |
 
 All scripts source `_lib.sh`: they fail fast, address `eaisdevelopment/aterm`
 (override with `OPS_REPO`), and never switch the shared main checkout's branch.
 
-After the release PR merges, `release.sh X.Y.Z EVIDENCE.json` tags and publishes.
-The owner signs off the comprehension rows before `move-stable.sh X.Y.Z` moves
-`stable`. The [acceptance guide](../../tests/acceptance/README.md) describes the
-evidence file and the CI check.
+After the release PR merges, complete the [release checklist](../../docs/release-checklist.md)
+and obtain owner approval. Run `release.sh X.Y.Z EVIDENCE.json CHECKLIST.md`.
+The tag workflow validates the version and changelog, runs the tests, smoke
+and mutation checks, and creates the draft with a source archive and
+`SHA256SUMS`. The command verifies the archive checksum, attaches the evidence,
+and publishes the draft. The same command can resume an interrupted release
+on the same revision. If the tag workflow failed, resolve the failure and
+rerun it in GitHub Actions before retrying publication.
+
+After the owner approves moving the rollback checkpoint, run
+`move-stable.sh X.Y.Z`. The [acceptance guide](../../tests/acceptance/README.md)
+describes the evidence file and the CI check.
