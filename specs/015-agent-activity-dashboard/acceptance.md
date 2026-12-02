@@ -25,6 +25,12 @@ The [live trace](../../tests/acceptance/activity_dashboard_live.py) emits one
 JSON record per assertion. The [live tmux regression](../../tests/unit/test_live_activity.py)
 covers text classification and attachment lifecycle in the pytest suite.
 
+The trace also covers the opt-in **Slave driver** follow-up. It checks that
+monitoring is required, that the prompt and Enter reach only the intended pane
+after 600 seconds, and that the current focus and operator Enter timestamp stay
+the same. It exercises ordinary and bracketed paste, tmux history mode, and
+rearming the prompt after new text. Turning monitoring off clears the preference.
+
 ## Supporting evidence
 
 - Deep's VTE probe at `7725616` demonstrated absolute text range reads from a
