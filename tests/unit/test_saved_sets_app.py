@@ -12,8 +12,9 @@ import aterm.app as app_module
 from aterm.app import create_application
 from aterm.config import ConfigError, load_config, save_config
 from aterm.model import AppState, Group, MAX_OUTSIDE_LAYOUT, OutsideTerminal, Project, Terminal, find_project
+from aterm.recovery import RecoveryRow
 from aterm.sets import list_sets, save_set
-from aterm.tmux import Discovery
+from aterm.tmux import Discovery, SessionIdentity
 
 
 def _display_available() -> bool:
@@ -228,6 +229,63 @@ def test_layout_load_over_capacity_keeps_current_tabs_and_disk_state(tmp_path, m
     assert tab.destroyed == 0
     assert app.state is state
     assert app.config_path.read_bytes() == original
+
+
+@pytest.mark.parametrize("discovery", [
+    Discovery(True, {"aterm_t_unverified": False}),
+    Discovery(True, {}, complete=False),
+    Discovery(False, {}, error="unavailable"),
+])
+def test_saved_layout_is_only_a_hint_for_sessions_without_ownership(tmp_path, monkeypatch, discovery):
+    app = _app(tmp_path)
+    target = _state("Archived", "p_archived", "/tmp/archived")
+    target.groups[0].projects[0].terminals.append(Terminal("t_unverified", "Saved hint"))
+    saved = save_set(app.config_path, "Archive", target)
+    notices = []
+    monkeypatch.setattr(app_module.dialogs, "show_info", lambda *args: notices.append(args[-1]))
+
+    assert app.load_named_set(saved.id, discovery=discovery)
+
+    assert app.state.groups[0].projects[0].terminals == []
+    assert load_config(app.config_path).outside_layout == []
+    assert notices and "Recover Terminals" in notices[0]
+
+
+@pytest.mark.parametrize("change", ["dismissed", "layout replaced", "session replaced"])
+def test_recovery_discards_stale_or_dismissed_verification(tmp_path, monkeypatch, change):
+    state = _state()
+    entry = OutsideTerminal(Terminal("t_outside", "Outside"), "p_1", "One")
+    state.outside_layout.append(entry)
+    app = _app(tmp_path, state)
+    app.window = Gtk.Window()
+    app.tmux_path = "/test/tmux"
+    pending = []
+    monkeypatch.setattr(
+        app, "_run_background", lambda worker, callback, *args: pending.append((callback, args))
+    )
+    monkeypatch.setattr(app_module.dialogs, "show_info", lambda *_args: None)
+    original = app.config_path.read_bytes()
+    name = entry.terminal.session_name
+    identity = SessionIdentity(name, 10, 11, "$0")
+    try:
+        app.show_terminal_recovery()
+        pending.pop()
+        dialog = app._recovery_dialog
+        app._begin_recovery(RecoveryRow(name, "Outside", "Live", identity, "p_1"), "p_1")
+        callback, args = pending.pop()
+        if change == "dismissed":
+            dialog.destroy()
+        elif change == "layout replaced":
+            app._bump_generation()
+        future = Future()
+        future.set_result(change != "session replaced")
+        callback(future, *args)
+        assert app.config_path.read_bytes() == original
+        assert app.state.outside_layout == [entry]
+        assert not app.state.groups[0].projects[0].terminals
+        assert app._lifecycle_op is None
+    finally:
+        app.window.destroy()
 
 
 def test_load_failure_leaves_the_current_layout_untouched(

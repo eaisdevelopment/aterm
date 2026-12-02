@@ -12,6 +12,10 @@ Approved replacement for [spec 002 FR-4](../002-saved-sets/spec.md#functional-re
 
 > Loading replaces the visible groups, projects and terminals with the named layout. The same atomic configuration write keeps ownership records for omitted terminals whose sessions are live or unknown. After persistence succeeds, ATerm detaches the old VTE clients and reconciles the loaded layout on the dedicated tmux server.
 
+A saved layout entry can restore a terminal already owned by the current configuration. A fresh
+observation of absence also allows a saved entry to return as Ended. Live or unverified sessions
+with only a saved layout match still require Adopt.
+
 ## User stories
 
 ### US1 · Find and show a terminal from another layout

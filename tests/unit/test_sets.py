@@ -9,6 +9,7 @@ from aterm.sets import (
     list_sets,
     load_set,
     save_set,
+    saved_terminal_hints,
     sets_directory,
 )
 
@@ -69,6 +70,16 @@ def test_a_named_layout_snapshots_only_the_visible_hierarchy(tmp_path):
     assert set(json.loads(saved.path.read_text())) == {"name", "groups"}
     assert restored.groups == state.groups
     assert restored.outside_layout == []
+
+
+def test_saved_terminal_hints_require_agreement_between_layouts(tmp_path):
+    config = _config(tmp_path)
+    save_set(config, "First", _state(terminal_name="Agent"))
+    save_set(config, "Second", _state(terminal_name="Agent"))
+    assert saved_terminal_hints(config, {"aterm_t_1"}) == {"aterm_t_1": "Agent"}
+
+    save_set(config, "Third", _state(terminal_name="Renamed"))
+    assert saved_terminal_hints(config, {"aterm_t_1"}) == {}
 
 
 def test_saving_the_same_name_overwrites_the_same_file(tmp_path):

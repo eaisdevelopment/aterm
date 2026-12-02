@@ -10,6 +10,7 @@ from aterm.tmux import (
     attach_session_argv,
     create_session_argv,
     descendant_commands,
+    discover_recovery_sessions,
     discover_sessions,
     ensure_server_options,
     ergonomics_options_argv,
@@ -29,6 +30,7 @@ from aterm.tmux import (
     run_metadata,
     safety_options_argv,
     session_gone,
+    verify_recovery_session,
 )
 
 TMUX = "/home/dev/.local/bin/tmux"
@@ -344,6 +346,37 @@ def test_discover_sessions_malformed_lines_are_ignored():
     assert discovery.sessions == {"aterm_t_1": False}
     assert not discovery.complete
     assert not discovery.definitely_ended("aterm_t_missing")
+
+
+def test_recovery_checks_the_exact_live_session_and_creation_identity():
+    row = f"{NAME}\t0\t1234\t5678\t$4\n"
+    commands = []
+
+    def run(argv):
+        commands.append(argv)
+        return CommandResult(0, row, "")
+
+    observed = discover_recovery_sessions(TMUX, run)
+    assert observed.complete
+    assert observed.is_live(NAME)
+    assert verify_recovery_session(TMUX, observed.identities[NAME], run)
+    assert commands[0][:5] == [TMUX, "-L", "aterm", "list-sessions", "-F"]
+    assert commands[1][0:7] == [TMUX, "-L", "aterm", "display-message", "-p", "-t", f"={NAME}:"]
+
+    for different in (row.replace("1234", "1235"), row.replace("$4", "$5"), row.replace("\t0\t", "\t1\t")):
+        assert not verify_recovery_session(
+            TMUX, observed.identities[NAME], lambda _: CommandResult(0, different, "")
+        )
+
+
+def test_duplicate_or_malformed_recovery_rows_cannot_prove_absence():
+    row = f"{NAME}\t0\t1234\t5678\t$4\n"
+    result = discover_recovery_sessions(
+        TMUX, lambda _: CommandResult(0, row + row + "malformed\n", "")
+    )
+
+    assert NAME not in result.identities
+    assert not result.definitely_ended("aterm_t_missing")
 
 
 def test_list_panes_argv_names_the_exact_pane():

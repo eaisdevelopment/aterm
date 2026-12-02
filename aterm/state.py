@@ -87,6 +87,30 @@ class StateStore:
             if discovery is None or not discovery.definitely_ended(entry.terminal.session_name)
         ]
 
+    def owned_session_names(self) -> set[str]:
+        """Identify every session with a durable record in this configuration."""
+        return {
+            terminal.session_name
+            for project in iter_projects(self.layout)
+            for terminal in project.terminals
+        } | {entry.terminal.session_name for entry in self.layout.outside_layout}
+
+    def exclude_unverified_load_records(
+        self, target: AppState, discovery: Discovery | None,
+    ) -> int:
+        """A saved record can restore a tab only with ownership or verified absence."""
+        owned = self.owned_session_names()
+        omitted = 0
+        for project in iter_projects(target):
+            allowed = [
+                terminal for terminal in project.terminals
+                if terminal.session_name in owned
+                or (discovery is not None and discovery.definitely_ended(terminal.session_name))
+            ]
+            omitted += len(project.terminals) - len(allowed)
+            project.terminals = allowed
+        return omitted
+
     def outside_after_load(
         self, target: AppState, discovery: Discovery | None,
     ) -> list[OutsideTerminal]:

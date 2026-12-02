@@ -11,7 +11,7 @@ import re
 import shutil
 import subprocess
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable, Iterable
 
 from aterm.model import SESSION_PATTERN
@@ -72,6 +72,16 @@ class HistoryPane:
 
 
 @dataclass(frozen=True)
+class SessionIdentity:
+    """The identity observed for an existing session on the dedicated server."""
+
+    name: str
+    created: int
+    server_pid: int
+    session_id: str
+
+
+@dataclass(frozen=True)
 class Discovery:
     """Result of a read-only session discovery."""
 
@@ -79,6 +89,7 @@ class Discovery:
     sessions: dict[str, bool]  # session name -> pane_dead
     error: str | None = None
     complete: bool = True
+    identities: dict[str, SessionIdentity] = field(default_factory=dict)
 
     def is_live(self, session_name: str) -> bool:
         return (
@@ -723,6 +734,67 @@ def discover_sessions(
         f"list-sessions exited {result.returncode}"
     )
     return Discovery(False, {}, detail)
+
+
+_RECOVERY_FORMAT = "#{session_name}\t#{pane_dead}\t#{session_created}\t#{pid}\t#{session_id}"
+
+
+def _read_recovery_row(line: str) -> tuple[SessionIdentity, bool]:
+    name, dead, created, pid, session_id = line.split("\t")
+    if not name or dead not in ("0", "1") or not re.fullmatch(r"\$[0-9]+", session_id):
+        raise ValueError("invalid tmux session identity")
+    identity = SessionIdentity(name, int(created), int(pid), session_id)
+    if identity.created <= 0 or identity.server_pid <= 0:
+        raise ValueError("invalid tmux session identity")
+    return identity, dead == "1"
+
+
+def discover_recovery_sessions(
+    tmux_path: str, run: Callable[..., CommandResult] | None = None,
+) -> Discovery:
+    """Read liveness and creation identity together in one tmux request."""
+    runner = run_metadata if run is None else run
+    result = runner([tmux_path, "-L", TMUX_SERVER, "list-sessions", "-F", _RECOVERY_FORMAT])
+    if result.returncode != 0:
+        if is_no_server(result.returncode, result.stderr):
+            return Discovery(False, {})
+        return Discovery(False, {}, result.stderr.strip() or "tmux could not list sessions")
+
+    sessions: dict[str, bool] = {}
+    identities: dict[str, SessionIdentity] = {}
+    complete = bool(result.stdout.strip()) and not result.stderr.strip()
+    for line in result.stdout.splitlines():
+        try:
+            identity, dead = _read_recovery_row(line)
+        except ValueError:
+            complete = False
+            continue
+        if identity.name in sessions:
+            complete = False
+            identities.pop(identity.name, None)
+            continue
+        sessions[identity.name] = dead
+        identities[identity.name] = identity
+    return Discovery(True, sessions, complete=complete, identities=identities)
+
+
+def verify_recovery_session(
+    tmux_path: str, identity: SessionIdentity, run: Callable[..., CommandResult] | None = None,
+) -> bool:
+    """Check the exact session a recovery action was offered for."""
+    _validate_session_name(identity.name)
+    runner = run_metadata if run is None else run
+    result = runner([
+        tmux_path, "-L", TMUX_SERVER, "display-message", "-p",
+        "-t", "=" + identity.name + ":", _RECOVERY_FORMAT,
+    ])
+    if result.returncode != 0 or result.stderr.strip():
+        return False
+    try:
+        actual, dead = _read_recovery_row(result.stdout.rstrip("\r\n"))
+    except ValueError:
+        return False
+    return not dead and actual == identity
 
 
 class AsyncRunner:
