@@ -65,21 +65,21 @@ work. Milestone criterion numbers below follow the roadmap's order.
 | STB-12 | Save safety residual: File Info lines, ownership check and unwritable-directory message | — | Merged at `563e914`. All 50 focused viewer and save-safety tests passed. [#65](https://github.com/eaisdevelopment/aterm/pull/65) |
 | ARC-05 | Persistence hygiene residual: write-target resolver, umask, tightening the config dir, dead code | — | The owner approved the write-target rules recorded below. |
 | QLT-04 | Smoke test residual: seeded attach, SIGKILL with the same pane PID, and relaunch-reattach; broader live suite | QLT-02 | Merged at `6131242`. SIGKILL and reattachment passed on X11, native Wayland and [CI](https://github.com/eaisdevelopment/aterm/actions/runs/46925628303). [#64](https://github.com/eaisdevelopment/aterm/pull/64) |
-| QLT-05 | Fatal criticals, deterministic waits and shared fixtures (pyflakes linter done) | QLT-01 | Verify scope and completion against the roadmap. |
+| QLT-05 | Fatal criticals, deterministic waits and shared fixtures (pyflakes linter done) | QLT-01 | Merged at `00d9010`. Both CI jobs passed, with GTK criticals fatal in the suite. Isolated X11 and native Wayland dashboard and restart checks also passed. [#69](https://github.com/eaisdevelopment/aterm/pull/69) |
 | QLT-06 | Per-row pinned evidence fields and a generated verification report | — | Release verifier and CI in [#67](https://github.com/eaisdevelopment/aterm/pull/67). |
 | QLT-51 | Measurement track at 12, 24 and 48 sessions, baseline vs candidate | QLT-01 | Verify scope and completion against the roadmap. |
-| PRF-01 | Keystroke cost independent of file size, against the snapshot undo | STB-11, STB-06 | Verify scope and completion against the roadmap. |
+| PRF-01 | Keystroke cost independent of file size, against the snapshot undo | STB-11, STB-06 | Merged at `cd4e0d4`. The focused viewer suite passed and the 20,000- and 200,000-line measurements record the coalesced edit behavior. [Measurements](../../tests/acceptance/prf01-results.md), [#70](https://github.com/eaisdevelopment/aterm/pull/70) |
 | PRF-02 | Linear, batched file-tree fill with a row cap | — | Verify scope and completion against the roadmap. |
 | PRF-03 | Grid reflow only on shape change, with a visible focus ring and label on the active tile | — | Verify scope and completion against the roadmap. |
-| UX-12 | Terminal state on tab labels, navigator rows and the window title (attention tier 1) | ARC-02 | Verify scope and completion against the roadmap. |
-| UX-13 | Project identity: refuse duplicate paths and disambiguate same-name projects | — | Verify scope and completion against the roadmap. |
-| ARC-02 | Id-keyed StateStore with in-place rollback and TerminalState events | ARC-50, ARC-01, QLT-02 | Verify scope and completion against the roadmap. |
-| ARC-04 | Display-free SessionService | ARC-02, STB-06, STB-07 | Verify scope and completion against the roadmap. |
-| FEAT-01 | Chord policy with its named exception, the D8 real-keyboard row and F10 cleared inside a VTE (D-05) | — | D-05(2) approved. The policy and D8 evidence requirements are in [spec 008](../../specs/008-terminal-switcher/spec.md). The F10 change merged with X11 and native Wayland checks in [#79](https://github.com/eaisdevelopment/aterm/pull/79). |
-| FEAT-02 | Cross-project switcher 'Go to Terminal...' on Ctrl+Shift+P (D-05) | FEAT-01, ARC-02, UX-13 | [Spec 008](../../specs/008-terminal-switcher/spec.md) proposes the scope, focus behavior and fixed four-keystroke rule. D-05(1) pending. |
-| FEAT-03 | Spec 009 history route: Shift+PgUp first, then the wheel (D-06) | RSH-01, STB-08, QLT-02, FEAT-01, SEC-13 | [Spec 009](../../specs/009-tmux-history/spec.md) records the approved H1 scope and constitution II and §5.3 amendments. A private tmux probe verified paging and exit at the live bottom. Native input verification follows implementation. |
+| UX-12 | Terminal state on tab labels, navigator rows and the window title (attention tier 1) | ARC-02 | Merged at `701996b`. State labels and dashboard checks passed on X11 and native Wayland. The owner comprehension row remains a release-candidate check. [#80](https://github.com/eaisdevelopment/aterm/pull/80) |
+| UX-13 | Project identity: refuse duplicate paths and disambiguate same-name projects | — | Merged at `879747d`. Duplicate path handling and name disambiguation passed targeted X11 and native Wayland checks. [#78](https://github.com/eaisdevelopment/aterm/pull/78) |
+| ARC-02 | Id-keyed StateStore with in-place rollback and TerminalState events | ARC-50, ARC-01, QLT-02 | Merged at `e8d16b3`. Rollback, lifecycle and identity checks passed. Isolated dashboard tests and restart passed on X11 and native Wayland. [#72](https://github.com/eaisdevelopment/aterm/pull/72) |
+| ARC-04 | Display-free SessionService | ARC-02, STB-06, STB-07 | Merged at `1edd872`. The branch passed 57 focused checks and SIGKILL with the same pane and PID on X11 and native Wayland. [#76](https://github.com/eaisdevelopment/aterm/pull/76) |
+| FEAT-01 | Chord policy with its named exception, the D8 real-keyboard row and F10 cleared inside a VTE (D-05) | — | Merged at `e1ec460`. F10 reached focused VTE and stayed a GTK menu key elsewhere on X11 and native Wayland. D8 remains in the release-candidate checks. [#79](https://github.com/eaisdevelopment/aterm/pull/79) |
+| FEAT-02 | Cross-project switcher 'Go to Terminal...' on Ctrl+Shift+P (D-05) | FEAT-01, ARC-02, UX-13 | Spec 008 is proposed for D-05(1), with implementation pending the owner decision. [#77](https://github.com/eaisdevelopment/aterm/pull/77) |
+| FEAT-03 | Spec 009 history route: Shift+PgUp first, then the wheel (D-06) | RSH-01, STB-08, QLT-02, FEAT-01, SEC-13 | [Spec 009](../../specs/009-tmux-history/spec.md) and the keyboard route merged in [#81](https://github.com/eaisdevelopment/aterm/pull/81) and [#82](https://github.com/eaisdevelopment/aterm/pull/82). The wheel route merged at `1c26522` after 55 focused tests plus 50 X11 and 64 native Wayland checks, including Vim, htop, clipboard and the activity clock. [#83](https://github.com/eaisdevelopment/aterm/pull/83) |
 | QLT-09 | Acceptance table amendments beyond the comprehension rows: daily-loop rows and an Orca row (D-08) | QLT-50, QLT-06 | Verify scope and completion against the roadmap. |
-| RSH-02 | BEL check (code-free) before the attention decision (D-04) | — | Probe recorded. Follow up on the D-04 decision. [Evidence](../../tests/acceptance/rsh02-bel.md) |
+| RSH-02 | BEL check (code-free) before the attention decision (D-04) | — | Recorded agent versions and settings, BEL counts from a replayed terminal workload, tmux flags across attach and native Wayland urgency. Claude's opt-in completion was unverified at the usage limit. The owner decided D-04(a) and (b) on 2026-12-02. [Evidence](../../tests/acceptance/rsh02-bel.md) |
 | DOC-50 | Draft spec 010 'Terminal ownership and recovery' for the owner (D-07) | ARC-01 | [Spec 010](../../specs/010-terminal-ownership/spec.md), plan and tasks cover the FR-4 amendment, schema bump and same-pane acceptance. Spec Kit analysis mapped 13 requirements and acceptance criteria to nine tasks. The owner approved D-07(b) on 2026-12-02. [#75](https://github.com/eaisdevelopment/aterm/pull/75) |
 | UX-11 | Clipboard contract changes: Ctrl+Shift+C copies; stale-selection clearing only if approved (D-12) | RSH-01, FEAT-01 | Verify scope and completion against the roadmap. |
 | REL-03 | 0.3.0 release gate | REL-01, REL-08, ARC-01, STB-12, ARC-05, QLT-04, QLT-05, QLT-06, ARC-02, ARC-04, UX-12, PRF-01, DOC-50, RSH-02 | Verify scope and completion against the roadmap. |
@@ -87,12 +87,12 @@ work. Milestone criterion numbers below follow the roadmap's order.
 | Exit criterion | Requirement | Evidence or next action |
 | --- | --- | --- |
 | H1.1 | Remaining Phase C/D work | Audit against the full criterion in the roadmap. |
-| H1.2 | D-07(a) and move-only extraction | Audit against the full criterion in the roadmap. |
-| H1.3 | Consistent terminal state | Audit against the full criterion in the roadmap. |
-| H1.4 | Approved terminal switcher and D8 | Audit against the full criterion in the roadmap. |
-| H1.5 | Spec 009 history route | Audit against the full criterion in the roadmap. |
-| H1.6 | Spec 010 proposal | DOC-50 and Spec Kit coverage verified. The owner approved D-07(b) for 0.4.0 on 2026-12-02. Integration pending. |
-| H1.7 | BEL check and D-04 decision | Audit against the full criterion in the roadmap. |
+| H1.2 | D-07(a) and move-only extraction | D-07(a) is recorded. StateStore and SessionService merged with rollback and same-pane evidence. [#72](https://github.com/eaisdevelopment/aterm/pull/72), [#76](https://github.com/eaisdevelopment/aterm/pull/76) |
+| H1.3 | Consistent terminal state | State indicators merged with X11 and native Wayland evidence. Re-run the release-candidate comprehension row. [#80](https://github.com/eaisdevelopment/aterm/pull/80) |
+| H1.4 | Approved terminal switcher and D8 | D8 policy and F10 merged. Terminal switcher implementation awaits D-05(1). [#77](https://github.com/eaisdevelopment/aterm/pull/77), [#79](https://github.com/eaisdevelopment/aterm/pull/79) |
+| H1.5 | Spec 009 history route | Both routes merged with X11 and native Wayland evidence. Verify both again on the release candidate. [#82](https://github.com/eaisdevelopment/aterm/pull/82), [#83](https://github.com/eaisdevelopment/aterm/pull/83) |
+| H1.6 | Spec 010 proposal | DOC-50 and Spec Kit coverage verified. The owner approved D-07(b) for 0.4.0 on 2026-12-02. [Spec 010 merged](https://github.com/eaisdevelopment/aterm/pull/75) at `2e36e20`. |
+| H1.7 | BEL check and D-04 decision | BEL research recorded. The owner deferred Bell and approved persistent manual marks. [Evidence](../../tests/acceptance/rsh02-bel.md) |
 | H1.8 | 0.3.0 release gates and measurements | Audit against the full criterion in the roadmap. |
 
 ## H2 · Improve the monitoring workspace (0.4.0)
@@ -100,8 +100,8 @@ work. Milestone criterion numbers below follow the roadmap's order.
 | Task | Deliverable | Depends on | Evidence or next action |
 | --- | --- | --- | --- |
 | FEAT-09 | Spec 010: outside-layout records and the recovery surface (D-07) | DOC-50, ARC-01, ARC-04, STB-07, STB-10 | Verify scope and completion against the roadmap. |
-| FEAT-08 | Spec 007 attention list with jump-to-next, sources chosen by D-04 after the BEL check | UX-12, FEAT-01, RSH-02 | Verify scope and completion against the roadmap. |
-| FEAT-07 | Spec 007 Bell source: bell badges labeled 'Bell' (D-04) | FEAT-08, RSH-02 | Verify scope and completion against the roadmap. |
+| FEAT-08 | Spec 007 attention list with jump-to-next, sources chosen by D-04 after the BEL check | UX-12, FEAT-01, RSH-02 | D-04(b) approves the manual Marked source and jump-to-next in 0.4.0. A mark stays until explicitly cleared. Record this scope in spec 007 before implementation. |
+| FEAT-07 | Spec 007 Bell source: bell badges labeled 'Bell' (D-04) | FEAT-08, RSH-02 | Owner-deferred on 2026-12-02 under D-04(a), including the Bell source for jump-to-next. Reopen after a daily-use trial shows a benefit. |
 | RSH-04 | Attention operator trial | FEAT-08 | Verify scope and completion against the roadmap. |
 | RSH-03 | Switcher return-pattern trial | FEAT-02 | Verify scope and completion against the roadmap. |
 | FEAT-10 | Ended-terminal cleanup, explicit 'New terminal here' and an honest reconnect summary (D-11) | STB-07, UX-12 | Verify scope and completion against the roadmap. |
@@ -158,7 +158,7 @@ work. Milestone criterion numbers below follow the roadmap's order.
 | D-01 | (a), (b) and (c) decided 2026-11-30 (owner answers first_release and rollback). (d) is pending: the sign-off that moves stable, and the confirmation of the version mapping, are recorded when the 0.2.1 gate passes. Owner separately approved the 0.2.2 stable checkpoint on 2026-12-02. |
 | D-02 | Decided 2026-11-30; ships copy-only in 0.2.1 (UX-50). |
 | D-03 | Decided 2026-11-30; ships in 0.2.1 (STB-10). Two sub-questions (unknown-liveness presentation; gate scoring of Load Without Saving) open for the owner before the 0.2.1 release run. |
-| D-04 | (a) and (b) at the first decision session after RSH-02 is recorded, or between sessions once it is; (c) after (a) ships; (d) revised 2026-12-02. |
+| D-04 | Owner decision, 2026-12-02. (a) Defer Bell badges and BEL-based jump-to-next until a daily-use trial shows they help. (b) Approve manual Marked flags and jump-to-next for 0.4.0. Viewing leaves the mark in place until the operator clears it. (c) Desktop alerts remain deferred until the Bell source ships. (d) The owner approved opt-in text-recency and Enter timing under spec 015 on 2026-12-02. [BEL evidence](../../tests/acceptance/rsh02-bel.md) |
 | D-05 | (2) decided 2026-11-30; (1) when spec 008 is ready (December 2026 session, or between sessions). |
 | D-06 | (a) Approved 2026-11-30. [Spec 009](../../specs/009-tmux-history/spec.md) covers the H1 keyboard and wheel routes after the RSH-01 result. [Constitution II](../../.specify/memory/constitution.md#ii-tmux-owns-terminal-lifetime-the-gui-only-attaches) uses the next minor version, 2.4.0. [MVP §5.3](../specification/ATerm_MVP_Specification.md#53-interactive-behaviour) covers bounded tmux history. (b) Ctrl+B remains the prefix under the existing parked decision. |
 | D-07 | (a) The owner approved keeping outside-layout records on 2026-11-30. (b) The owner approved spec 010 for 0.4.0 on 2026-12-02, including the recovery surface under constitution principle I, the spec 002 FR-4 amendment, the schema version bump and the limit of 256 outside-layout records. [Spec 010](../../specs/010-terminal-ownership/spec.md) |
@@ -170,3 +170,7 @@ work. Milestone criterion numbers below follow the roadmap's order.
 | D-13 | (a) decided 2026-11-30. (b) proposed; for confirmation at the 0.2.1 sign-off or the December 2026 session. |
 | D-14 | (a1), (a2) and (c) before the 0.2.2 tag; (b) by the March 2027 backstop |
 | ARC-05 | Owner approval on 2026-12-02. Config and saved layout writes replace the named file entry. The viewer follows the target of a link the operator explicitly opens or chooses for Save As. This supersedes the roadmap's shared symlink resolver for persistence. |
+
+## Follow-on workflow work
+
+After the ATerm 1.0 delivery goal, integrate [JevMCP](https://github.com/eaisdevelopment/jevmcp) into the PDLC and SDLC runbooks. Set project scope and adopt it in task review, spec drift, code audit and CI triage.

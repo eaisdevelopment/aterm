@@ -19,14 +19,14 @@ for n in "$@"; do
   base=$(gh pr view "$n" -R "$OPS_REPO" --json baseRefName --jq .baseRefName)
   [ "$base" = main ] || { echo "#$n targets $base, not main: retarget or merge its base first"; exit 2; }
 
+  sha=$(gh pr view "$n" -R "$OPS_REPO" --json headRefOid --jq .headRefOid)
   mergeable=$(pr_mergeable "$n")
   # Wait (up to 15 min) while CI is still pending or has not registered yet.
-  ci=$(pr_ci "$n")
+  ci=$(pr_ci "$n" "$sha")
   for _ in $(seq 1 60); do
-    case "$ci" in ""|*PENDING*|*IN_PROGRESS*|*QUEUED*|*EXPECTED*) sleep 15; ci=$(pr_ci "$n");; *) break;; esac
+    case "$ci" in ""|*PENDING*|*IN_PROGRESS*|*QUEUED*|*EXPECTED*) sleep 15; ci=$(pr_ci "$n" "$sha");; *) break;; esac
   done
   # The SDLC gate: acodex must have passed this exact head (scripts/ops/qa-pass.sh).
-  sha=$(gh pr view "$n" -R "$OPS_REPO" --json headRefOid --jq .headRefOid)
   qa=$(gh api "repos/$OPS_REPO/commits/$sha/status" \
     --jq '[.statuses[] | select(.context == "qa/acodex")][0].state // "missing"')
   echo "#$n ($head @ ${sha:0:7}): $mergeable, CI $ci, qa/acodex $qa"
