@@ -9,7 +9,7 @@ its own PR), then use it.
 | `pr-status.sh` | Open PRs with head → base, mergeability and CI |
 | `merge-prs.sh N...` | Merge PRs in order; stop at the first that is not MERGEABLE with all CI green and a `qa/acodex` PASS on its head; retarget PRs stacked on a merged branch to main |
 | `qa-pass.sh PR SHA REPORT` | Record acodex's PASS as the `qa/acodex` status on the exact head acodex tested; refused if the PR moved since |
-| `protect-main.sh` | Make GitHub require `test`, `launch` and `qa/acodex` on main, admins included, so no session can merge untested work |
+| `protect-main.sh` | Make GitHub require `test`, `launch`, `wayland` and `qa/acodex` on main, including for admins |
 | `retarget-pr.sh N BASE` | Change a PR's base through the REST API (`gh pr edit --base` fails here) |
 | `trial-merge.sh [--test] BRANCH...` | Merge branches onto origin/main in a throwaway worktree, report conflicts, and optionally run the suite as CI does |
 | `watch-remote.sh [MIN]` | Wait until a branch or the PR list changes on origin |

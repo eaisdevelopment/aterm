@@ -42,7 +42,7 @@ fi
 
 bus=(dbus-run-session --config-file=tests/acceptance/isolated-session.conf --)
 "${bus[@]}" python3 tests/acceptance/window_probe.py
-"${bus[@]}" python3 -m pytest -q --junitxml="$run/pytest.xml"
+"${bus[@]}" python3 -m pytest -q --basetemp="$run/pytest" --junitxml="$run/pytest.xml"
 
 python3 - "$run/pytest.xml" <<'PY'
 import sys
