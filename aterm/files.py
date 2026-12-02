@@ -28,6 +28,12 @@ KIND_SYMLINK = "symlink"
 KIND_ERROR = "error"
 KIND_LOADING = "loading"
 KIND_PLACEHOLDER = "placeholder"
+KIND_MORE = "more"
+
+DIRECTORY_ROW_LIMIT = 2_000
+ROWS_PER_BATCH = 500
+# A directory can add a placeholder row. Reserve one row for the cap notice.
+ENTRIES_PER_BATCH = (ROWS_PER_BATCH - 1) // 2
 
 _EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="aterm-files")
 
@@ -80,8 +86,8 @@ class FileTree(Gtk.ScrolledWindow):
         self._submit = submit or _EXECUTOR.submit
         self._generation = 0
         self._token_counter = 0
-        self._root: str | None = None
         self._restoring_expansion = False
+        self.connect("destroy", self._on_destroy)
 
         self.store = Gtk.TreeStore(str, str, str, int)
         self.view = Gtk.TreeView(model=self.store)
@@ -101,82 +107,105 @@ class FileTree(Gtk.ScrolledWindow):
 
     def set_root(self, path: str | None) -> None:
         self._generation += 1
-        self._root = path
         self.store.clear()
         if not path:
             return
         self.store.append(None, ["Loading…", "", KIND_LOADING, 0])
         self._submit_scan(self._generation, path, None, None)
 
+    def _on_destroy(self, _widget) -> None:
+        self._generation += 1
+
     def _submit_scan(
         self,
         generation: int,
         path: str,
-        parent_path: str | None,
+        parent: Gtk.TreeRowReference | None,
         token: int | None,
+        *,
+        show_all: bool = False,
     ) -> None:
         future = self._submit(lambda: scan_directory(path))
         future.add_done_callback(
             lambda completed: GLib.idle_add(
-                self._apply_scan,
-                generation,
-                path,
-                parent_path,
-                token,
-                completed,
+                self._apply_scan, generation, path, parent, token, show_all, completed
             )
         )
+
+    def _current_parent(
+        self, parent: Gtk.TreeRowReference | None, token: int | None
+    ) -> Gtk.TreeIter | None:
+        if parent is None or (path := parent.get_path()) is None:
+            return None
+        model_iter = self.store.get_iter(path)
+        if self.store.get_value(model_iter, COL_TOKEN) == token:
+            return model_iter
+        return None
 
     def _apply_scan(
         self,
         generation: int,
         path: str,
-        parent_path: str | None,
+        parent: Gtk.TreeRowReference | None,
         token: int | None,
+        show_all: bool,
         future,
     ) -> bool:
         if generation != self._generation:
-            return False
+            return GLib.SOURCE_REMOVE
+        parent_iter = self._current_parent(parent, token)
+        if parent is not None and parent_iter is None:
+            return GLib.SOURCE_REMOVE
 
-        parent_iter = None
-        if parent_path is not None:
-            parent_iter = self._find_iter(parent_path)
-            if parent_iter is None:
-                return False
-            if (
-                token is not None
-                and self.store.get_value(parent_iter, COL_TOKEN) != token
-            ):
-                return False
+        node_path = self.store.get_path(parent_iter) if parent_iter is not None else None
+        was_expanded = node_path is not None and self.view.row_expanded(node_path)
+        if parent_iter is None:
+            self.store.clear()
+        else:
+            self._clear_children(parent_iter)
 
         try:
             entries = future.result()
         except Exception as exc:  # noqa: BLE001
-            if parent_iter is None:
-                self.store.clear()
-            else:
-                self._clear_children(parent_iter)
-            self.store.append(
-                parent_iter, [f"⚠ {exc}", "", KIND_ERROR, 0]
-            )
-            return False
+            self.store.append(parent_iter, [f"⚠ {exc}", "", KIND_ERROR, 0])
+            self._restore_expansion(node_path, was_expanded)
+            return GLib.SOURCE_REMOVE
 
-        if parent_iter is None:
-            self.store.clear()
-        else:
-            node_path = self.store.get_path(parent_iter)
-            was_expanded = self.view.row_expanded(node_path)
-            self._clear_children(parent_iter)
-            self._populate(parent_iter, entries)
-            if was_expanded and self.store.iter_n_children(parent_iter):
-                self._restoring_expansion = True
-                try:
-                    self.view.expand_row(node_path, False)
-                finally:
-                    self._restoring_expansion = False
-            return False
-        self._populate(parent_iter, entries)
-        return False
+        limit = len(entries) if show_all else min(len(entries), DIRECTORY_ROW_LIMIT)
+        position = 0
+
+        def fill() -> bool:
+            nonlocal position
+            if generation != self._generation:
+                return GLib.SOURCE_REMOVE
+            current_parent = self._current_parent(parent, token)
+            if parent is not None and current_parent is None:
+                return GLib.SOURCE_REMOVE
+            end = min(position + ENTRIES_PER_BATCH, limit)
+            self._populate(current_parent, entries[position:end])
+            position = end
+            if position < limit:
+                return GLib.SOURCE_CONTINUE
+            if limit < len(entries):
+                self.store.append(current_parent, [
+                    f"{len(entries) - limit:,} more (show all)", path, KIND_MORE, 0
+                ])
+            return GLib.SOURCE_REMOVE
+
+        batches_remain = fill()
+        self._restore_expansion(node_path, was_expanded)
+        if batches_remain:
+            GLib.idle_add(fill)
+        return GLib.SOURCE_REMOVE
+
+    def _restore_expansion(self, node_path: Gtk.TreePath | None, was_expanded: bool) -> None:
+        if not was_expanded:
+            return
+        self._restoring_expansion = True
+        try:
+            self.view.expand_row(node_path, False)
+        finally:
+            self._restoring_expansion = False
 
     def _populate(self, parent_iter, entries: list[FileEntry]) -> None:
         for entry in entries:
@@ -199,13 +228,16 @@ class FileTree(Gtk.ScrolledWindow):
             return
         if self.store.get_value(model_iter, COL_KIND) != KIND_DIR:
             return
+        self._scan_child(model_iter)
+
+    def _scan_child(self, model_iter: Gtk.TreeIter, *, show_all: bool = False) -> None:
         node_path = self.store.get_value(model_iter, COL_PATH)
         self._token_counter += 1
         token = self._token_counter
         self.store.set_value(model_iter, COL_TOKEN, token)
-        # Keep the existing placeholder/children while the scan runs. Removing
-        # them inside row-expanded makes GTK collapse the row immediately.
-        self._submit_scan(self._generation, node_path, node_path, token)
+        parent = Gtk.TreeRowReference.new(self.store, self.store.get_path(model_iter))
+        # Keep the placeholder and previous children until the scan returns.
+        self._submit_scan(self._generation, node_path, parent, token, show_all=show_all)
 
     def _expand_directory(self, path) -> None:
         if not self.view.row_expanded(path):
@@ -231,6 +263,13 @@ class FileTree(Gtk.ScrolledWindow):
             self._on_open_file(node_path)
         elif kind == KIND_DIR:
             self._expand_directory(path)
+        elif kind == KIND_MORE:
+            parent = self.store.iter_parent(model_iter)
+            if parent is None:
+                self._generation += 1
+                self._submit_scan(self._generation, node_path, None, None, show_all=True)
+            else:
+                self._scan_child(parent, show_all=True)
 
     def _clear_children(self, model_iter) -> None:
         while True:
@@ -238,17 +277,3 @@ class FileTree(Gtk.ScrolledWindow):
             if child is None:
                 break
             self.store.remove(child)
-
-    def _find_iter(self, path: str):
-        def walk(parent):
-            model_iter = self.store.iter_children(parent)
-            while model_iter is not None:
-                if self.store.get_value(model_iter, COL_PATH) == path:
-                    return model_iter
-                found = walk(model_iter)
-                if found is not None:
-                    return found
-                model_iter = self.store.iter_next(model_iter)
-            return None
-
-        return walk(None)
