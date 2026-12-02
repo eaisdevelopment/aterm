@@ -64,8 +64,8 @@ The MVP product is exactly the required capabilities of §1.1 as detailed by the
 behaviours in §3–§8: named groups, directory-backed projects, independent terminal tabs per
 project, session survival across tab and project switches and across GUI exit or kill,
 reconnection on restart, read-only text viewing with automatic reload, standard clipboard
-interaction, the operator-enabled terminal activity dashboard in spec 015, and terminal
-ownership and recovery across layout loads in spec 010.
+interaction, the operator-enabled terminal activity dashboard in spec 015, terminal
+ownership and recovery in spec 010, and operator-set terminal marks in spec 007.
 
 - A capability, control, setting, workflow, or code path without authority in §1.1, the
   required behaviours in §3–§8, or an explicitly approved specification MUST NOT be
@@ -87,6 +87,8 @@ ownership and recovery across layout loads in spec 010.
   the configured schema's limit of 256. The operator can show a retained terminal or explicitly
   adopt an existing session on ATerm's dedicated server. Recovery persists the chosen project
   association before attachment. Bulk close applies to the current visible layout.
+- Terminal marks represent the operator's choices. Marking and clearing update terminal metadata.
+  Listing and visiting marks use the visible layout and existing terminal tabs.
 - Build only on the agreed stack and components. MUST NOT add a second terminal backend, a
   plugin or extension system, an alternate configuration store, a database server, a
   portability layer, or an abstraction justified only by hypothetical future platforms.
@@ -341,4 +343,4 @@ integrated desktop session. (§6, §10, §11)
 - **Ratification**: amendments are ratified when merged with an updated version line. The
   current version is the authority for the next Constitution Check.
 
-**Version**: 2.5.0 | **Ratified**: 2026-11-27 | **Last Amended**: 2026-12-02
+**Version**: 2.6.0 | **Ratified**: 2026-11-27 | **Last Amended**: 2026-12-02

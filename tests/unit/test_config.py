@@ -362,7 +362,7 @@ def test_activity_switch_rejects_non_boolean_config_values(tmp_path):
 def test_outside_ownership_is_persisted_with_activity_preferences(tmp_path):
     path = tmp_path / "config.json"
     state = _state()
-    retained = Terminal("t_outside", "Agent", monitor_activity=True, slave_driver=True)
+    retained = Terminal("t_outside", "Agent", monitor_activity=True, slave_driver=True, marked=True)
     state.outside_layout.append(OutsideTerminal(retained, "p_original", "Original"))
 
     save_config(path, state)
@@ -374,6 +374,7 @@ def test_outside_ownership_is_persisted_with_activity_preferences(tmp_path):
         "session_name": "aterm_t_outside",
         "monitor_activity": True,
         "slave_driver": True,
+        "marked": True,
         "project_id": "p_original",
         "project_name": "Original",
     }]

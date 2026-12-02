@@ -131,7 +131,9 @@ def resolve_config_path(
     return Path(config_home) / APP_DIR_NAME / CONFIG_FILE_NAME
 
 
-def validate_config_data(data, *, reject_unknown: bool = False) -> AppState:
+def validate_config_data(
+    data, *, reject_unknown: bool = False, saved_layout: bool = False,
+) -> AppState:
     """Validate parsed JSON and build the known hierarchy.
 
     A same-version file with extra fields can be read. Replacing it requires
@@ -159,6 +161,7 @@ def validate_config_data(data, *, reject_unknown: bool = False) -> AppState:
     project_ids: set[str] = set()
     terminal_ids: set[str] = set()
     session_names: set[str] = set()
+    terminal_fields = _ALLOWED_TERMINAL if saved_layout else _ALLOWED_TERMINAL | {"marked"}
 
     def read_terminal(record: dict, where: str) -> Terminal:
         session_name = record["session_name"]
@@ -170,6 +173,7 @@ def validate_config_data(data, *, reject_unknown: bool = False) -> AppState:
             session_name=session_name,
             monitor_activity=record.get("monitor_activity", False),
             slave_driver=record.get("slave_driver", False),
+            marked=False if saved_layout else record.get("marked", False),
         )
         if terminal.id in terminal_ids:
             raise ValueError(f"duplicate terminal id: {terminal.id}")
@@ -207,7 +211,7 @@ def validate_config_data(data, *, reject_unknown: bool = False) -> AppState:
                 terminal_raw = require_object(
                     terminal_raw,
                     twhere,
-                    _ALLOWED_TERMINAL,
+                    terminal_fields,
                     _TERMINAL_REQUIRED,
                 )
                 terminals.append(read_terminal(terminal_raw, twhere))
@@ -242,7 +246,7 @@ def validate_config_data(data, *, reject_unknown: bool = False) -> AppState:
     for index, item in enumerate(outside_raw):
         where = f"outside_layout[{index}]"
         record = require_object(
-            item, where, _ALLOWED_TERMINAL | _OUTSIDE_PROJECT_FIELDS,
+            item, where, terminal_fields | _OUTSIDE_PROJECT_FIELDS,
             _TERMINAL_REQUIRED | _OUTSIDE_PROJECT_FIELDS,
         )
         outside_layout.append(OutsideTerminal(
@@ -251,17 +255,20 @@ def validate_config_data(data, *, reject_unknown: bool = False) -> AppState:
     return AppState(groups=groups, outside_layout=outside_layout)
 
 
-def _serialize_terminal(terminal: Terminal) -> dict:
-    return {
+def _serialize_terminal(terminal: Terminal, *, include_mark: bool = True) -> dict:
+    data = {
         "id": terminal.id,
         "name": terminal.name,
         "session_name": terminal.session_name,
         "monitor_activity": terminal.monitor_activity,
         "slave_driver": terminal.slave_driver,
     }
+    if include_mark:
+        data["marked"] = terminal.marked
+    return data
 
 
-def serialize_groups(state: AppState) -> list[dict]:
+def serialize_groups(state: AppState, *, include_marks: bool = True) -> list[dict]:
     """Return the hierarchy shared by the config and saved layouts."""
     return [
         {
@@ -273,7 +280,8 @@ def serialize_groups(state: AppState) -> list[dict]:
                     "name": project.name,
                     "path": project.path,
                     "terminals": [
-                        _serialize_terminal(terminal) for terminal in project.terminals
+                        _serialize_terminal(terminal, include_mark=include_marks)
+                        for terminal in project.terminals
                     ],
                 }
                 for project in group.projects

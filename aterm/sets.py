@@ -92,7 +92,9 @@ def _read(path: Path, *, reject_unknown: bool = False) -> tuple[str, AppState]:
     if not isinstance(groups, list):
         raise SetError(f"set {path.name} has no groups list")
     try:
-        state = validate_config_data({"groups": groups}, reject_unknown=reject_unknown)
+        state = validate_config_data(
+            {"groups": groups}, reject_unknown=reject_unknown, saved_layout=True,
+        )
     except (ValueError, TypeError) as exc:
         raise SetError(f"set {path.name} is invalid: {exc}") from exc
     return name, state
@@ -112,9 +114,9 @@ def _fsync_directory(directory: Path) -> None:
 
 
 def _write(path: Path, name: str, state: AppState) -> None:
-    data = {"name": name, "groups": serialize_groups(state)}
+    data = {"name": name, "groups": serialize_groups(state, include_marks=False)}
     try:
-        validate_config_data({"groups": data["groups"]})
+        validate_config_data({"groups": data["groups"]}, saved_layout=True)
     except (ValueError, TypeError) as exc:
         raise SetError(f"refusing to save an invalid set: {exc}") from exc
 

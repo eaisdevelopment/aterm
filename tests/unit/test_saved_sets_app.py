@@ -114,7 +114,7 @@ def test_load_named_set_replaces_metadata_and_resets_tabs(tmp_path, monkeypatch)
 def test_load_carries_omitted_ownership_and_restores_a_saved_terminal(tmp_path):
     state = _state()
     project = state.groups[0].projects[0]
-    terminal = Terminal("t_live", "Agent", monitor_activity=True)
+    terminal = Terminal("t_live", "Agent", monitor_activity=True, marked=True)
     project.terminals.append(terminal)
     retained = OutsideTerminal(Terminal("t_prior", "Earlier"), "p_prior", "Prior")
     state.outside_layout.append(retained)

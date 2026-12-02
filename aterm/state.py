@@ -111,6 +111,35 @@ class StateStore:
             project.terminals = allowed
         return omitted
 
+    def preserve_marks_for_load(self, target: AppState) -> None:
+        """Carry current marks with their owned terminals into a saved layout."""
+        marked = {
+            terminal.id
+            for project in iter_projects(self.layout)
+            for terminal in project.terminals
+            if terminal.marked
+        } | {
+            entry.terminal.id for entry in self.layout.outside_layout if entry.terminal.marked
+        }
+        for project in iter_projects(target):
+            for terminal in project.terminals:
+                terminal.marked = terminal.id in marked
+
+    def next_marked_terminal(self, current_id: str | None) -> tuple[str, str] | None:
+        """Find the next mark in visible layout order, wrapping at the end."""
+        first = None
+        after_current = current_id is None
+        for project in iter_projects(self.layout):
+            for terminal in project.terminals:
+                if terminal.marked:
+                    if after_current:
+                        return project.id, terminal.id
+                    if first is None:
+                        first = project.id, terminal.id
+                if terminal.id == current_id:
+                    after_current = True
+        return first
+
     def outside_after_load(
         self, target: AppState, discovery: Discovery | None,
     ) -> list[OutsideTerminal]:
