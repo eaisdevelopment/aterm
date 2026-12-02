@@ -5,8 +5,9 @@ import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Vte", "2.91")
 
-import pytest
-from gi.repository import GLib, Gtk
+from gi.repository import GLib
+
+from display_marker import needs_display
 
 from aterm import dialogs
 from aterm.app import create_application
@@ -15,18 +16,13 @@ from aterm.model import AppState, Group, Project
 from aterm.viewer import SaveRefusedError
 
 
-def _display_available() -> bool:
-    result = Gtk.init_check()
-    return isinstance(result, tuple) and bool(result[0]) or bool(result)
-
-
 def _pump(milliseconds=600):
     loop = GLib.MainLoop()
     GLib.timeout_add(milliseconds, loop.quit)
     loop.run()
 
 
-pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
+pytestmark = needs_display
 
 
 def _open_app(tmp_path, text="hello\n"):

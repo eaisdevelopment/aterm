@@ -12,15 +12,12 @@ from gui_helpers import wait_for_listed_file
 from monitor_probe import REASON, host_delivers_monitor_events
 from gi.repository import GLib, Gtk
 
+from display_marker import needs_display
+
 from aterm.app import create_application
 from aterm.config import save_config
 from aterm.model import AppState, Group, Project
 from aterm.viewer import SaveConflictError, read_text_snapshot
-
-
-def _display_available() -> bool:
-    result = Gtk.init_check()
-    return bool(result[0]) if isinstance(result, tuple) else bool(result)
 
 
 def _pump(milliseconds=600):
@@ -29,7 +26,7 @@ def _pump(milliseconds=600):
     loop.run()
 
 
-pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
+pytestmark = needs_display
 
 # QLT-53: the reload tests need the host to deliver file-monitor events.
 monitor_gate = pytest.mark.skipif(

@@ -5,8 +5,10 @@ from types import SimpleNamespace
 
 import pytest
 
+from display_marker import needs_display
+
 from aterm.model import Project, Terminal
-from aterm.terminal import Gdk, Gtk, TerminalTab, history_page_key
+from aterm.terminal import Gdk, TerminalTab, history_page_key
 from aterm.tmux import CommandResult, history_page_argv
 
 
@@ -39,10 +41,8 @@ def test_history_changes_copy_mode_on_the_exact_pane():
         history_page_argv("tmux", "=invalid:", "page-down")
 
 
+@needs_display
 def test_history_pages_preserve_order_and_discard_an_old_attachment():
-    result = Gtk.init_check()
-    if not (result[0] if isinstance(result, tuple) else result):
-        pytest.skip("no display available")
     project = Project("p_a", "Project", "/tmp")
     terminal = Terminal("t_a", "Terminal")
     tab = TerminalTab(project, terminal, "tmux")

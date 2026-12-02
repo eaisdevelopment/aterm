@@ -7,13 +7,10 @@ gi.require_version("Gtk", "3.0")
 import pytest
 from gi.repository import Gtk
 
+from display_marker import needs_display
+
 from aterm import files
 from aterm.files import FileEntry, FileTree, FileScanError, scan_directory
-
-
-def _display_available() -> bool:
-    result = Gtk.init_check()
-    return bool(result[0]) if isinstance(result, tuple) else bool(result)
 
 
 class ImmediateFuture:
@@ -85,7 +82,7 @@ def test_scan_missing_directory_raises_a_readable_error(tmp_path):
     assert "missing" in str(excinfo.value)
 
 
-pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
+pytestmark = needs_display
 
 
 def test_tree_loads_root_entries_on_demand(tmp_path):

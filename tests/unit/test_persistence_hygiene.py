@@ -6,6 +6,8 @@ import stat
 
 import pytest
 
+from display_marker import needs_display
+
 from aterm import atomicfile
 from aterm.atomicfile import new_file_mode, write_atomic
 from aterm.config import load_config, save_config, secure_config_directory
@@ -29,15 +31,12 @@ def test_the_shared_primitive_does_not_follow_a_symlink(tmp_path):
 
 @pytest.fixture
 def viewer_type():
-    from aterm.viewer import Gtk, ViewerTab
+    from aterm.viewer import ViewerTab
 
-    result = Gtk.init_check()
-    available = result[0] if isinstance(result, tuple) else result
-    if not available:
-        pytest.skip("no display available")
     return ViewerTab
 
 
+@needs_display
 def test_save_as_through_a_symlink_writes_the_target(tmp_path, viewer_type):
     target = tmp_path / "real.txt"
     target.write_text("one\n", encoding="utf-8")
@@ -55,6 +54,7 @@ def test_save_as_through_a_symlink_writes_the_target(tmp_path, viewer_type):
         tab.destroy()
 
 
+@needs_display
 def test_viewer_save_as_honours_the_umask(monkeypatch, tmp_path, viewer_type):
     monkeypatch.setattr(atomicfile, "UMASK", 0o077)
 

@@ -1,3 +1,5 @@
+from display_marker import needs_display
+
 from aterm.grid import grid_shape
 
 
@@ -56,22 +58,11 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 
-import pytest
 from gi.repository import Gtk
 
 from aterm.grid import TerminalGrid
 from aterm.model import Group, Project, Terminal
 from aterm.workspace import Workspace
-
-
-def _display_available() -> bool:
-    result = Gtk.init_check()
-    return isinstance(result, tuple) and bool(result[0]) or bool(result)
-
-
-needs_display = pytest.mark.skipif(
-    not _display_available(), reason="no display available"
-)
 
 
 class _FakeTab:
