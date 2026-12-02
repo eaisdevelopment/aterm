@@ -4,7 +4,7 @@ All notable changes to ATerm are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.2.2] — Unreleased
+## [0.2.2] — 2026-12-02
 
 ### Changed
 
@@ -27,6 +27,8 @@ All notable changes to ATerm are recorded here. The format follows
   Reconciliation leaves in-flight creates alone, and closing an ended tab rechecks its
   tmux session (ARC-50, STB-17).
 - Keep keyboard focus on the visible target during project navigation (STB-02).
+- Keep all tiles visible when the terminal grid has a short last row, fit renamed
+  terminal labels, and keep the Projects and Files panes balanced on Wayland (#60).
 - Report discovery failures without blocking startup, and show how to install tmux
   when it is unavailable (STB-04).
 - Allow **Save As** when an edited file has been deleted, explain that option on
