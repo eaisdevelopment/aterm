@@ -202,13 +202,14 @@ so the damaged file is still there:
 1. Quit ATerm. Do not delete anything yet.
 2. Keep a copy of the damaged file, so the failure can be inspected later:
    `cp ~/.config/aterm/config.json ~/.config/aterm/config.json.damaged`
-3. Copy the previous save over it: `cp ~/.config/aterm/config.json.bak ~/.config/aterm/config.json`
+3. Restore one of the readable copies listed in the startup dialog. For the rolling backup at the
+   default path, use `cp ~/.config/aterm/config.json.bak ~/.config/aterm/config.json`.
 4. Start ATerm again. It opens the previous layout; terminals whose sessions are gone show Ended,
    and project directories and files were never touched.
 
-If `config.json.bak` is missing, there are fewer than two successful saves on this machine, since
-`.bak` is written by copying the file that is about to be replaced: the first save has nothing to
-copy and creates none. With one save behind you the previous state is not recoverable, so move the
+The dialog lists each readable copy with its schema version and record counts.
+If the rolling backup is unavailable, a `config.json.pre-vN` copy can restore
+the layout from before a schema upgrade. If no copy is readable, keep the
 damaged file aside and start from an empty layout.
 
 If your profile was already rewritten by 0.2.0 before this copy existed, no `config.json.pre-v2`

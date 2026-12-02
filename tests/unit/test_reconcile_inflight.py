@@ -59,7 +59,7 @@ def _app(tmp_path):
 def test_reconciliation_skips_a_terminal_whose_creation_is_in_flight(tmp_path, monkeypatch):
     app, project, terminal = _app(tmp_path)
     shown = []
-    monkeypatch.setattr(app, "_show_ended_terminal", lambda p, t: shown.append(t.id))
+    monkeypatch.setattr(app, "_show_ended_terminal", lambda p, t, reason: shown.append(t.id))
     monkeypatch.setattr(app, "_show_unknown_terminal", lambda p, t: shown.append(t.id))
     app._creating_terminals = {terminal.id}
 
@@ -71,7 +71,7 @@ def test_reconciliation_skips_a_terminal_whose_creation_is_in_flight(tmp_path, m
 def test_a_terminal_in_flight_is_shown_once_its_creation_finishes(tmp_path, monkeypatch):
     app, project, terminal = _app(tmp_path)
     shown = []
-    monkeypatch.setattr(app, "_show_ended_terminal", lambda p, t: shown.append(t.id))
+    monkeypatch.setattr(app, "_show_ended_terminal", lambda p, t, reason: shown.append(t.id))
     app._creating_terminals = set()
 
     app._reconcile(Discovery(True, {}))
@@ -185,7 +185,7 @@ def test_a_creation_interleaved_with_reconciliation_ends_attached(tmp_path, monk
     app, project, terminal = _app(tmp_path)
     ended = []
     monkeypatch.setattr(
-        app, "_show_ended_terminal", lambda p, t: ended.append(t.id)
+        app, "_show_ended_terminal", lambda p, t, reason: ended.append(t.id)
     )
     attached = []
     monkeypatch.setattr(app, "_attach_terminal", lambda p, t: attached.append(t.id))
