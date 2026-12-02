@@ -54,6 +54,7 @@ class _TabEntry:
 class _TerminalEntry(_TabEntry):
     terminal: Terminal
     status_label: Gtk.Label
+    mark_label: Gtk.Label
     state: TerminalState | None = None
 
 
@@ -226,6 +227,11 @@ class Workspace(Gtk.Stack):
         status.set_no_show_all(True)
         label_box.pack_start(status, False, False, 0)
         label_box.reorder_child(status, 1)
+        mark = Gtk.Label(label="Marked")
+        mark.set_no_show_all(True)
+        mark.set_visible(terminal.marked)
+        label_box.pack_start(mark, False, False, 0)
+        label_box.reorder_child(mark, 2)
         index = workspace.notebook.append_page(page, label_box)
         page.show_all()
         label_box.show_all()
@@ -233,7 +239,7 @@ class Workspace(Gtk.Stack):
 
         workspace.tabs[terminal_id] = _TerminalEntry(
             page, tab, label_box, label, terminal.name,
-            terminal=terminal, status_label=status,
+            terminal=terminal, status_label=status, mark_label=mark,
         )
         if self._grid_group is not None:
             # The grid is the page on screen, so its new cell is the reveal.
@@ -514,6 +520,31 @@ class Workspace(Gtk.Stack):
         entry.state = state
         apply_status(entry.status_label, state)
         self._grid.set_cell_state(entry.tab.widget, state)
+
+    def set_terminal_mark(self, project_id: str, terminal_id: str, marked: bool) -> None:
+        workspace = self._projects.get(project_id)
+        entry = workspace.tabs.get(terminal_id) if workspace is not None else None
+        if entry is not None:
+            entry.mark_label.set_visible(marked)
+
+    def current_workspace_terminal(self, focus: Gtk.Widget | None) -> str | None:
+        """Resolve the notebook tab or the grid terminal receiving focus."""
+        if self._grid_group is None:
+            return (
+                self.current_terminal_id(self._visible_project_id)
+                if self._visible_project_id is not None else None
+            )
+        if focus is None:
+            return None
+        for project in self._grid_group.projects:
+            workspace = self._projects.get(project.id)
+            if workspace is None:
+                continue
+            for terminal_id, entry in workspace.tabs.items():
+                widget = entry.tab.widget
+                if focus is widget or focus.is_ancestor(widget):
+                    return terminal_id
+        return None
 
     def current_terminal_id(self, project_id: str) -> str | None:
         workspace = self._projects.get(project_id)

@@ -72,6 +72,23 @@ def test_a_named_layout_snapshots_only_the_visible_hierarchy(tmp_path):
     assert restored.outside_layout == []
 
 
+def test_saved_layouts_leave_marks_in_the_config(tmp_path):
+    state = _state()
+    state.groups[0].projects[0].terminals[0].marked = True
+    config = _config(tmp_path)
+    saved = save_set(config, "Work", state)
+    data = json.loads(saved.path.read_text())
+    terminal = data["groups"][0]["projects"][0]["terminals"][0]
+    assert "marked" not in terminal
+
+    terminal["marked"] = True
+    saved.path.write_text(json.dumps(data))
+    _, layout = load_set(config, saved.id)
+    assert layout.groups[0].projects[0].terminals[0].marked is False
+    with pytest.raises(SetError, match="unknown fields.*marked"):
+        save_set(config, "Work", state)
+
+
 def test_saved_terminal_hints_require_agreement_between_layouts(tmp_path):
     config = _config(tmp_path)
     save_set(config, "First", _state(terminal_name="Agent"))

@@ -74,6 +74,7 @@ class Terminal:
     session_name: str = ""
     monitor_activity: bool = False
     slave_driver: bool = False
+    marked: bool = False
 
     def __post_init__(self) -> None:
         _require_identifier(self.id, "terminal")
@@ -84,6 +85,8 @@ class Terminal:
             raise ValueError("slave_driver must be a boolean")
         if self.slave_driver and not self.monitor_activity:
             raise ValueError("slave_driver requires monitor_activity")
+        if not isinstance(self.marked, bool):
+            raise ValueError("marked must be a boolean")
         expected = derive_session_name(self.id)
         if self.session_name and self.session_name != expected:
             raise ValueError(

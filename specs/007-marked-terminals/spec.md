@@ -5,7 +5,7 @@ The operator sets and clears each mark. Opening a marked terminal leaves its
 mark in place. D-04(a) defers Bell badges and D-04(c) keeps alerts deferred.
 [Owner decisions](../../docs/product/delivery-ledger.md#owner-decisions)
 
-The list indexes terminal records from the current layout. Its entries represent
+The list shows terminal records from the current layout. Its entries represent
 the operator's marks. Each entry opens the existing workspace tab. This capability
 expands the terminal navigation scope in specification §1.1 and belongs under
 Constitution principle I. The §1.2 exclusion on task queues remains applicable.
@@ -27,7 +27,7 @@ are there when I reopen ATerm. I clear each mark after I finish following up.
   alongside spec 010's ownership fields. A mark survives viewing, session state
   changes, restart, and movement outside the current layout. A named layout
   snapshots the visible hierarchy and leaves current marks under the ownership
-  record. Explicit deletion of the terminal record removes its metadata.
+  record. Removing the terminal record also removes its metadata.
 - **FR-003** **View → Marked Terminals** shows the visible layout's marked
   terminals in group, project and tab order. Each row identifies the project
   and terminal and shows **Marked**. Activating a row shows its existing tab.
