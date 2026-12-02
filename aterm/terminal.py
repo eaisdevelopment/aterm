@@ -430,6 +430,12 @@ class TerminalTab:
             self._placeholder = None
         self._cancellable = Gio.Cancellable()
         vte = Vte.Terminal()
+        tab_accessible = self.widget.get_accessible()
+        accessible = vte.get_accessible()
+        if name := tab_accessible.get_name():
+            accessible.set_name(name)
+        if description := tab_accessible.get_description():
+            accessible.set_description(description)
         vte.set_scrollback_lines(SCROLLBACK_LINES)
         if hasattr(vte, "set_enable_fallback_scrolling"):
             # If mouse mode changes while a wheel event is in flight, VTE

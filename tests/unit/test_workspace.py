@@ -6,6 +6,7 @@ import pytest
 from gi.repository import Gtk
 
 from aterm.model import Project, Terminal
+from aterm.state import TerminalState
 from aterm.workspace import Workspace
 
 
@@ -82,6 +83,67 @@ def test_add_terminal_creates_a_project_page_and_selects_the_tab():
     assert len(buttons) == 1
     buttons[0].emit("clicked")
     assert closed == ["t_1"]
+
+
+def test_icon_buttons_identify_each_tab_with_full_names_and_paths():
+    workspace = Workspace()
+    name = "Development tools for the daily reporting project"
+    projects = [
+        Project(id=f"p_{i}", name=name, path=f"/tmp/project_{i}") for i in range(2)
+    ]
+    filenames = [f"{projects[0].path}/{folder}/notes.txt" for folder in ("one", "two")]
+    for path in filenames:
+        workspace.add_viewer(projects[0], path, FakeTab(), "notes.txt", on_close=lambda *_: None)
+    for i, project in enumerate(projects):
+        workspace.add_terminal(
+            project, _terminal(f"t_{i}", "Terminal 3"), FakeTab(), on_close=lambda *_: None
+        )
+
+    def read_buttons():
+        controls = []
+        for project in projects:
+            notebook = workspace.notebook_for(project.id)
+            for index in range(notebook.get_n_pages()):
+                label = notebook.get_tab_label(notebook.get_nth_page(index))
+                for button in _close_buttons(label):
+                    if isinstance(button.get_child(), Gtk.Image):
+                        accessible = button.get_accessible()
+                        controls.append((accessible.get_name(), accessible.get_description()))
+        return controls
+
+    assert read_buttons() == [
+        (f"Close notes.txt in {name}", filenames[0]),
+        (f"Close notes.txt in {name}", filenames[1]),
+        (f"Close Terminal 3 in {name}", projects[0].path),
+        (f"Close Terminal 3 in {name}", projects[1].path),
+    ]
+    projects[0].rename("Reports")
+    workspace.refresh_project_accessibility(projects[0].id)
+    workspace.rename_terminal(projects[0].id, "t_0", "Agent")
+    workspace.retitle_viewer(projects[0].id, filenames[0], "one/notes.txt")
+    assert read_buttons()[:3] == [
+        ("Close one/notes.txt in Reports", filenames[0]),
+        ("Close notes.txt in Reports", filenames[1]),
+        ("Close Agent in Reports", projects[0].path),
+    ]
+
+
+def test_terminal_describes_state_mark_and_activity_without_colour():
+    workspace = Workspace()
+    project, terminal = _project(), _terminal()
+    tab = FakeTab()
+    workspace.add_terminal(project, terminal, tab, on_close=lambda *_: None)
+    workspace.set_terminal_state(project.id, terminal.id, TerminalState.ATTACHED)
+    workspace.set_terminal_mark(project.id, terminal.id, True)
+    workspace.set_terminal_activity(project.id, terminal.id, "Quiet 10m+")
+    accessible = tab.widget.get_accessible()
+    assert accessible.get_name() == "Terminal 1 in p_1"
+    assert accessible.get_description() == "Attached. Marked. Quiet 10m+. /tmp/p_1"
+
+    workspace.set_terminal_state(project.id, terminal.id, TerminalState.DETACHED)
+    workspace.set_terminal_mark(project.id, terminal.id, False)
+    workspace.set_terminal_activity(project.id, terminal.id, None)
+    assert accessible.get_description() == "Detached. /tmp/p_1"
 
 
 def test_switching_projects_hides_without_removing_pages():
@@ -264,7 +326,8 @@ def test_tab_label_requests_enough_width_for_its_text():
     label = _label_in_tab(box)
     assert label is not None
     assert label.get_text() == "Terminal 1"
-    assert label.get_width_chars() >= len("Terminal 1")
+    text_width, _height = label.create_pango_layout(label.get_text()).get_pixel_size()
+    assert label.get_preferred_width().natural_width >= text_width
 
 
 def test_reset_destroys_every_tab_and_returns_to_the_blank_page():

@@ -250,6 +250,9 @@ class Navigator(Gtk.ScrolledWindow):
             group_cell = accessible.ref_at(row_index, 0)
             if group_cell is not None:
                 group_cell.set_description(group[COL_STATUS_SUMMARY] or "")
+            grid_cell = accessible.ref_at(row_index, 1)
+            if grid_cell is not None:
+                grid_cell.set_name(f"Show terminal grid for {group[COL_NAME]}")
             row_index += 1
             if not self.view.row_expanded(group.path):
                 continue
