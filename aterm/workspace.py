@@ -19,16 +19,17 @@ from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 from aterm.grid import TerminalGrid  # noqa: E402
 from aterm.model import Project, Terminal  # noqa: E402
 from aterm.state import TerminalState  # noqa: E402
-from aterm.terminal_status import apply_status  # noqa: E402
+from aterm.terminal_status import apply_status, state_name  # noqa: E402
 from aterm.viewer import DIRTY_MARK  # noqa: E402
 
 TAB_LABEL_MAX_WIDTH_CHARS = 24
+TAB_LABEL_MIN_WIDTH_CHARS = 6
 
 
 def _set_tab_label_text(label: Gtk.Label, text: str) -> None:
     """Keep the label's requested width in step with its text."""
     label.set_text(text)
-    label.set_width_chars(max(1, min(len(text), TAB_LABEL_MAX_WIDTH_CHARS)))
+    label.set_width_chars(max(1, min(len(text), TAB_LABEL_MIN_WIDTH_CHARS)))
 
 
 class TabLike(Protocol):
@@ -47,7 +48,8 @@ class _TabEntry:
     tab: TabLike
     label_box: Gtk.Box
     label: Gtk.Label
-    base_label: str = ""
+    close_button: Gtk.Button
+    base_label: str
 
 
 @dataclass(kw_only=True)
@@ -56,6 +58,7 @@ class _TerminalEntry(_TabEntry):
     status_label: Gtk.Label
     mark_label: Gtk.Label
     state: TerminalState | None = None
+    activity: str | None = None
 
 
 class ProjectWorkspace:
@@ -212,7 +215,7 @@ class Workspace(Gtk.Stack):
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.pack_start(tab.widget, True, True, 0)
 
-        label_box, label = self._tab_label(
+        label_box, label, close = self._tab_label(
             terminal.name,
             lambda: terminal_action(on_close),
             on_rename=(
@@ -237,10 +240,13 @@ class Workspace(Gtk.Stack):
         label_box.show_all()
         workspace.notebook.set_current_page(index)
 
-        workspace.tabs[terminal_id] = _TerminalEntry(
-            page, tab, label_box, label, terminal.name,
+        entry = _TerminalEntry(
+            page, tab, label_box, label, close, terminal.name,
             terminal=terminal, status_label=status, mark_label=mark,
         )
+        workspace.tabs[terminal_id] = entry
+        self._describe_close(project, entry, project.path)
+        self._describe_terminal(workspace.project, entry)
         if self._grid_group is not None:
             # The grid is the page on screen, so its new cell is the reveal.
             self.refresh_grid()
@@ -264,7 +270,7 @@ class Workspace(Gtk.Stack):
 
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.pack_start(tab.widget, True, True, 0)
-        label_box, label_widget = self._tab_label(
+        label_box, label_widget, close = self._tab_label(
             label,
             lambda: on_close(workspace.project, key),
             close_tooltip="Close file",
@@ -275,9 +281,9 @@ class Workspace(Gtk.Stack):
         label_box.show_all()
         workspace.notebook.set_current_page(index)
 
-        workspace.viewers[key] = _TabEntry(
-            page, tab, label_box, label_widget, label
-        )
+        entry = _TabEntry(page, tab, label_box, label_widget, close, label)
+        workspace.viewers[key] = entry
+        self._describe_close(workspace.project, entry, key)
         if reveal:
             self.show_project(project.id)
 
@@ -391,6 +397,7 @@ class Workspace(Gtk.Stack):
         entry.label.set_text(
             f"{DIRTY_MARK} {base_label}" if dirty else base_label
         )
+        self._describe_close(workspace.project, entry, key)
 
     def set_viewer_dirty(self, project_id: str, key: str, dirty: bool) -> None:
         """Mark a viewer tab as having unsaved edits."""
@@ -504,6 +511,8 @@ class Workspace(Gtk.Stack):
         if entry is not None:
             entry.base_label = name
             _set_tab_label_text(entry.label, name)
+            self._describe_close(workspace.project, entry, workspace.project.path)
+            self._describe_terminal(workspace.project, entry)
 
     def terminal_label_text(self, project_id: str, terminal_id: str) -> str | None:
         workspace = self._projects.get(project_id)
@@ -520,12 +529,63 @@ class Workspace(Gtk.Stack):
         entry.state = state
         apply_status(entry.status_label, state)
         self._grid.set_cell_state(entry.tab.widget, state)
+        self._describe_terminal(workspace.project, entry)
 
     def set_terminal_mark(self, project_id: str, terminal_id: str, marked: bool) -> None:
         workspace = self._projects.get(project_id)
         entry = workspace.tabs.get(terminal_id) if workspace is not None else None
         if entry is not None:
             entry.mark_label.set_visible(marked)
+            self._describe_terminal(workspace.project, entry)
+
+    def set_terminal_activity(
+        self, project_id: str, terminal_id: str, activity: str | None
+    ) -> None:
+        workspace = self._projects.get(project_id)
+        entry = workspace.tabs.get(terminal_id) if workspace is not None else None
+        if entry is not None and entry.activity != activity:
+            entry.activity = activity
+            self._describe_terminal(workspace.project, entry)
+
+    def refresh_project_accessibility(self, project_id: str) -> None:
+        workspace = self._projects.get(project_id)
+        if workspace is None:
+            return
+        for entry in workspace.tabs.values():
+            self._describe_close(workspace.project, entry, workspace.project.path)
+            self._describe_terminal(workspace.project, entry)
+        for key, entry in workspace.viewers.items():
+            self._describe_close(workspace.project, entry, key)
+
+    @staticmethod
+    def _describe_close(project: Project, entry: _TabEntry, path: str) -> None:
+        accessible = entry.close_button.get_accessible()
+        accessible.set_name(f"Close {entry.base_label} in {project.name}")
+        accessible.set_description(path)
+
+    @staticmethod
+    def _describe_terminal(project: Project, entry: _TerminalEntry) -> None:
+        name = f"{entry.base_label} in {project.name}"
+        parts = [state_name(entry.state or TerminalState.CONNECTING)]
+        if entry.mark_label.get_visible():
+            parts.append("Marked")
+        if entry.activity is not None and entry.activity not in parts:
+            parts.append(entry.activity)
+        parts.append(project.path)
+        description = ". ".join(parts)
+        widget = entry.tab.widget
+        widgets = [entry.label_box, widget]
+        if (
+            isinstance(widget, Gtk.Stack)
+            and (child := widget.get_child_by_name("terminal")) is not None
+        ):
+            widgets.append(child)
+        for target in widgets:
+            accessible = target.get_accessible()
+            if accessible.get_name() != name:
+                accessible.set_name(name)
+            if accessible.get_description() != description:
+                accessible.set_description(description)
 
     def current_workspace_terminal(self, focus: Gtk.Widget | None) -> str | None:
         """Resolve the notebook tab or the grid terminal receiving focus."""
@@ -566,13 +626,13 @@ class Workspace(Gtk.Stack):
         on_rename: Callable[[], object] | None = None,
         close_tooltip: str = "Close",
         on_context_menu: Callable[[object], object] | None = None,
-    ) -> tuple[Gtk.Box, Gtk.Label]:
+    ) -> tuple[Gtk.Box, Gtk.Label, Gtk.Button]:
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         label = Gtk.Label()
         label.set_ellipsize(Pango.EllipsizeMode.END)
         label.set_max_width_chars(TAB_LABEL_MAX_WIDTH_CHARS)
-        # An ellipsizing label has a near-zero minimum width, so a notebook tab
-        # can collapse to "...". Pin the requested width to the name instead.
+        # Reserve space for a short name while letting long names yield to
+        # the status, mark and close controls in a narrow workspace.
         _set_tab_label_text(label, name)
 
         if on_rename is None and on_context_menu is None:
@@ -609,7 +669,7 @@ class Workspace(Gtk.Stack):
 
         box.pack_start(close, False, False, 0)
         box.show_all()
-        return box, label
+        return box, label, close
 
 
 def _focus_once(workspace, project_id, entry) -> bool:

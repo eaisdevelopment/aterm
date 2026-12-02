@@ -4,10 +4,11 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Vte", "2.91")
 
 import pytest
-from gi.repository import Gtk
+from gi.repository import GLib, Gtk
 
 from aterm.app import create_application
 from aterm.model import AppState, Group, Project, Terminal
+from aterm.state import TerminalState
 from aterm.tmux import CommandResult, Discovery
 
 
@@ -223,6 +224,34 @@ def test_reconcile_attaches_live_and_marks_missing_ended():
     app._reconcile(discovery)
 
     assert calls == [("attach", "t_1"), ("ended", "t_2")]
+
+
+def test_reconnect_announces_once_after_attachment_finishes(monkeypatch):
+    app, _ = _app_with_state()
+    messages = []
+    app.window = Gtk.Window()
+    monkeypatch.setattr("aterm.app.announce", lambda _, text: messages.append(text))
+    monkeypatch.setattr(
+        app, "_attach_terminal",
+        lambda _, terminal: app._store.set_terminal_state(terminal.id, TerminalState.CONNECTING),
+    )
+
+    def flush():
+        loop = GLib.MainLoop()
+        GLib.idle_add(loop.quit)
+        loop.run()
+
+    try:
+        app._reconcile(Discovery(True, {"aterm_t_1": False}))
+        flush()
+        assert messages == []
+        app._store.set_terminal_state("t_1", TerminalState.ATTACHED)
+        flush()
+        app._sync_terminal_overview()
+        flush()
+        assert messages == ["Terminal reconnect. 1 attached, 1 ended."]
+    finally:
+        app.window.destroy()
 
 
 def test_reconcile_with_discovery_error_creates_unknown_tabs():

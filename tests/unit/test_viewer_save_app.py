@@ -12,6 +12,7 @@ from aterm import dialogs
 from aterm.app import create_application
 from aterm.config import save_config
 from aterm.model import AppState, Group, Project
+from aterm.viewer import SaveRefusedError
 
 
 def _display_available() -> bool:
@@ -106,6 +107,24 @@ def test_a_save_conflict_asks_and_overwrite_wins(tmp_path, monkeypatch):
 
     assert open(key, encoding="utf-8").read() == "hello\nmore\n"
     assert tab.is_dirty() is False
+
+
+def test_save_refusal_is_announced_with_its_reason(tmp_path, monkeypatch):
+    app, project, key, tab = _open_app(tmp_path)
+    announcements = []
+    errors = []
+
+    def refuse():
+        raise SaveRefusedError("The file is read-only.")
+
+    monkeypatch.setattr(tab, "save", refuse)
+    monkeypatch.setattr(
+        "aterm.app.announce", lambda _, text, *, urgent: announcements.append((text, urgent))
+    )
+    monkeypatch.setattr(dialogs, "show_error", lambda _, title, detail: errors.append((title, detail)))
+    assert app.save_viewer(project.id, key) is False
+    assert announcements == [("This file cannot be saved. The file is read-only.", True)]
+    assert errors == [("This file cannot be saved", "The file is read-only.")]
 
 
 def test_a_save_conflict_can_reload_instead(tmp_path, monkeypatch):
