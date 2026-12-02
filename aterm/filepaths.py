@@ -62,6 +62,8 @@ def format_info(
     editable: bool,
     is_link: bool,
     link_target: str | None = None,
+    writable: bool = True,
+    hard_links: int = 1,
 ) -> str:
     """The body of the File Info dialog."""
     lines = [
@@ -71,6 +73,8 @@ def format_info(
         f"Modified:   {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(modified))}",
         f"Permissions: {format_mode(mode)}",
         f"Editable:   {'yes' if editable else 'no (read-only)'}",
+        f"Access:     {'read-write' if writable else 'read-only on disk'}",
+        f"Hard links: {hard_links}",
         f"Symlink:    {'yes -> ' + link_target if is_link and link_target else ('yes' if is_link else 'no')}",
     ]
     return "\n".join(lines)
