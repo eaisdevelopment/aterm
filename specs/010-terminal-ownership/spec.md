@@ -1,14 +1,14 @@
 # Terminal ownership and recovery (010)
 
-**Status** — Draft for D-07(b). DOC-50 delivers this proposal in 0.3.0. FEAT-09 requires the owner's approval for 0.4.0.
+**Status** — The owner approved D-07(b) on 2 December 2026 for ATerm 0.4.0. DOC-50 records the approved specification during H1. FEAT-09 implements it during H2.
 
 Loading a saved layout can hide a live terminal that was created after the layout was saved. A named layout replaces the visible hierarchy. ATerm keeps the omitted terminal's ownership record so the operator can bring its existing session back into view.
 
 ## Owner decision
 
-D-07(a) approved keeping records across a load. D-07(b) covers the recovery surface as a new capability under constitution principle I, the change to spec 002 FR-4, and the configuration version bump. The proposal fits principles II and III because tmux manages session lifetime and ATerm persists ownership before attaching.
+D-07(a) approved keeping records across a load. The D-07(b) approval covers the recovery surface as a new capability under constitution principle I, the change to spec 002 FR-4, and the configuration version bump. The design follows principles II and III because tmux manages session lifetime and ATerm persists ownership before attaching.
 
-Proposed replacement for [spec 002 FR-4](../002-saved-sets/spec.md#functional-requirements) after approval.
+Approved replacement for [spec 002 FR-4](../002-saved-sets/spec.md#functional-requirements) when FEAT-09 ships.
 
 > Loading replaces the visible groups, projects and terminals with the named layout. The same atomic configuration write keeps ownership records for omitted terminals whose sessions are live or unknown. After persistence succeeds, ATerm detaches the old VTE clients and reconciles the loaded layout on the dedicated tmux server.
 
