@@ -8,9 +8,9 @@ expansion. No recursive scan, index, or project-wide monitor exists.
 from __future__ import annotations
 
 import os
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import Callable
+from typing import Callable, TypeVar
 
 import gi
 
@@ -36,6 +36,12 @@ ROWS_PER_BATCH = 500
 ENTRIES_PER_BATCH = (ROWS_PER_BATCH - 1) // 2
 
 _EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="aterm-files")
+T = TypeVar("T")
+
+
+def submit_file_task(work: Callable[[], T]) -> Future[T]:
+    """Run a filesystem task away from GTK and the tmux executor."""
+    return _EXECUTOR.submit(work)
 
 
 class FileScanError(Exception):
@@ -83,7 +89,7 @@ class FileTree(Gtk.ScrolledWindow):
     ) -> None:
         super().__init__()
         self._on_open_file = on_open_file
-        self._submit = submit or _EXECUTOR.submit
+        self._submit = submit or submit_file_task
         self._generation = 0
         self._token_counter = 0
         self._restoring_expansion = False
