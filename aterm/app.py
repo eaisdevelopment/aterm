@@ -786,7 +786,7 @@ class AtermApplication(Gtk.Application):
             f'Overwrite layout "{name}"?',
             "A saved layout with this name already exists. Overwriting replaces "
             "its saved layout; live sessions are not affected.",
-            "Overwrite",
+            "_Overwrite",
         ):
             return
         self.save_current_set(name)
@@ -950,7 +950,7 @@ class AtermApplication(Gtk.Application):
             f'Delete layout "{name}"?',
             "This removes the saved layout only. Projects, files, and tmux "
             "sessions are not affected.",
-            "Delete Layout",
+            "_Delete Layout",
         ):
             return
         self.delete_named_set(set_id)
@@ -1421,7 +1421,7 @@ class AtermApplication(Gtk.Application):
             f"Delete {group.name}?",
             "The group is removed from ATerm. Projects, files and sessions "
             "are not affected.",
-            "Delete Group",
+            "_Delete Group",
         ):
             return False
         restore = self._store.checkpoint()
@@ -1617,21 +1617,42 @@ class AtermApplication(Gtk.Application):
         self._show_navigator_menu(kind, node_id, event)
         return True
 
-    def _show_navigator_menu(self, kind: str, node_id: str, event) -> None:
+    def _on_navigator_popup(self, view: Gtk.TreeView) -> bool:
+        path, _column = view.get_cursor()
+        if path is None:
+            return False
+        kind, node_id = self.navigator.node_at_path(path)
+        self._show_navigator_menu(kind, node_id, Gtk.get_current_event(), row=path)
+        return True
+
+    def _show_navigator_menu(
+        self, kind: str, node_id: str, event, *, row: Gtk.TreePath | None = None
+    ) -> None:
         menu = Gtk.Menu()
 
-        def add(label, callback):
+        def add(label, callback, unavailable=None):
+            if unavailable is not None:
+                # Menu grabs can suppress a tooltip on an insensitive item.
+                label = f"{label} · {unavailable}"
             item = Gtk.MenuItem(label=label)
+            item.set_sensitive(unavailable is None)
+            item.set_tooltip_text(unavailable)
             item.connect("activate", lambda *_: callback())
             menu.append(item)
             return item
 
         if kind == KIND_GROUP:
+            group = find_group(self.state, node_id)
+            if group is None:
+                return
             add(
                 "Rename Group",
                 lambda: self._prompt_rename_group(node_id),
             )
-            add("Delete Group", lambda: self.delete_group(node_id))
+            add(
+                "Delete Group", lambda: self.delete_group(node_id),
+                "Move or remove its projects first." if group.projects else None,
+            )
             add("Move Group Up", lambda: self.move_group(node_id, -1))
             add("Move Group Down", lambda: self.move_group(node_id, 1))
             add(
@@ -1640,6 +1661,9 @@ class AtermApplication(Gtk.Application):
             )
             add("Add Group", self.on_add_group)
         elif kind == KIND_PROJECT:
+            project = find_project(self.state, node_id)
+            if project is None:
+                return
             add(
                 "Rename Project",
                 lambda: self._prompt_rename_project(node_id),
@@ -1675,10 +1699,20 @@ class AtermApplication(Gtk.Application):
             add(
                 "Remove Project",
                 lambda: self.remove_project_entry(node_id),
+                "Close its terminal tabs first." if project.terminals else None,
             )
 
+        menu.attach_to_widget(self.navigator.view, None)
+        menu.connect("selection-done", lambda widget: widget.destroy())
         menu.show_all()
-        menu.popup_at_pointer(event)
+        if row is None:
+            menu.popup_at_pointer(event)
+        else:
+            view = self.navigator.view
+            menu.popup_at_rect(
+                view.get_bin_window(), view.get_background_area(row, None),
+                Gdk.Gravity.SOUTH_WEST, Gdk.Gravity.NORTH_WEST, event,
+            )
 
     # ---- add project --------------------------------------------------
 
@@ -1767,6 +1801,8 @@ class AtermApplication(Gtk.Application):
             title="Add Project",
             transient_for=self.window,
             action=Gtk.FileChooserAction.SELECT_FOLDER,
+            accept_label="_Add",
+            cancel_label="_Cancel",
         )
         response = chooser.run()
         path = chooser.get_filename() if response == Gtk.ResponseType.ACCEPT else None
@@ -1830,8 +1866,8 @@ class AtermApplication(Gtk.Application):
             label,
             on_close=self.close_viewer,
             reveal=project.id == self.state.selected_project_id,
-            on_context_menu=lambda event: self.show_viewer_menu(
-                project_id, key, event
+            on_context_menu=lambda event, anchor: self.show_viewer_menu(
+                project_id, key, event, anchor=anchor
             ),
         )
         return False
@@ -1984,7 +2020,7 @@ class AtermApplication(Gtk.Application):
         ]
         title, detail = dialogs.close_all_sessions_text(rows)
         if not dialogs.confirm(
-            self.window, title, detail, "Close Sessions and Quit"
+            self.window, title, detail, "Close _Sessions and Quit"
         ):
             self._end_lifecycle("closing every terminal session")
             return False
@@ -2057,8 +2093,10 @@ class AtermApplication(Gtk.Application):
         self.window.destroy()
         return False
 
-    def show_viewer_menu(self, project_id: str, key: str, event) -> None:
-        """Right-click menu for one file tab."""
+    def show_viewer_menu(
+        self, project_id: str, key: str, event, *, anchor: Gtk.Widget | None = None
+    ) -> None:
+        """Open one file tab's menu from its tab or the pointer."""
         tab = self._tab_of(project_id, key)
         project = find_project(self.state, project_id)
         if tab is None or project is None:
@@ -2093,7 +2131,10 @@ class AtermApplication(Gtk.Application):
             )
             menu.append(item)
         menu.show_all()
-        menu.popup_at_pointer(event)
+        if anchor is None:
+            menu.popup_at_pointer(event)
+        else:
+            menu.popup_at_widget(anchor, Gdk.Gravity.SOUTH_WEST, Gdk.Gravity.NORTH_WEST, event)
 
     def run_viewer_action(
         self, project_id: str, key: str, action_id: str
@@ -2128,7 +2169,7 @@ class AtermApplication(Gtk.Application):
                 "Discard changes?",
                 f"Your edits to {filepaths.file_name(path)} will be replaced by "
                 "the copy on disk.",
-                "Discard and Reload",
+                "_Discard and Reload",
             ):
                 tab.reload(discard_edits=True)
         elif action_id == tabmenu.REVEAL:
@@ -3107,6 +3148,7 @@ def build_window(app: AtermApplication) -> Gtk.ApplicationWindow:
     app.navigator.view.connect(
         "button-press-event", app._on_navigator_button
     )
+    app.navigator.view.connect("popup-menu", app._on_navigator_popup)
 
     left = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL)
     # The compositor can resize the window after the initial even split.

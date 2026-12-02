@@ -99,3 +99,93 @@ def test_load_dialog_names_the_plain_action_when_saving_first_is_offered():
         "Save Current Layout and Load",
     )
     assert load_layout_labels(False) == ("Load Layout", None)
+
+
+def test_dialog_buttons_have_distinct_mnemonics_and_destructive_styles(monkeypatch):
+    from gi.repository import Gdk, Gtk
+
+    from aterm import dialogs
+    from aterm.activity_dashboard import ActivityDashboard
+    from aterm.recovery import RecoveryDialog
+
+    if not Gtk.init_check()[0]:
+        pytest.skip("no display available")
+
+    seen = []
+
+    def buttons_in(container):
+        for child in container.get_children():
+            if isinstance(child, Gtk.Button):
+                yield child
+            elif isinstance(child, Gtk.Container):
+                yield from buttons_in(child)
+
+    def inspect(dialog):
+        rows = []
+        for button in buttons_in(dialog.get_action_area()):
+            label = button.get_child()
+            rows.append((
+                label.get_text(),
+                label.get_mnemonic_keyval(),
+                button.get_style_context().has_class("destructive-action"),
+            ))
+        seen.append(rows)
+        return Gtk.ResponseType.CANCEL
+
+    monkeypatch.setattr(Gtk.Dialog, "run", inspect)
+    cases = [
+        (lambda: dialogs.confirm_close(None, "Shell", "aterm_t_one"), {"Close Terminal"}),
+        (lambda: dialogs.confirm(None, "Delete layout", "Detail", "_Delete Layout"), {"Delete Layout"}),
+        (lambda: dialogs.ask_load_layout(None, "Layout", "Detail"), set()),
+        (lambda: dialogs.ask_load_layout(None, "Layout", "Detail", save_first=True), {"Load Without Saving"}),
+        (lambda: dialogs.ask_save_changes(None, "notes.txt"), {"Discard"}),
+        (lambda: dialogs.ask_conflict(None, "notes.txt"), {"Reload from Disk", "Overwrite File"}),
+        (lambda: dialogs.ask_display_name(None, "Rename", "Before"), set()),
+        (lambda: dialogs.show_error(None, "Error", "Detail"), set()),
+        (lambda: dialogs.show_info(None, "Info", "Detail"), set()),
+        (lambda: dialogs.ask_save_path(None, "notes.txt"), set()),
+    ]
+    for show, destructive in cases:
+        show()
+        rows = seen[-1]
+        assert rows
+        keys = [key for _, key, _ in rows]
+        assert Gdk.KEY_VoidSymbol not in keys, rows
+        assert len(keys) == len(set(keys)), rows
+        assert {label for label, _, red in rows if red} == destructive
+
+    dashboard = ActivityDashboard(None, lambda *_: False)
+    recovery = RecoveryDialog(None, lambda: None, lambda *_: None, lambda: None)
+    for dialog in (dashboard, recovery):
+        try:
+            inspect(dialog)
+            assert seen[-1] == [("Close", Gdk.KEY_c, False)]
+        finally:
+            dialog.destroy()
+
+
+def test_rename_updates_validation_before_submission(monkeypatch):
+    from gi.repository import Gtk
+
+    from aterm import dialogs
+
+    if not Gtk.init_check()[0]:
+        pytest.skip("no display available")
+
+    def edit_name(dialog):
+        children = dialog.get_content_area().get_children()
+        entry = next(child for child in children if isinstance(child, Gtk.Entry))
+        error = next(child for child in children if isinstance(child, Gtk.Label))
+        accept = dialog.get_widget_for_response(Gtk.ResponseType.OK)
+        assert not accept.get_sensitive()
+        assert error.get_visible() and error.get_text()
+        entry.set_text("x" * 201)
+        assert not accept.get_sensitive()
+        assert "maximum 200" in error.get_text()
+        entry.set_text("  Build shell  ")
+        assert accept.get_sensitive()
+        assert not error.get_visible()
+        return Gtk.ResponseType.OK
+
+    monkeypatch.setattr(Gtk.Dialog, "run", edit_name)
+    assert dialogs.ask_display_name(None, "Rename", " ") == "Build shell"

@@ -48,6 +48,7 @@ class _TabEntry:
     label_box: Gtk.Box
     label: Gtk.Label
     base_label: str = ""
+    popup: Callable[[object, Gtk.Widget], object] | None = None
 
 
 @dataclass(kw_only=True)
@@ -195,6 +196,7 @@ class Workspace(Gtk.Stack):
         workspace = self._projects.get(project.id)
         if workspace is None:
             workspace = ProjectWorkspace(project)
+            workspace.notebook.connect("popup-menu", self._on_viewer_popup, workspace)
             self._projects[project.id] = workspace
             self.add_named(workspace.notebook, project.id)
             workspace.notebook.show_all()
@@ -263,7 +265,7 @@ class Workspace(Gtk.Stack):
         *,
         on_close: Callable[[Project, str], object],
         reveal: bool = True,
-        on_context_menu: Callable[[object], object] | None = None,
+        on_context_menu: Callable[[object, Gtk.Widget | None], object] | None = None,
     ) -> None:
         workspace = self.ensure_project(project)
         if key in workspace.viewers:
@@ -275,7 +277,10 @@ class Workspace(Gtk.Stack):
             label,
             lambda: on_close(workspace.project, key),
             close_tooltip="Close file",
-            on_context_menu=on_context_menu,
+            on_context_menu=(
+                (lambda event: on_context_menu(event, None))
+                if on_context_menu is not None else None
+            ),
         )
         index = workspace.notebook.append_page(page, label_box)
         page.show_all()
@@ -283,10 +288,28 @@ class Workspace(Gtk.Stack):
         workspace.notebook.set_current_page(index)
 
         workspace.viewers[key] = _TabEntry(
-            page, tab, label_box, label_widget, label
+            page, tab, label_box, label_widget, label, on_context_menu
         )
         if reveal:
             self.show_project(project.id)
+
+    def _on_viewer_popup(self, notebook: Gtk.Notebook, workspace: ProjectWorkspace) -> bool:
+        """Handle the notebook's standard popup binding on a file tab."""
+        window = notebook.get_toplevel()
+        if not isinstance(window, Gtk.Window):
+            return False
+        focus = window.get_focus()
+        if focus is None:
+            return False
+        page = notebook.get_nth_page(notebook.get_current_page())
+        for entry in workspace.viewers.values():
+            on_tab = (
+                entry.page is page if focus is notebook else focus.is_ancestor(entry.label_box)
+            )
+            if on_tab and entry.popup is not None:
+                entry.popup(Gtk.get_current_event(), entry.label_box)
+                return True
+        return False
 
     def _cancel_pending_focus(self) -> None:
         """Drop a focus request that has not run yet.

@@ -170,7 +170,9 @@ try:
             if record is adopt:
                 hint = dialog._items[adopt.session_name]
                 check("recovery.saved-name-hint", hint.name == adopt.name)
-            check("recovery.intent", dialog._action.get_label() == ("Show here" if index == 0 else "Adopt"))
+            check("recovery.intent", dialog._action.get_child().get_text() == (
+                "Show here" if index == 0 else "Adopt"
+            ))
             check("recovery.destination-explicit", not dialog._action.get_sensitive())
             dialog._destination.set_active_id(project.id)
             check("recovery.ready", dialog._action.get_sensitive())

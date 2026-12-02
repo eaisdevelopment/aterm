@@ -35,7 +35,7 @@ class RecoveryDialog(Gtk.Dialog):
             modal=True, destroy_with_parent=True,
         )
         self.set_default_size(640, 370)
-        self.add_button("Close", Gtk.ResponseType.CLOSE)
+        self.add_button("_Close", Gtk.ResponseType.CLOSE)
         self.connect("response", lambda dialog, _: dialog.destroy())
         self._on_recover = on_recover
         self._items: dict[str, RecoveryRow] = {}
@@ -72,13 +72,13 @@ class RecoveryDialog(Gtk.Dialog):
         self._destination.get_accessible().set_name("Destination project")
         self._destination.connect("changed", self._update_action)
         controls.pack_start(self._destination, True, True, 0)
-        self._action = Gtk.Button(label="Show here")
+        self._action = Gtk.Button.new_with_mnemonic("_Show here")
         self._action.connect("clicked", self._activate)
         controls.pack_start(self._action, False, False, 0)
-        self._add_project = Gtk.Button(label="Add Project")
+        self._add_project = Gtk.Button.new_with_mnemonic("Add _Project")
         self._add_project.connect("clicked", lambda _button: on_add_project())
         controls.pack_start(self._add_project, False, False, 0)
-        self._refresh = Gtk.Button(label="Refresh")
+        self._refresh = Gtk.Button.new_with_mnemonic("_Refresh")
         self._refresh.connect("clicked", lambda _button: on_refresh())
         controls.pack_start(self._refresh, False, False, 0)
         self._message = ""
@@ -123,7 +123,7 @@ class RecoveryDialog(Gtk.Dialog):
         row = self._selected(page)
         original = row.original_project_id if row is not None else None
         index = self._pages.get_current_page() if page is None else page
-        self._action.set_label("Show here" if index == 0 else "Adopt")
+        self._action.set_label("_Show here" if index == 0 else "_Adopt")
         enabled = not self._busy and row is not None and row.identity is not None and not row.unavailable
         self._destination.set_sensitive(bool(enabled and original not in self._projects))
         self._action.set_sensitive(bool(enabled and self._destination.get_active_id()))
