@@ -40,7 +40,7 @@ def main() -> None:
     from aterm.model import AppState, Group, Project, Terminal
     from aterm.tmux import create_session_argv, kill_session_argv, resolve_tmux_path
     from aterm.watchcap import can_watch
-    from gi.repository import Vte
+    from gi.repository import GLib, Gtk, Vte
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--keys", required=True)
@@ -128,6 +128,55 @@ def main() -> None:
                 check("E4.replacement", until(lambda: viewer.text() == "atomic replacement\n"))
                 write_in_pane()
                 check("E4.subsequent-change", until(lambda: viewer.text() == "after replacement\n"))
+
+                app.workspace.show_viewer(project.id, path)
+                viewer.text_view.grab_focus()
+                check("save-safety.focus", until(lambda: window.get_focus() is viewer.text_view))
+                buffer.place_cursor(buffer.get_end_iter())
+                key(window, "s", backend, keyboard)
+                check("save-safety.dirty-buffer", until(
+                    lambda: viewer.text() == "after replacement\ns" and viewer.is_dirty()
+                ))
+
+                def check_save_refusal(name: str, expected: str) -> None:
+                    messages = []
+
+                    def dismiss():
+                        for candidate in Gtk.Window.list_toplevels():
+                            if isinstance(candidate, Gtk.MessageDialog) and candidate.get_mapped():
+                                messages.append(candidate.props.secondary_text)
+                                candidate.response(Gtk.ResponseType.CLOSE)
+                                return GLib.SOURCE_REMOVE
+                        return GLib.SOURCE_CONTINUE
+
+                    watch = GLib.timeout_add(15, dismiss)
+                    try:
+                        key(window, "ctrl+s", backend, keyboard)
+                        check(name, until(lambda: bool(messages)) and expected in messages[0],
+                              messages=messages)
+                        check(name + ".preserved", viewer.is_dirty()
+                              and viewer.text() == "after replacement\ns"
+                              and target.read_text() == "after replacement\n")
+                    finally:
+                        if not messages:
+                            GLib.source_remove(watch)
+
+                linked = root / "linked.txt"
+                os.link(target, linked)
+                try:
+                    check_save_refusal("save-safety.hard-link", "2 hard links")
+                    check("save-safety.link-data", linked.read_bytes() == target.read_bytes()
+                          and target.stat().st_ino == linked.stat().st_ino)
+                finally:
+                    linked.unlink()
+
+                original_mode = stat.S_IMODE(root.stat().st_mode)
+                root.chmod(0o500)
+                try:
+                    check_save_refusal("save-safety.directory-permissions", f"{root} is not writable")
+                finally:
+                    root.chmod(original_mode)
+                check("save-safety.undo-edit", viewer.undo() and not viewer.is_dirty())
 
                 monitor = viewer._monitor
                 reloads = viewer.reload_count
