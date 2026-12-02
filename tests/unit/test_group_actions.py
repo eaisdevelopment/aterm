@@ -3,21 +3,17 @@ import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Vte", "2.91")
 
-import pytest
 from gi.repository import Gtk
 
 import aterm.app as app_module
+from display_marker import needs_display
+
 from aterm.app import create_application
 from aterm.config import ConfigError, load_config, save_config
 from aterm.model import AppState, Group, Project, Terminal, find_project
 
 
-def _display_available() -> bool:
-    result = Gtk.init_check()
-    return bool(result[0]) if isinstance(result, tuple) else bool(result)
-
-
-pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
+pytestmark = needs_display
 
 
 def _app(tmp_path):

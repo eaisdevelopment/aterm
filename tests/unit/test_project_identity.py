@@ -8,7 +8,9 @@ import gi
 gi.require_version("Gtk", "3.0")
 
 import pytest
-from gi.repository import GLib, Gtk
+from gi.repository import GLib
+
+from display_marker import needs_display
 
 from aterm import app as app_module, dialogs
 from aterm.app import create_application
@@ -17,9 +19,7 @@ from aterm.model import AppState, Group, Project, project_path_context
 from aterm.navigator import COL_NAME
 
 
-_initialized = Gtk.init_check()
-_display_available = _initialized[0] if isinstance(_initialized, tuple) else _initialized
-pytestmark = pytest.mark.skipif(not _display_available, reason="no display available")
+pytestmark = needs_display
 
 
 @pytest.fixture

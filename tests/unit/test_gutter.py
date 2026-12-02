@@ -2,8 +2,9 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 
-import pytest
 from gi.repository import Gtk
+
+from display_marker import needs_display
 
 from aterm.gutter import LineNumberGutter, number_text
 
@@ -18,14 +19,6 @@ def test_number_text_lists_and_right_aligns_numbers():
     assert rows[0] == " 1"
     assert rows[-1] == "10"
     assert len(rows) == 10
-
-
-def _display_available() -> bool:
-    result = Gtk.init_check()
-    return isinstance(result, tuple) and bool(result[0]) or bool(result)
-
-
-needs_display = pytest.mark.skipif(not _display_available(), reason="no display available")
 
 
 @needs_display

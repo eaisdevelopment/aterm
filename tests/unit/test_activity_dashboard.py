@@ -3,10 +3,11 @@
 import time
 
 import gi
-import pytest
 
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk
+
+from display_marker import needs_display
 
 from aterm import app as app_module
 from aterm.activity import ActivityBadge, ActivityRow, ActivityStatus, Observation
@@ -16,12 +17,7 @@ from aterm.model import AppState, Group, Project, Terminal
 from aterm.navigator import COL_ACTIVITY_LABEL, COL_ACTIVITY_TOOLTIP, Navigator
 
 
-def _display_available() -> bool:
-    result = Gtk.init_check()
-    return bool(result[0]) if isinstance(result, tuple) else bool(result)
-
-
-pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
+pytestmark = needs_display
 
 
 def _row(project_id, terminal_id, status):
