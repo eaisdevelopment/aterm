@@ -61,12 +61,12 @@ work. Milestone criterion numbers below follow the roadmap's order.
 | Task | Deliverable | Depends on | Evidence or next action |
 | --- | --- | --- | --- |
 | FEAT-015 | Agent activity dashboard (spec 015) | — | Integrated in [#62](https://github.com/eaisdevelopment/aterm/pull/62) at `7597a69`. Release pending. |
-| ARC-01 | Config schema residual: migration chain with backup, unknown-field rule and rollback test | QLT-01, ARC-51 | Schema v3 integration in [#63](https://github.com/eaisdevelopment/aterm/pull/63), built from [#61](https://github.com/eaisdevelopment/aterm/pull/61). |
-| STB-12 | Save safety residual: File Info lines, ownership check and unwritable-directory message | — | Integration in [#65](https://github.com/eaisdevelopment/aterm/pull/65), built from [#38](https://github.com/eaisdevelopment/aterm/pull/38). |
-| ARC-05 | Persistence hygiene residual: write-target resolver, umask, tightening the config dir, dead code | — | Verify scope and completion against the roadmap. |
+| ARC-01 | Config schema residual: migration chain with backup, unknown-field rule and rollback test | QLT-01, ARC-51 | Merged at `72d578c`. Schema v3 migrations and both older loaders passed rollback checks. [#63](https://github.com/eaisdevelopment/aterm/pull/63) |
+| STB-12 | Save safety residual: File Info lines, ownership check and unwritable-directory message | — | Merged at `563e914`. All 50 focused viewer and save-safety tests passed. [#65](https://github.com/eaisdevelopment/aterm/pull/65) |
+| ARC-05 | Persistence hygiene residual: write-target resolver, umask, tightening the config dir, dead code | — | The owner approved the write-target rules recorded below. |
 | QLT-04 | Smoke test residual: seeded attach, SIGKILL with the same pane PID, and relaunch-reattach; broader live suite | QLT-02 | Merged at `6131242`. SIGKILL and reattachment passed on X11, native Wayland and [CI](https://github.com/eaisdevelopment/aterm/actions/runs/46925628303). [#64](https://github.com/eaisdevelopment/aterm/pull/64) |
 | QLT-05 | Fatal criticals, deterministic waits and shared fixtures (pyflakes linter done) | QLT-01 | Verify scope and completion against the roadmap. |
-| QLT-06 | Per-row pinned evidence fields and a generated verification report | — | Verify scope and completion against the roadmap. |
+| QLT-06 | Per-row pinned evidence fields and a generated verification report | — | Release verifier and CI in [#67](https://github.com/eaisdevelopment/aterm/pull/67). |
 | QLT-51 | Measurement track at 12, 24 and 48 sessions, baseline vs candidate | QLT-01 | Verify scope and completion against the roadmap. |
 | PRF-01 | Keystroke cost independent of file size, against the snapshot undo | STB-11, STB-06 | Verify scope and completion against the roadmap. |
 | PRF-02 | Linear, batched file-tree fill with a row cap | — | Verify scope and completion against the roadmap. |
@@ -169,3 +169,4 @@ work. Milestone criterion numbers below follow the roadmap's order.
 | D-12 | December 2026 session, after RSH-01 |
 | D-13 | (a) decided 2026-11-30. (b) proposed; for confirmation at the 0.2.1 sign-off or the December 2026 session. |
 | D-14 | (a1), (a2) and (c) before the 0.2.2 tag; (b) by the March 2027 backstop |
+| ARC-05 | Owner approval on 2026-12-02. Config and saved layout writes replace the named file entry. The viewer follows the target of a link the operator explicitly opens or chooses for Save As. This supersedes the roadmap's shared symlink resolver for persistence. |

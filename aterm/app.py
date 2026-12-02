@@ -34,6 +34,7 @@ from aterm.config import (  # noqa: E402
     load_config,
     resolve_config_path,
     save_config,
+    secure_config_directory,
 )
 from aterm.deps import report_failures, run_checks  # noqa: E402
 from aterm.files import FileTree  # noqa: E402
@@ -170,6 +171,7 @@ class AtermApplication(Gtk.Application):
     def do_activate(self) -> None:  # noqa: N802 - GTK vfunc name
         if self.window is None:
             self._closing = False
+            secure_config_directory(self.config_path.parent)
             try:
                 self.state = load_config(self.config_path)
             except ConfigError as exc:
