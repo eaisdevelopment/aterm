@@ -697,7 +697,7 @@ def run_metadata(argv: list[str], timeout: float = 5.0) -> CommandResult:
 
     Callers must invoke this off the GTK main thread (or use
     :class:`AsyncRunner`). Non-zero exits are returned, not raised; only exec
-    failure and timeout raise :class:`TmuxError`.
+    failure, timeout and unreadable output raise :class:`TmuxError`.
     """
     if (
         not isinstance(argv, (list, tuple))
@@ -713,6 +713,8 @@ def run_metadata(argv: list[str], timeout: float = 5.0) -> CommandResult:
         raise TmuxError(f"tmux command timed out after {timeout}s: {argv!r}") from exc
     except OSError as exc:
         raise TmuxError(f"could not execute {argv[0]!r}: {exc}") from exc
+    except UnicodeError as exc:
+        raise TmuxError("tmux returned unreadable session metadata") from exc
     return CommandResult(
         returncode=completed.returncode,
         stdout=completed.stdout or "",
@@ -723,7 +725,7 @@ def run_metadata(argv: list[str], timeout: float = 5.0) -> CommandResult:
 def discover_sessions(
     tmux_path: str, run: Callable[..., CommandResult] | None = None
 ) -> Discovery:
-    """Read live sessions and their ``pane_dead`` state.
+    """Read sessions and whether their panes have all ended.
 
     rc 0 with names means the server is present. rc 1 for an absent/stale
     socket means no server (not an error). Any other failure is reported.

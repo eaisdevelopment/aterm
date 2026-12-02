@@ -546,6 +546,22 @@ def test_the_load_confirmation_names_the_live_terminals_it_will_hide(
     assert "keep running" in detail
 
 
+def test_the_load_confirmation_labels_unverified_terminals(tmp_path, monkeypatch):
+    app = _app(tmp_path)
+    project = app.state.groups[0].projects[0]
+    project.terminals.append(Terminal("t_unknown", "Unverified terminal"))
+    saved = save_set(app.config_path, "Empty", AppState())
+    seen = []
+    monkeypatch.setattr(
+        app_module.dialogs, "ask_load_layout", lambda _window, _title, detail, _save: seen.append(detail),
+    )
+
+    app.on_load_set(saved.id, "Empty")
+
+    assert seen and "1 unverified terminal" in seen[0]
+    assert "Group > One > Unverified terminal: session unverified" in seen[0]
+
+
 class _LiveTab:
     def __init__(self):
         self.widget = Gtk.Label(label="live")

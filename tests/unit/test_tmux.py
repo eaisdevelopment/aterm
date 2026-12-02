@@ -383,6 +383,15 @@ def test_duplicate_or_malformed_recovery_rows_cannot_prove_absence():
     assert not result.definitely_ended("aterm_t_missing")
 
 
+def test_unreadable_tmux_output_is_a_metadata_failure(monkeypatch):
+    def unreadable(*_args, **_kwargs):
+        raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+
+    monkeypatch.setattr("aterm.tmux.subprocess.run", unreadable)
+    with pytest.raises(TmuxError, match="unreadable session metadata"):
+        discover_recovery_sessions(TMUX)
+
+
 def test_discovery_keeps_a_session_with_a_dead_active_pane(tmp_path, live_server):
     from tests.waiting import wait_until
 

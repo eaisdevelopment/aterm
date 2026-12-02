@@ -771,12 +771,10 @@ class AtermApplication(Gtk.Application):
             return
         self.save_current_set(name)
 
-    def _terminals_the_set_omits(self, set_id: str) -> list[tuple[str, str, Terminal]]:
-        """Live terminals here that the target layout does not contain.
+    def _terminals_the_set_omits(self, set_id: str) -> list[tuple[str, str, Terminal, bool]]:
+        """List live or unverified terminals omitted by the target layout.
 
-        Returns (group name, project name, terminal) so the dialog can name a
-        row the operator recognises. Reads tab states rather than tmux, because
-        it runs on the GTK thread.
+        Use the current tab observations for the confirmation prompt.
         """
         try:
             _saved, target = load_set(self.config_path, set_id)
@@ -794,8 +792,11 @@ class AtermApplication(Gtk.Application):
                     if terminal.id in kept:
                         continue
                     tab = self.workspace.tab_for(project.id, terminal.id)
-                    if tab is not None and tab.state() in ("terminal", "detached"):
-                        omitted.append((group.name, project.name, terminal))
+                    status = tab.state() if tab is not None else "unknown"
+                    if status != "ended":
+                        omitted.append((
+                            group.name, project.name, terminal, status in ("terminal", "detached"),
+                        ))
         return omitted
 
     def _hidden_terminal_is_in_no_layout(self, terminal: Terminal) -> bool:
@@ -825,12 +826,12 @@ class AtermApplication(Gtk.Application):
         omitted = self._terminals_the_set_omits(set_id)
         save_first = any(
             self._hidden_terminal_is_in_no_layout(terminal)
-            for _group, _project, terminal in omitted
+            for _group, _project, terminal, _live in omitted
         )
-        if not omitted:
+        names = [terminal.session_name for _g, _p, terminal, live in omitted if live]
+        if not names:
             self._prompt_load(set_id, name, omitted, save_first, {})
             return
-        names = [terminal.session_name for _g, _p, terminal in omitted]
         # One off-thread query for every hidden terminal; the dialog waits for
         # its own data rather than blocking the GTK thread (STB-10).
         self._run_background(
@@ -860,11 +861,19 @@ class AtermApplication(Gtk.Application):
             "whose session has ended are shown as ended, never recreated."
         )
         if omitted:
-            count = len(omitted)
             rows = []
-            for group, project, terminal in omitted:
+            live_count = sum(live for _g, _p, _t, live in omitted)
+            counts = []
+            if live_count:
+                counts.append(f"{live_count} live terminal{'' if live_count == 1 else 's'}")
+            unknown_count = len(omitted) - live_count
+            if unknown_count:
+                counts.append(f"{unknown_count} unverified terminal{'' if unknown_count == 1 else 's'}")
+            for group, project, terminal, live in omitted:
                 commands = processes.get(terminal.session_name)
-                if commands is None:
+                if not live:
+                    what = "session unverified"
+                elif commands is None:
                     what = "process list unavailable"
                 elif commands:
                     what = ", ".join(commands)
@@ -872,11 +881,9 @@ class AtermApplication(Gtk.Application):
                     what = "no running processes"
                 rows.append(f"  \u2022 {group} > {project} > {terminal.name}: {what}")
             detail += (
-                f"\n\n{count} live terminal{'' if count == 1 else 's'} "
-                f"{'is' if count == 1 else 'are'} not in this layout and will "
-                "have no tab afterwards:\n"
+                f"\n\nThis layout omits {' and '.join(counts)}.\n"
                 + "\n".join(rows)
-                + "\n\nThey keep running. Use View → Recover Terminals to show them again."
+                + "\n\nLive sessions keep running. Use View → Recover Terminals to show them again."
             )
             if save_first:
                 detail += (
