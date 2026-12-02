@@ -19,8 +19,9 @@ from aterm import app as app_module, activity_observer  # noqa: E402
 from aterm.config import load_config, resolve_config_path, save_config  # noqa: E402
 from aterm.model import AppState, Group, Project, Terminal  # noqa: E402
 from aterm.navigator import COL_ACTIVITY_LABEL  # noqa: E402
-from aterm.terminal import GLib, Gtk, Vte  # noqa: E402
+from aterm.terminal import Gtk, Vte  # noqa: E402
 from aterm.tmux import resolve_tmux_path  # noqa: E402
+from tests.waiting import iterate_gtk, wait_until  # noqa: E402
 
 REAL_TIME = time.monotonic
 
@@ -49,14 +50,7 @@ class Clock:
 
 
 def until(predicate, duration: float = 4.0) -> bool:
-    context = GLib.MainContext.default()
-    end = REAL_TIME() + duration
-    while REAL_TIME() < end:
-        context.iteration(False)
-        if predicate():
-            return True
-        time.sleep(0.01)
-    return False
+    return wait_until(predicate, timeout=duration, iterate=iterate_gtk)
 
 
 def check(name: str, test: bool, **detail) -> None:

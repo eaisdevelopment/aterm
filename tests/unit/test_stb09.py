@@ -6,6 +6,8 @@ import json
 
 import pytest
 
+from gui_helpers import build_test_window
+
 from aterm.sets import SetError, list_sets, save_set
 from aterm.tabmenu import SAVE_AS, actions_for
 from aterm.model import AppState, Group, Project
@@ -44,12 +46,12 @@ def test_a_save_on_a_deleted_file_stays_disabled():
     assert actions[SAVE].enabled is False
 
 
-def test_an_unreadable_layout_is_listed_beside_the_good_ones(tmp_path):
+def test_an_unreadable_layout_is_listed_beside_the_good_ones(tmp_path, write_non_utf8_layout):
     config = tmp_path / "aterm" / "config.json"
     config.parent.mkdir(parents=True)
     good = save_set(config, "Good", _state("Good"))
     directory = good.path.parent
-    (directory / "set_ffffffffffffffff.json").write_bytes(b"\xff\xfe not utf-8")
+    write_non_utf8_layout(directory / "set_ffffffffffffffff.json")
 
     listed = list_sets(config)
 
@@ -74,13 +76,13 @@ def test_a_deeply_nested_layout_is_unreadable_not_a_crash(tmp_path):
     assert any(item.name == "Good" for item in listed)
 
 
-def test_loading_a_named_unreadable_layout_raises_set_error(tmp_path):
+def test_loading_a_named_unreadable_layout_raises_set_error(tmp_path, write_non_utf8_layout):
     from aterm.sets import load_set
 
     config = tmp_path / "aterm" / "config.json"
     config.parent.mkdir(parents=True)
     good = save_set(config, "Good", _state("Good"))
-    (good.path.parent / "set_dddddddddddddddd.json").write_bytes(b"\xff\xfe")
+    write_non_utf8_layout(good.path.parent / "set_dddddddddddddddd.json")
 
     with pytest.raises(SetError):
         load_set(config, "set_dddddddddddddddd")
@@ -94,13 +96,15 @@ def test_the_conflict_text_names_the_save_as_route(tmp_path):
     assert "Save As" in detail
 
 
-def test_the_load_menu_shows_an_unreadable_layout_as_unreadable(tmp_path, monkeypatch):
+def test_the_load_menu_shows_an_unreadable_layout_as_unreadable(
+    tmp_path, monkeypatch, write_non_utf8_layout,
+):
     import gi
 
     gi.require_version("Gtk", "3.0")
     from gi.repository import Gtk
 
-    from aterm.app import build_window, create_application
+    from aterm.app import create_application
 
     result = Gtk.init_check()
     if not (result[0] if isinstance(result, tuple) else result):
@@ -109,12 +113,12 @@ def test_the_load_menu_shows_an_unreadable_layout_as_unreadable(tmp_path, monkey
     config = tmp_path / "aterm" / "config.json"
     config.parent.mkdir(parents=True)
     good = save_set(config, "Good", _state("Good"))
-    (good.path.parent / "set_ffffffffffffffff.json").write_bytes(b"\xff\xfe")
+    write_non_utf8_layout(good.path.parent / "set_ffffffffffffffff.json")
 
     app = create_application()
     app.config_path = config
     app.state = _state()
-    window = build_window(app)
+    window = build_test_window(app)
     try:
         labels = []
 
@@ -181,7 +185,9 @@ def test_save_as_after_a_deletion_writes_the_new_file_and_follows_it(tmp_path):
         tab.destroy()
 
 
-def test_saving_over_an_unreadable_stem_does_not_ask_to_overwrite(tmp_path, monkeypatch):
+def test_saving_over_an_unreadable_stem_does_not_ask_to_overwrite(
+    tmp_path, monkeypatch, write_non_utf8_layout,
+):
     """Only a readable layout can be overwritten; a broken file is not one."""
     import gi
 
@@ -198,7 +204,7 @@ def test_saving_over_an_unreadable_stem_does_not_ask_to_overwrite(tmp_path, monk
     config = tmp_path / "aterm" / "config.json"
     config.parent.mkdir(parents=True)
     good = save_set(config, "Good", _state("Good"))
-    (good.path.parent / "set_ffffffffffffffff.json").write_bytes(b"\xff\xfe")
+    write_non_utf8_layout(good.path.parent / "set_ffffffffffffffff.json")
 
     app = create_application()
     app.config_path = config

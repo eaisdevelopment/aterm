@@ -16,7 +16,9 @@ gi.require_version("Vte", "2.91")
 import pytest
 from gi.repository import Gtk
 
-from aterm.app import build_window, create_application
+from gui_helpers import build_test_window
+
+from aterm.app import create_application
 from aterm.config import save_config
 from aterm.model import AppState, Group, Project, Terminal
 from aterm.tmux import CommandResult, Discovery
@@ -77,7 +79,7 @@ def _app(tmp_path):
     app.state = AppState(groups=[Group(id="g_1", name="G", projects=[project])])
     app.state.selected_project_id = project.id
     save_config(app.config_path, app.state)
-    app.window = build_window(app)
+    app.window = build_test_window(app)
     tab = _UnknownTab()
     app.workspace.add_terminal(
         project, terminal, tab, on_close=lambda *_: None

@@ -10,10 +10,11 @@ from __future__ import annotations
 import os
 import signal
 import subprocess
-import time
 from contextlib import suppress
 
 import pytest
+
+from tests.waiting import wait_until
 
 from aterm.tmux import (
     escape_format,
@@ -56,8 +57,7 @@ def test_a_session_and_its_pane_survive_the_client_being_sigkilled(
     )
     try:
         # Without this the test would pass if the client never attached at all.
-        deadline = time.monotonic() + 5.0
-        while (remaining := deadline - time.monotonic()) > 0:
+        def client_attached():
             if client.poll() is not None:
                 pytest.fail(
                     f"tmux attach client exited with status {client.returncode} "
@@ -65,17 +65,13 @@ def test_a_session_and_its_pane_survive_the_client_being_sigkilled(
                 )
             try:
                 clients = live_server.run(
-                    "list-clients", "-t", "=" + name, timeout=remaining
+                    "list-clients", "-t", "=" + name, timeout=1
                 )
             except subprocess.TimeoutExpired:
                 pytest.fail("tmux list-clients timed out while waiting for the client to attach")
-            if clients.returncode == 0 and clients.stdout.strip():
-                break
-            remaining = deadline - time.monotonic()
-            if remaining > 0:
-                time.sleep(min(0.1, remaining))
-        else:
-            pytest.fail("no client attached within 5 seconds, so the SIGKILL proves nothing")
+            return clients.returncode == 0 and bool(clients.stdout.strip())
+
+        assert wait_until(client_attached, timeout=5, interval=0.1), "no tmux client attached"
         os.killpg(client.pid, signal.SIGKILL)
         assert client.wait(timeout=10) == -signal.SIGKILL
     finally:

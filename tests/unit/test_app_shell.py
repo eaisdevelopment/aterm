@@ -6,9 +6,11 @@ gi.require_version("Vte", "2.91")
 import pytest
 from gi.repository import Gio, Gtk
 
+from gui_helpers import build_test_window
+from tests.waiting import iterate_gtk, wait_until
+
 from aterm.app import (
     APP_ID,
-    build_window,
     create_application,
     next_terminal_name,
 )
@@ -33,7 +35,7 @@ def test_application_id_is_valid_and_handles_command_line():
 
 def test_window_layout_is_nested_panes_with_navigator_and_workspace():
     app = create_application()
-    window = build_window(app)
+    window = build_test_window(app)
 
     assert window.get_title() == "ATerm"
     assert window.get_default_size() == (1000, 700)
@@ -77,7 +79,7 @@ def test_selecting_a_project_shows_it_and_enables_new_terminal():
         ]
     )
     app.navigator.load(app.state)
-    window = build_window(app)
+    window = build_test_window(app)
 
     app.navigator.select_project("p_1")
 
@@ -130,26 +132,13 @@ def test_next_terminal_name_fills_the_first_gap():
 
 def test_navigator_pane_reserves_room_for_several_projects():
     app = create_application()
-    window = build_window(app)
+    window = build_test_window(app)
     root = window.get_child()
     outer = root.get_children()[1]
     left = outer.get_child1()
     navigator_pane = left.get_child1()
     assert navigator_pane.get_size_request()[1] >= 200
     window.destroy()
-
-
-def _pump_app(milliseconds=500):
-    import time
-
-    from gi.repository import GLib
-
-    loop = GLib.MainLoop()
-    GLib.timeout_add(milliseconds, loop.quit)
-    loop.run()
-    while Gtk.events_pending():
-        Gtk.main_iteration_do(False)
-    time.sleep(0.01)
 
 
 def _left_panes(window):
@@ -160,7 +149,7 @@ def _left_panes(window):
 
 def test_each_left_pane_is_labelled():
     app = create_application()
-    window = build_window(app)
+    window = build_test_window(app)
     left = _left_panes(window)
 
     top_title = left.get_child1().get_children()[0]
@@ -175,14 +164,15 @@ def test_each_left_pane_is_labelled():
 
 def test_the_left_panes_share_the_height_equally():
     app = create_application()
-    window = build_window(app)
+    window = build_test_window(app)
     window.show_all()
-    _pump_app()
     left = _left_panes(window)
-
-    height = left.get_allocated_height()
-    assert height > 200, "the window did not allocate the panes"
-    top = left.get_child1().get_allocated_height()
-    bottom = left.get_child2().get_allocated_height()
-    assert abs(top - bottom) <= 40, f"panes are {top} and {bottom}, not equal"
-    window.destroy()
+    top, bottom = left.get_child1(), left.get_child2()
+    try:
+        assert wait_until(
+            lambda: left.get_allocated_height() > 200
+            and abs(top.get_allocated_height() - bottom.get_allocated_height()) <= 40,
+            iterate=iterate_gtk,
+        ), f"pane heights were {top.get_allocated_height()} and {bottom.get_allocated_height()}"
+    finally:
+        window.destroy()

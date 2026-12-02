@@ -1,5 +1,7 @@
 import json
 
+from gui_helpers import build_test_window
+
 from aterm.windowstate import (
     MIN_HEIGHT,
     MIN_WIDTH,
@@ -71,14 +73,14 @@ def test_the_window_restores_its_saved_size_and_is_saved_back(tmp_path):
     if not Gtk.init_check()[0]:
         return
 
-    from aterm.app import build_window, create_application
+    from aterm.app import create_application
 
     app = create_application()
     app.config_path = tmp_path / "aterm" / "config.json"
     save_geometry(
         geometry_path(app.config_path), WindowGeometry(760, 540)
     )
-    window = build_window(app)
+    window = build_test_window(app)
     app.window = window
 
     app._restore_window_geometry()

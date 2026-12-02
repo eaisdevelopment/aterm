@@ -213,10 +213,8 @@ def test_saving_a_file_deleted_on_disk_refuses_instead_of_recreating_it(tmp_path
     assert tab.is_dirty() is True
 
 
-def test_a_read_only_file_is_not_overwritten(tmp_path):
-    path = tmp_path / "locked.txt"
-    path.write_text("original\n", encoding="utf-8")
-    path.chmod(0o444)
+def test_a_read_only_file_is_not_overwritten(make_read_only_file):
+    path = make_read_only_file("original\n")
     tab = ViewerTab(str(path), "original\n")
     try:
         buffer = tab.text_view.get_buffer()
@@ -233,12 +231,9 @@ def test_a_read_only_file_is_not_overwritten(tmp_path):
         tab.destroy()
 
 
-def test_a_hard_linked_file_is_not_replaced(tmp_path):
+def test_a_hard_linked_file_is_not_replaced(hard_linked_file):
     """os.replace would break the link and leave the other name stale."""
-    path = tmp_path / "shared.txt"
-    path.write_text("shared\n", encoding="utf-8")
-    other = tmp_path / "elsewhere.txt"
-    os.link(path, other)
+    path, other = hard_linked_file
     tab = ViewerTab(str(path), "shared\n")
     try:
         buffer = tab.text_view.get_buffer()
