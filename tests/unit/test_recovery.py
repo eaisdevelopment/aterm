@@ -8,6 +8,8 @@ bar up and needed a second click.
 
 from __future__ import annotations
 
+from concurrent.futures import Future
+
 import gi
 
 gi.require_version("Gtk", "3.0")
@@ -18,10 +20,12 @@ from gi.repository import Gtk
 
 from gui_helpers import build_test_window
 
+from aterm import app as app_module
 from aterm.app import create_application
-from aterm.config import save_config
-from aterm.model import AppState, Group, Project, Terminal
-from aterm.tmux import CommandResult, Discovery
+from aterm.config import ConfigError, load_config, save_config
+from aterm.model import AppState, Group, OutsideTerminal, Project, Terminal
+from aterm.recovery import RecoveryRow
+from aterm.tmux import CommandResult, Discovery, SessionIdentity
 
 
 def _display_available() -> bool:
@@ -194,5 +198,76 @@ def test_the_bar_clears_once_every_tab_has_recovered(tmp_path):
 
         assert tab.state() == "terminal"
         assert app.info_bar is None
+    finally:
+        app.window.destroy()
+
+
+def _app_for_outside_layout(tmp_path, entry):
+    app = create_application()
+    app.config_path = tmp_path / "aterm" / "config.json"
+    app.state = AppState(
+        [Group("g_1", "Group", [Project("p_1", "One", str(tmp_path))])],
+        outside_layout=[entry],
+    )
+    save_config(app.config_path, app.state)
+    app.navigator.load(app.state)
+    return app
+
+
+def test_failed_ownership_cleanup_can_retry(tmp_path, monkeypatch):
+    entry = OutsideTerminal(Terminal("t_outside", "Outside"), "p_other", "Other")
+    app = _app_for_outside_layout(tmp_path, entry)
+    original = app.config_path.read_bytes()
+    discovery = Future()
+    discovery.set_result(Discovery(False, {}))
+    monkeypatch.setattr(app, "_reconcile", lambda result: None)
+    attempts = []
+
+    def fail_first(path, proposed):
+        attempts.append(path)
+        if len(attempts) == 1:
+            raise ConfigError(path, "Cannot write")
+        save_config(path, proposed)
+
+    monkeypatch.setattr(app_module, "save_config", fail_first)
+    app._finish_discovery(discovery, app._lifecycle_generation)
+    assert len(app.state.outside_layout) == 1
+    assert app.config_path.read_bytes() == original
+    app._finish_discovery(discovery, app._lifecycle_generation)
+    assert app.state.outside_layout == []
+    assert load_config(app.config_path).outside_layout == []
+
+
+@pytest.mark.parametrize("change", ["dismissed", "layout replaced", "session replaced"])
+def test_recovery_discards_stale_or_dismissed_verification(tmp_path, monkeypatch, change):
+    entry = OutsideTerminal(Terminal("t_outside", "Outside"), "p_1", "One")
+    app = _app_for_outside_layout(tmp_path, entry)
+    app.window = Gtk.Window()
+    app.tmux_path = "/test/tmux"
+    pending = []
+    monkeypatch.setattr(
+        app, "_run_background", lambda worker, callback, *args: pending.append((callback, args))
+    )
+    monkeypatch.setattr(app_module.dialogs, "show_info", lambda *_args: None)
+    original = app.config_path.read_bytes()
+    name = entry.terminal.session_name
+    identity = SessionIdentity(name, 10, 11, "$0")
+    try:
+        app.show_terminal_recovery()
+        pending.pop()
+        dialog = app._recovery_dialog
+        app._begin_recovery(RecoveryRow(name, "Outside", "Live", identity, "p_1"), "p_1")
+        callback, args = pending.pop()
+        if change == "dismissed":
+            dialog.destroy()
+        elif change == "layout replaced":
+            app._bump_generation()
+        future = Future()
+        future.set_result(change != "session replaced")
+        callback(future, *args)
+        assert app.config_path.read_bytes() == original
+        assert app.state.outside_layout == [entry]
+        assert not app.state.groups[0].projects[0].terminals
+        assert app._lifecycle_op is None
     finally:
         app.window.destroy()
