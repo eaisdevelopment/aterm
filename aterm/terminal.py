@@ -391,6 +391,8 @@ class TerminalTab:
         except RuntimeError:
             self._history_commands.clear()
             return
+        if self._activity_observer is not None:
+            self._activity_observer.begin_history_navigation()
         self._history_request = request
         request.add_done_callback(
             lambda completed: GLib.idle_add(self._finish_history_page, completed)
@@ -400,6 +402,8 @@ class TerminalTab:
         if request is not self._history_request:
             return GLib.SOURCE_REMOVE
         self._history_request = None
+        if self._activity_observer is not None:
+            self._activity_observer.finish_history_navigation()
         try:
             ok = request.result().returncode == 0
         except Exception:  # noqa: BLE001 - failed requests cannot forward keys

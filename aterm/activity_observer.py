@@ -53,6 +53,7 @@ class ActivityObserver:
         self._mode_deadline: int | None = None
         self._mode_proc: Gio.Subprocess | None = None
         self._saw_tmux_mode = False
+        self._navigating_history = False
         self._started_sampling = False
         self._sample_deadline = 0
         self._pending: int | None = GLib.timeout_add(120, self._sample)
@@ -63,23 +64,42 @@ class ActivityObserver:
 
     def close(self) -> None:
         """Release signal handlers and any pending screen read."""
-        for source in (self._pending, self._mode_read_source, self._mode_deadline):
-            if source is not None:
-                GLib.source_remove(source)
-        self._pending = self._mode_read_source = self._mode_deadline = None
-        if self._mode_proc is not None:
-            self._mode_proc.force_exit()
-            self._mode_proc = None
+        if self._pending is not None:
+            GLib.source_remove(self._pending)
+            self._pending = None
+        self._discard_mode_sample()
         for handler in self._handlers:
             self._terminal.disconnect(handler)
         self._handlers = ()
         self._frame = None
+
+    def _discard_mode_sample(self) -> None:
+        for source in (self._mode_read_source, self._mode_deadline):
+            if source is not None:
+                GLib.source_remove(source)
+        self._mode_read_source = self._mode_deadline = None
+        proc, self._mode_proc = self._mode_proc, None
+        if proc is not None:
+            proc.force_exit()
         self._pending_frame = None
+
+    def begin_history_navigation(self) -> None:
+        """Separate a pending ATerm history command from live output samples."""
+        self._navigating_history = True
+        self._saw_tmux_mode = True
+        self._discard_mode_sample()
+
+    def finish_history_navigation(self) -> None:
+        """Sample again after the history command's terminal redraw."""
+        if self._navigating_history:
+            self._navigating_history = False
+            self._on_contents_changed(self._terminal)
 
     def has_pending_sample(self) -> bool:
         """Report whether new terminal output still needs to be examined."""
         return (
-            self._pending is not None
+            self._navigating_history
+            or self._pending is not None
             or self._pending_frame is not None
             or self._mode_proc is not None
         )
@@ -144,6 +164,8 @@ class ActivityObserver:
     def _sample(self) -> bool:
         self._pending = None
         self._started_sampling = True
+        if self._navigating_history:
+            return GLib.SOURCE_REMOVE
         now = time.monotonic()
         columns = self._terminal.get_column_count()
         rows = self._terminal.get_row_count()

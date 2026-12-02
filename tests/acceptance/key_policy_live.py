@@ -158,6 +158,28 @@ def main() -> None:
                 mode, _, position = pane_value("#{pane_in_mode}:#{scroll_position}").partition(":")
                 return mode == "1" and int(position or "0") > 0
 
+            observe_activity = args.wheel or args.wheel_programs
+            if observe_activity:
+                observation = app._observations[terminal.id]
+                check("activity.baseline", until(
+                    lambda: observation.baseline is not None
+                    and "History line 240" in (tab._vte.get_text_format(Vte.Format.TEXT) or "")
+                    and not tab._activity_observer.has_pending_sample()
+                ))
+                until(lambda: False, duration=0.25)
+                previous = observation.last_text
+                os.kill(int(pane_value("#{pane_pid}")), signal.SIGUSR2)
+                observed = until(
+                    lambda: observation.last_text is not None
+                    and observation.last_text != previous
+                    and "Fixture initialized" in (tab._vte.get_text_format(Vte.Format.TEXT) or "")
+                    and not tab._activity_observer.has_pending_sample()
+                )
+                check("activity.fixture-observed", observed, before=previous,
+                      after=observation.last_text,
+                      marker="Fixture initialized" in (tab._vte.get_text_format(Vte.Format.TEXT) or ""))
+                last_text = observation.last_text
+
             offset = len(record.read_bytes())
             pane = pane_value("#{pane_id}:#{pane_pid}")
             key(window, "shift+Page_Up", backend, keyboard)
@@ -169,7 +191,10 @@ def main() -> None:
                 lambda: len(record.read_bytes()) != offset, duration=0.25
             ))
 
-            if args.wheel or args.wheel_programs:
+            if observe_activity:
+                check("history.activity-kept", not until(
+                    lambda: observation.last_text != last_text, duration=0.3
+                ))
                 history_commands = []
                 submit = tab.history_submit
 
@@ -198,13 +223,6 @@ def main() -> None:
                                   window.get_allocated_height() // 2),
                             "click", "--repeat", repeat, "--delay", "1", button)
 
-                observation = app._observations[terminal.id]
-                os.kill(int(pane_value("#{pane_pid}")), signal.SIGUSR2)
-                check("wheel.activity-ready", until(
-                    lambda: observation.last_text is not None
-                    and not tab._activity_observer.has_pending_sample()
-                ))
-                last_text = observation.last_text
                 mouse = subprocess.check_output(
                     [tmux, "-L", "aterm", "show-options", "-gv", "mouse"],
                     text=True, timeout=3,
@@ -225,6 +243,8 @@ def main() -> None:
                     lambda: len(record.read_bytes()) != offset, duration=0.25
                 ))
                 check("wheel.activity-after-return", observation.last_text == last_text)
+                os.kill(int(pane_value("#{pane_pid}")), signal.SIGUSR2)
+                check("wheel.activity-after-output", until(lambda: observation.last_text != last_text))
                 os.kill(int(pane_value("#{pane_pid}")), signal.SIGUSR1)
                 check("wheel.program-mouse-mode", until(
                     lambda: pane_value("#{alternate_on}:#{mouse_any_flag}") == "1:1"
