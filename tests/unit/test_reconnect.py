@@ -230,7 +230,12 @@ def test_reconnect_announces_once_after_attachment_finishes(monkeypatch):
     app, _ = _app_with_state()
     messages = []
     app.window = Gtk.Window()
-    monkeypatch.setattr("aterm.app.announce", lambda _, text: messages.append(text))
+
+    def record_announcement(widget, text):
+        if widget is app.window:
+            messages.append(text)
+
+    monkeypatch.setattr("aterm.app.announce", record_announcement)
     monkeypatch.setattr(
         app, "_attach_terminal",
         lambda _, terminal: app._store.set_terminal_state(terminal.id, TerminalState.CONNECTING),
