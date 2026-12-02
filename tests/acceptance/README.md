@@ -57,13 +57,15 @@ configuration and saved layout. The candidate reads the fixture, saves twice,
 and restarts. The older loader refuses the upgraded configuration and then
 launches successfully after the original-byte backup is restored. Each launch
 attaches to the same private tmux session and foreground process. A
-current-schema case covers save and restart.
+current-schema case covers save and restart. A pinned release with the same
+schema also reopens the file saved by the candidate, guarding compatibility
+between releases that share a schema.
 
 The script pins the historical Git commits. Its source list includes the
 0.3.0 candidate so schema 4 can be exercised before 0.3.0 ships. Once that
 release is tagged, update its pin to the published commit if the candidate
-changes. When a later migration is added, pin at least one published build
-for each older schema. The script starts its own D-Bus sessions and creates a
+changes. After each new schema ships, pin at least one published build that
+uses it. The script starts its own D-Bus sessions and creates a
 fresh configuration and tmux socket for each case.
 
 On X11, run the following from the repository root.

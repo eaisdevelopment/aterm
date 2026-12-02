@@ -206,8 +206,9 @@ def exercise(root: Path, old: Path, label: str, old_version: str, schema: int,
         assert server.isdecimal() and session.startswith("$") and created.isdecimal()
         assert window.startswith("@") and pane.startswith("%") and pid.isdecimal()
 
-        phase(old, old_version, "read")
-        assert config.read_bytes() == original
+        if source_revision != revision:
+            phase(old, old_version, "read")
+            assert config.read_bytes() == original
         phase(REPO, __version__, "read")
         assert config.read_bytes() == original
         phase(REPO, __version__, "save")
@@ -224,6 +225,9 @@ def exercise(root: Path, old: Path, label: str, old_version: str, schema: int,
             config.write_bytes(backup.read_bytes())
             phase(old, old_version, "read")
             assert config.read_bytes() == original
+        elif source_revision != revision:
+            phase(old, old_version, "read", SAVED)
+            assert config.read_bytes() == upgraded
         assert layout.read_bytes() == layout_bytes
         print(json.dumps({
             "source": label, "source_commit": source_revision, "input_schema": schema,
@@ -231,6 +235,7 @@ def exercise(root: Path, old: Path, label: str, old_version: str, schema: int,
             "display": os.environ["GDK_BACKEND"], "identity": original_pane,
             "original_sha256": hashlib.sha256(original).hexdigest(),
             "rollback": schema < CONFIG_VERSION,
+            "same_schema_reload": schema == CONFIG_VERSION and source_revision != revision,
         }), flush=True)
     finally:
         subprocess.run([*tmux, "kill-server"], env=env, capture_output=True, timeout=5)
@@ -246,8 +251,9 @@ def main() -> None:
     binary = resolve_tmux_path()
     if binary is None:
         raise RuntimeError("tmux is required")
-    historical = [(tag, schema, commit) for tag, schema, commit in RELEASES if schema < CONFIG_VERSION]
-    if {schema for _, schema, _ in historical} != set(range(1, CONFIG_VERSION)):
+    historical = [(tag, schema, commit) for tag, schema, commit in RELEASES if schema <= CONFIG_VERSION]
+    old_schemas = {schema for _, schema, _ in historical if schema < CONFIG_VERSION}
+    if old_schemas != set(range(1, CONFIG_VERSION)):
         raise RuntimeError("Pin a historical release for every older configuration schema")
     revision = git_output("rev-parse", "HEAD")
     with tempfile.TemporaryDirectory(prefix="aterm-schema-compat-") as directory:
