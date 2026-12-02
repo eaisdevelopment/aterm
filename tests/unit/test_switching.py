@@ -297,7 +297,8 @@ def test_renaming_a_terminal_does_not_move_the_file_tree_or_the_grid(
     tab_box = notebook.get_tab_label(tab.widget.get_parent())
     label = tab_box.get_children()[0]
     assert label.get_text() == name
-    assert label.get_width_chars() == len(name)
+    text_width, _height = label.create_pango_layout(name).get_pixel_size()
+    assert label.get_preferred_width().natural_width >= text_width
 
     assert roots == []
     assert exited == []
