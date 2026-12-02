@@ -1,7 +1,6 @@
 """Exercise activity events through a real VTE attachment to private tmux."""
 
 import os
-import time
 from collections import deque
 from hashlib import blake2b
 
@@ -9,7 +8,9 @@ import gi
 import pytest
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import GLib, Gtk
+from gi.repository import Gtk
+
+from tests.waiting import iterate_gtk, wait_until
 
 from aterm import activity_observer
 from aterm.model import Project, Terminal
@@ -37,23 +38,15 @@ while True:
 
 
 def _spin_until(predicate, timeout: float = 4.0) -> bool:
-    context = GLib.MainContext.default()
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        context.iteration(False)
-        if predicate():
-            return True
-        time.sleep(0.01)
-    return False
+    return wait_until(predicate, timeout=timeout, iterate=iterate_gtk)
 
 
 def test_observer_filters_redraws_and_rebaselines_the_same_pane(
-    live_server, tmp_path, monkeypatch
+    live_server, tmp_path, monkeypatch, fifo_path
 ):
-    fifo = tmp_path / "producer"
+    fifo = fifo_path
     script, ready = tmp_path / "producer.py", tmp_path / "ready"
     script.write_text(_PRODUCER)
-    os.mkfifo(fifo)
     fifo_fd = os.open(fifo, os.O_RDWR)
     terminal = Terminal(id="t_activity", name="Observer")
     project = Project(id="p_activity", name="Observer", path=str(tmp_path))

@@ -18,6 +18,8 @@ from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
 from aterm.grid import TerminalGrid  # noqa: E402
 from aterm.model import Project, Terminal  # noqa: E402
+from aterm.state import TerminalState  # noqa: E402
+from aterm.terminal_status import apply_status  # noqa: E402
 from aterm.viewer import DIRTY_MARK  # noqa: E402
 
 TAB_LABEL_MAX_WIDTH_CHARS = 24
@@ -48,12 +50,19 @@ class _TabEntry:
     base_label: str = ""
 
 
+@dataclass(kw_only=True)
+class _TerminalEntry(_TabEntry):
+    terminal: Terminal
+    status_label: Gtk.Label
+    state: TerminalState | None = None
+
+
 class ProjectWorkspace:
     def __init__(self, project: Project) -> None:
         self.project = project
         self.notebook = Gtk.Notebook()
         self.notebook.set_scrollable(True)
-        self.tabs: dict[str, _TabEntry] = {}
+        self.tabs: dict[str, _TerminalEntry] = {}
         self.viewers: dict[str, _TabEntry] = {}
 
 
@@ -86,17 +95,22 @@ class Workspace(Gtk.Stack):
         """
         self._grid_group = group
         cells = []
+        states = []
         for project in group.projects:
             workspace = self._projects.get(project.id)
             if workspace is None:
                 continue
             for entry in workspace.tabs.values():
-                name = entry.base_label or entry.label.get_text()
-                cells.append((f"{project.name} · {name}", entry.tab.widget))
+                cells.append((f"{project.name} · {entry.base_label}", entry.tab.widget))
+                if entry.state is not None:
+                    states.append((entry.tab.widget, entry.state))
         count = len(cells)
         suffix = "terminal" if count == 1 else "terminals"
         self._grid.title_label.set_text(f"{group.name} — {count} {suffix}")
-        self._grid.set_cells(cells)
+        if cells != [(title, widget) for title, widget, _frame in self._grid.cells]:
+            self._grid.set_cells(cells)
+            for widget, state in states:
+                self._grid.set_cell_state(widget, state)
         self.set_visible_child_name("grid")
 
     def refresh_grid(self) -> None:
@@ -155,6 +169,9 @@ class Workspace(Gtk.Stack):
     def grid_active(self) -> bool:
         return self._grid_group is not None
 
+    def grid_group_id(self) -> str | None:
+        return self._grid_group.id if self._grid_group is not None else None
+
     def grid_has_placeholder(self) -> bool:
         return self._grid.has_placeholder()
 
@@ -182,29 +199,42 @@ class Workspace(Gtk.Stack):
         reveal: bool = True,
     ) -> None:
         workspace = self.ensure_project(project)
-        if terminal.id in workspace.tabs:
+        terminal_id = terminal.id
+        if terminal_id in workspace.tabs:
             return
+
+        def terminal_action(callback: Callable[[Project, Terminal], object]) -> None:
+            entry = workspace.tabs.get(terminal_id)
+            if entry is not None:
+                callback(workspace.project, entry.terminal)
 
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.pack_start(tab.widget, True, True, 0)
 
         label_box, label = self._tab_label(
             terminal.name,
-            lambda: on_close(project, terminal),
+            lambda: terminal_action(on_close),
             on_rename=(
-                (lambda: on_rename(project, terminal))
+                (lambda: terminal_action(on_rename))
                 if on_rename is not None
                 else None
             ),
             close_tooltip="Close terminal",
             on_context_menu=on_context_menu,
         )
+        status = Gtk.Label()
+        status.set_no_show_all(True)
+        label_box.pack_start(status, False, False, 0)
+        label_box.reorder_child(status, 1)
         index = workspace.notebook.append_page(page, label_box)
         page.show_all()
         label_box.show_all()
         workspace.notebook.set_current_page(index)
 
-        workspace.tabs[terminal.id] = _TabEntry(page, tab, label_box, label)
+        workspace.tabs[terminal_id] = _TerminalEntry(
+            page, tab, label_box, label, terminal.name,
+            terminal=terminal, status_label=status,
+        )
         if self._grid_group is not None:
             # The grid is the page on screen, so its new cell is the reveal.
             self.refresh_grid()
@@ -230,7 +260,7 @@ class Workspace(Gtk.Stack):
         page.pack_start(tab.widget, True, True, 0)
         label_box, label_widget = self._tab_label(
             label,
-            lambda: on_close(project, key),
+            lambda: on_close(workspace.project, key),
             close_tooltip="Close file",
             on_context_menu=on_context_menu,
         )
@@ -392,7 +422,8 @@ class Workspace(Gtk.Stack):
             entry.tab.destroy()
         if self._visible_project_id == project_id:
             self._visible_project_id = None
-            self.set_visible_child_name("none")
+            if not self.grid_active():
+                self.set_visible_child_name("none")
         self.remove(workspace.notebook)
 
     def reset(self) -> None:
@@ -465,6 +496,7 @@ class Workspace(Gtk.Stack):
             return
         entry = workspace.tabs.get(terminal_id)
         if entry is not None:
+            entry.base_label = name
             _set_tab_label_text(entry.label, name)
 
     def terminal_label_text(self, project_id: str, terminal_id: str) -> str | None:
@@ -473,6 +505,15 @@ class Workspace(Gtk.Stack):
             return None
         entry = workspace.tabs.get(terminal_id)
         return entry.label.get_text() if entry is not None else None
+
+    def set_terminal_state(self, project_id: str, terminal_id: str, state: TerminalState) -> None:
+        workspace = self._projects.get(project_id)
+        entry = workspace.tabs.get(terminal_id) if workspace is not None else None
+        if entry is None:
+            return
+        entry.state = state
+        apply_status(entry.status_label, state)
+        self._grid.set_cell_state(entry.tab.widget, state)
 
     def current_terminal_id(self, project_id: str) -> str | None:
         workspace = self._projects.get(project_id)

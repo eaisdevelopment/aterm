@@ -6,6 +6,8 @@ gi.require_version("Vte", "2.91")
 import pytest
 from gi.repository import Gtk
 
+from gui_helpers import build_test_window
+
 from aterm.app import create_application
 from aterm.config import save_config
 from aterm.model import AppState, Group, Project, Terminal
@@ -58,6 +60,23 @@ def test_the_group_action_tiles_that_groups_terminals(tmp_path):
     assert app.workspace.visible_child_name() == "grid"
 
 
+def test_renaming_another_project_keeps_the_grid_and_file_root(tmp_path):
+    app, group, project = _app(tmp_path)
+    other = Project(id="p_2", name="Two", path=str(tmp_path))
+    group.projects.append(other)
+    app.navigator.load(app.state)
+    app.show_group_grid(group.id)
+    terminal = app.workspace.tab_for(project.id, "t_1")
+    parent = terminal.widget.get_parent()
+
+    assert app.rename_project(other.id, "Renamed") is True
+
+    assert app.workspace.visible_child_name() == "grid"
+    assert app.state.selected_project_id == project.id
+    assert app.file_tree._root == project.path
+    assert terminal.widget.get_parent() is parent
+
+
 def test_selecting_a_project_returns_to_the_normal_tabs(tmp_path):
     app, group, project = _app(tmp_path)
     app.show_group_grid(group.id)
@@ -97,10 +116,9 @@ def test_opening_a_file_while_the_grid_is_open_restores_the_terminals(tmp_path):
 
 
 def _built(tmp_path):
-    from aterm.app import build_window
 
     app, group, project = _app(tmp_path)
-    app.window = build_window(app)
+    app.window = build_test_window(app)
     app.navigator.select_project(project.id)
     return app, group, project
 

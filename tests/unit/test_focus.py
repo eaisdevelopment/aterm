@@ -17,7 +17,10 @@ gi.require_version("Vte", "2.91")
 import pytest
 from gi.repository import Gdk, GLib, Gtk
 
-from aterm.app import build_window, create_application
+from gui_helpers import build_test_window
+from tests.waiting import iterate_gtk, wait_until
+
+from aterm.app import create_application
 from aterm.config import save_config
 from aterm.model import AppState, Group, Project, Terminal
 from aterm.terminal import TerminalTab
@@ -68,7 +71,7 @@ def _app(tmp_path):
     p2 = Project(id="p_2", name="Two", path=str(two))
     app.state = AppState(groups=[Group(id="g_1", name="G", projects=[p1, p2])])
     save_config(app.config_path, app.state)
-    app.window = build_window(app)
+    app.window = build_test_window(app)
     app.window.show_all()
     app.navigator.load(app.state)
     app.navigator.select_project(p1.id)
@@ -115,18 +118,17 @@ def test_no_focus_call_targets_an_unmapped_widget(tmp_path):
 
 def test_a_background_file_open_does_not_move_the_focus(tmp_path):
     app, p1, p2, tab1 = _app(tmp_path)
+    _pump()
     tab1.calls = 0
     path = p2.path + "/notes.txt"
     open(path, "w").write("hello\n")
 
     app._open_file_in(p2, path)
-    # The read is asynchronous; give it a moment, then assert.
-    import time
-
-    for _ in range(20):
-        if app.workspace.tab_for_viewer(p2.id, path) is not None:
-            break
-        time.sleep(0.05)
+    assert wait_until(
+        lambda: app.workspace.tab_for_viewer(p2.id, path) is not None,
+        iterate=iterate_gtk,
+    )
+    _pump()
 
     assert tab1.calls == 0, "a file opened in another project must not steal focus"
 
@@ -181,7 +183,11 @@ def test_type_ahead_never_focuses_a_terminal(tmp_path):
     # A pointer press marks the next selection change as a choice...
     app._on_navigator_button(view, type("Click", (), {"button": 1})())
     # ...then the user types instead: the key press clears that mark.
-    view.emit("key-press-event", Gdk.Event.new(Gdk.EventType.KEY_PRESS))
+    event = Gdk.Event.new(Gdk.EventType.KEY_PRESS)
+    event.window = view.get_window()
+    event.keyval = Gdk.KEY_t
+    event.set_device(view.get_display().get_default_seat().get_keyboard())
+    view.emit("key-press-event", event)
     # The search selects the matching row, exactly as GTK does for type-ahead.
     model_iter = app.navigator._find_project_iter(p2.id)
     view.get_selection().select_iter(model_iter)

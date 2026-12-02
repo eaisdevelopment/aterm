@@ -28,6 +28,7 @@ class LineNumberGutter(Gtk.TextView):
     def __init__(self, view: Gtk.TextView) -> None:
         super().__init__()
         self._view = view
+        self._line_count: int | None = None
         self.set_editable(False)
         self.set_cursor_visible(False)
         self.set_monospace(True)
@@ -42,10 +43,16 @@ class LineNumberGutter(Gtk.TextView):
             pass
         view.get_buffer().connect("changed", lambda *_: self.update())
         view.get_vadjustment().connect("value-changed", self._on_scrolled)
-        self.update()
+        self.connect_after("map", lambda *_: self.update())
 
     def update(self) -> None:
+        """Refresh mapped line numbers when the line count changes."""
+        if not self.get_mapped():
+            return
         count = self._view.get_buffer().get_line_count()
+        if count == self._line_count:
+            return
+        self._line_count = count
         self.get_buffer().set_text(number_text(count))
         # The widest number sets the natural width; nothing to pin by hand.
         self.queue_resize()

@@ -69,6 +69,23 @@ def test_saving_the_same_name_overwrites_the_same_file(tmp_path):
     assert state.groups[0].projects[0].name == "Two"
 
 
+@pytest.mark.parametrize("nested", [False, True])
+def test_overwrite_keeps_a_saved_layout_with_unknown_fields(tmp_path, nested):
+    config = _config(tmp_path)
+    saved = save_set(config, "Work", _state())
+    data = json.loads(saved.path.read_bytes())
+    record = data["groups"][0]["projects"][0] if nested else data
+    record["from_the_future"] = True
+    original = json.dumps(data).encode("utf-8")
+    saved.path.write_bytes(original)
+
+    assert not list_sets(config)[0].unreadable
+    with pytest.raises(SetError, match="unknown fields.*from_the_future"):
+        save_set(config, "Work", _state("Two"))
+
+    assert saved.path.read_bytes() == original
+
+
 def test_list_marks_invalid_files_unreadable(tmp_path):
     """STB-09: a broken layout is listed as broken, not silently dropped."""
     config = _config(tmp_path)

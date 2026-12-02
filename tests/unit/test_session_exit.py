@@ -6,8 +6,10 @@ gi.require_version("Vte", "2.91")
 import pytest
 from gi.repository import Gtk
 
+from gui_helpers import build_test_window
+
 from aterm import dialogs
-from aterm.app import build_window, create_application
+from aterm.app import create_application
 from aterm.config import load_config, save_config
 from aterm.dialogs import about_details, close_all_sessions_text
 from aterm.model import AppState, Group, Project, Terminal
@@ -64,7 +66,7 @@ def _labels(menu):
 
 def test_the_menu_bar_offers_file_view_and_help():
     app = create_application()
-    window = build_window(app)
+    window = build_test_window(app)
     labels = _labels(app.menu_bar)
 
     assert labels == ["File", "View", "Help"]

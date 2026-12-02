@@ -7,6 +7,7 @@ exact matching. Argument arrays are built here, never shell strings.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -56,6 +57,18 @@ class ProcessEntry:
     pid: int
     ppid: int
     command: str
+
+
+@dataclass(frozen=True)
+class HistoryPane:
+    pane_id: str
+    copy_mode: bool
+    alternate: bool
+    mouse_reporting: bool
+
+    @property
+    def program_receives_wheel(self) -> bool:
+        return self.mouse_reporting and not self.copy_mode
 
 
 @dataclass(frozen=True)
@@ -279,6 +292,61 @@ def create_session_argv(tmux_path: str, session_name: str, directory: str) -> li
 def has_session_argv(tmux_path: str, session_name: str) -> list[str]:
     _validate_session_name(session_name)
     return [tmux_path, "-L", TMUX_SERVER, "has-session", "-t", "=" + session_name]
+
+
+def history_page_argv(tmux_path: str, session_name: str, page: str) -> list[str]:
+    """Page on the exact session's current pane, with exit at the live bottom."""
+    _validate_session_name(session_name)
+    if page not in {"page-up", "page-down"}:
+        raise ValueError(f"invalid history page command: {page!r}")
+    return [
+        tmux_path, "-L", TMUX_SERVER, "copy-mode", "-e", "-t", "=" + session_name + ":",
+        ";", "send-keys", "-t", "=" + session_name + ":", "-X", page,
+    ]
+
+
+def history_pane_argv(tmux_path: str, session_name: str) -> list[str]:
+    _validate_session_name(session_name)
+    return [
+        tmux_path, "-L", TMUX_SERVER, "display-message", "-p", "-t", "=" + session_name + ":",
+        "#{pane_id} #{pane_dead} #{pane_in_mode} #{alternate_on} #{mouse_any_flag}",
+    ]
+
+
+def parse_history_pane(stdout: str) -> HistoryPane | None:
+    fields = stdout.split()
+    if len(fields) != 5:
+        return None
+    pane_id, dead, mode, alternate, mouse = fields
+    if (
+        re.fullmatch(r"%[0-9]+", pane_id) is None or dead != "0"
+        or mode not in {"0", "1"} or alternate not in {"0", "1"} or mouse not in {"0", "1"}
+    ):
+        return None
+    return HistoryPane(pane_id, mode == "1", alternate == "1", mouse == "1")
+
+
+def history_wheel_argv(
+    tmux_path: str, session_name: str, pane: HistoryPane, steps: int,
+) -> list[str]:
+    """Scroll only while the recorded live pane still qualifies for history."""
+    _validate_session_name(session_name)
+    if re.fullmatch(r"%[0-9]+", pane.pane_id) is None or not 1 <= abs(steps) <= 100:
+        raise ValueError("invalid history pane or scroll count")
+    target = f"={session_name}:"
+    # This is tmux's format branch, not a shell command. Recheck the pane and
+    # mouse mode at execution because the active pane or TUI can have changed.
+    route = "#{||:#{pane_in_mode},#{!:#{mouse_any_flag}}}"
+    if steps > 0:
+        route = "#{pane_in_mode}"
+    live = "#{&&:#{!:#{pane_dead}}," + route + "}"
+    match = "#{&&:#{==:#{pane_id}," + pane.pane_id + "}," + live + "}"
+    direction = "scroll-down" if steps > 0 else "scroll-up"
+    command = f"copy-mode -e -t {target} ; send-keys -t {target} -N {abs(steps)} -X {direction}"
+    return [
+        tmux_path, "-L", TMUX_SERVER, "if-shell", "-F", "-t", "=" + session_name + ":",
+        match, command,
+    ]
 
 
 def list_sessions_argv(tmux_path: str) -> list[str]:

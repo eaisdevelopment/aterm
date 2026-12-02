@@ -61,7 +61,7 @@ work. Milestone criterion numbers below follow the roadmap's order.
 | Task | Deliverable | Depends on | Evidence or next action |
 | --- | --- | --- | --- |
 | FEAT-015 | Agent activity dashboard (spec 015) | — | Integrated in [#62](https://github.com/eaisdevelopment/aterm/pull/62) at `7597a69`. Release pending. |
-| ARC-01 | Config schema residual: migration chain with backup, unknown-field rule and rollback test | QLT-01, ARC-51 | Merged at `72d578c`. Schema v3 migrations and both older loaders passed rollback checks. [#63](https://github.com/eaisdevelopment/aterm/pull/63) |
+| ARC-01 | Config schema residual: migration chain with backup, unknown-field rule and rollback test | QLT-01, ARC-51 | The v3 migration chain and rollback checks landed in [#63](https://github.com/eaisdevelopment/aterm/pull/63) at `72d578c`. The follow-up guards rewrites of config and saved layouts with unknown fields and names a validated backup in startup errors. |
 | STB-12 | Save safety residual: File Info lines, ownership check and unwritable-directory message | — | Merged at `563e914`. All 50 focused viewer and save-safety tests passed. [#65](https://github.com/eaisdevelopment/aterm/pull/65) |
 | ARC-05 | Persistence hygiene residual: write-target resolver, umask, tightening the config dir, dead code | — | The owner approved the write-target rules recorded below. |
 | QLT-04 | Smoke test residual: seeded attach, SIGKILL with the same pane PID, and relaunch-reattach; broader live suite | QLT-02 | Merged at `6131242`. SIGKILL and reattachment passed on X11, native Wayland and [CI](https://github.com/eaisdevelopment/aterm/actions/runs/46925628303). [#64](https://github.com/eaisdevelopment/aterm/pull/64) |
@@ -75,12 +75,12 @@ work. Milestone criterion numbers below follow the roadmap's order.
 | UX-13 | Project identity: refuse duplicate paths and disambiguate same-name projects | — | Verify scope and completion against the roadmap. |
 | ARC-02 | Id-keyed StateStore with in-place rollback and TerminalState events | ARC-50, ARC-01, QLT-02 | Verify scope and completion against the roadmap. |
 | ARC-04 | Display-free SessionService | ARC-02, STB-06, STB-07 | Verify scope and completion against the roadmap. |
-| FEAT-01 | Chord policy with its named exception, the D8 real-keyboard row and F10 cleared inside a VTE (D-05) | — | D-05(2) approved. The policy and D8 evidence requirements are in [spec 008](../../specs/008-terminal-switcher/spec.md). The focused-VTE F10 fix and native input checks are pending. |
+| FEAT-01 | Chord policy with its named exception, the D8 real-keyboard row and F10 cleared inside a VTE (D-05) | — | D-05(2) approved. The policy and D8 evidence requirements are in [spec 008](../../specs/008-terminal-switcher/spec.md). The F10 change merged with X11 and native Wayland checks in [#79](https://github.com/eaisdevelopment/aterm/pull/79). |
 | FEAT-02 | Cross-project switcher 'Go to Terminal...' on Ctrl+Shift+P (D-05) | FEAT-01, ARC-02, UX-13 | [Spec 008](../../specs/008-terminal-switcher/spec.md) proposes the scope, focus behavior and fixed four-keystroke rule. D-05(1) pending. |
-| FEAT-03 | Spec 009 history route: Shift+PgUp first, then the wheel (D-06) | RSH-01, STB-08, QLT-02, FEAT-01, SEC-13 | Verify scope and completion against the roadmap. |
+| FEAT-03 | Spec 009 history route: Shift+PgUp first, then the wheel (D-06) | RSH-01, STB-08, QLT-02, FEAT-01, SEC-13 | [Spec 009](../../specs/009-tmux-history/spec.md) records the approved H1 scope and constitution II and §5.3 amendments. A private tmux probe verified paging and exit at the live bottom. Native input verification follows implementation. |
 | QLT-09 | Acceptance table amendments beyond the comprehension rows: daily-loop rows and an Orca row (D-08) | QLT-50, QLT-06 | Verify scope and completion against the roadmap. |
 | RSH-02 | BEL check (code-free) before the attention decision (D-04) | — | Probe recorded. Follow up on the D-04 decision. [Evidence](../../tests/acceptance/rsh02-bel.md) |
-| DOC-50 | Draft spec 010 'Terminal ownership and recovery' for the owner (D-07) | ARC-01 | Verify scope and completion against the roadmap. |
+| DOC-50 | Draft spec 010 'Terminal ownership and recovery' for the owner (D-07) | ARC-01 | [Spec 010](../../specs/010-terminal-ownership/spec.md), plan and tasks cover the FR-4 amendment, schema bump and same-pane acceptance. Spec Kit analysis mapped 13 requirements and acceptance criteria to nine tasks. The owner approved D-07(b) on 2026-12-02. [#75](https://github.com/eaisdevelopment/aterm/pull/75) |
 | UX-11 | Clipboard contract changes: Ctrl+Shift+C copies; stale-selection clearing only if approved (D-12) | RSH-01, FEAT-01 | Verify scope and completion against the roadmap. |
 | REL-03 | 0.3.0 release gate | REL-01, REL-08, ARC-01, STB-12, ARC-05, QLT-04, QLT-05, QLT-06, ARC-02, ARC-04, UX-12, PRF-01, DOC-50, RSH-02 | Verify scope and completion against the roadmap. |
 
@@ -91,7 +91,7 @@ work. Milestone criterion numbers below follow the roadmap's order.
 | H1.3 | Consistent terminal state | Audit against the full criterion in the roadmap. |
 | H1.4 | Approved terminal switcher and D8 | Audit against the full criterion in the roadmap. |
 | H1.5 | Spec 009 history route | Audit against the full criterion in the roadmap. |
-| H1.6 | Spec 010 proposal | Audit against the full criterion in the roadmap. |
+| H1.6 | Spec 010 proposal | DOC-50 and Spec Kit coverage verified. The owner approved D-07(b) for 0.4.0 on 2026-12-02. Integration pending. |
 | H1.7 | BEL check and D-04 decision | Audit against the full criterion in the roadmap. |
 | H1.8 | 0.3.0 release gates and measurements | Audit against the full criterion in the roadmap. |
 
@@ -160,8 +160,8 @@ work. Milestone criterion numbers below follow the roadmap's order.
 | D-03 | Decided 2026-11-30; ships in 0.2.1 (STB-10). Two sub-questions (unknown-liveness presentation; gate scoring of Load Without Saving) open for the owner before the 0.2.1 release run. |
 | D-04 | (a) and (b) at the first decision session after RSH-02 is recorded, or between sessions once it is; (c) after (a) ships; (d) revised 2026-12-02. |
 | D-05 | (2) decided 2026-11-30; (1) when spec 008 is ready (December 2026 session, or between sessions). |
-| D-06 | (a) decided 2026-11-30; the P1 or P2 placement follows the RSH-01 row; the spec 009 text and the amendment text are attached before implementation. (b) decided 2026-11-30; parked with no release slot. |
-| D-07 | (a) decided 2026-11-30; (b) when DOC-50 is ready, by the March 2027 backstop or between sessions. |
+| D-06 | (a) Approved 2026-11-30. [Spec 009](../../specs/009-tmux-history/spec.md) covers the H1 keyboard and wheel routes after the RSH-01 result. [Constitution II](../../.specify/memory/constitution.md#ii-tmux-owns-terminal-lifetime-the-gui-only-attaches) uses the next minor version, 2.4.0. [MVP §5.3](../specification/ATerm_MVP_Specification.md#53-interactive-behaviour) covers bounded tmux history. (b) Ctrl+B remains the prefix under the existing parked decision. |
+| D-07 | (a) The owner approved keeping outside-layout records on 2026-11-30. (b) The owner approved spec 010 for 0.4.0 on 2026-12-02, including the recovery surface under constitution principle I, the spec 002 FR-4 amendment, the schema version bump and the limit of 256 outside-layout records. [Spec 010](../../specs/010-terminal-ownership/spec.md) |
 | D-08 | Comprehension rows decided 2026-11-30. Table F versus G and the remaining rows are recorded with QLT-50 and QLT-09. Line (b): proposed; confirm at the 0.2.1 sign-off. |
 | D-09 | (a), (b) and (c) decided 2026-11-30; (d) open. |
 | D-10 | When spec 011 is ready: the March 2027 backstop, or between sessions. |

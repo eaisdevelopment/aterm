@@ -29,6 +29,7 @@ jobs:
       # so the summary line is checked for skips.
       - name: Run the suite under Xvfb
         env:
+          G_DEBUG: fatal-criticals
           # The OSC 52 probe writes and reads the system clipboard, which is
           # disposable on this runner and must not be touched on a real desktop.
           ATERM_CLIPBOARD_PROBE: "1"
@@ -97,6 +98,8 @@ jobs:
           rm -rf "$config" "$tmuxdir"
 
       - name: The application maps and reattaches after a forced exit
+        env:
+          G_DEBUG: fatal-criticals
         run: |
           export NO_AT_BRIDGE=1 GTK_A11Y=none GSETTINGS_BACKEND=memory
           export GIO_USE_VFS=local GTK_USE_PORTAL=0
