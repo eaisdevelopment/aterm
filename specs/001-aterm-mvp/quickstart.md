@@ -124,6 +124,7 @@ opening the same directory is not a pass.
 | D5 | Paste multiline/Unicode into a safe text-input program | Correct content, normal bracketed-paste semantics |
 | D6 | Copy viewer→terminal and terminal→terminal | Clipboard transfer works across components/tabs |
 | D7 | Ctrl+C/Ctrl+V in ordinary GTK fields | Normal behaviour, unaffected |
+| D8 | Exercise the D-05 keys with a focused VTE and an ordinary GTK field on X11 and native Wayland | Claimed chords invoke only their approved action. Program keys reach the existing VTE and tmux routes. F10 reaches VTE with terminal focus and opens the menu with navigator focus. Report each program and the input mechanism. |
 
 Do not use an unsafe multiline shell command as the paste target.
 
