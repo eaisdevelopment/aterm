@@ -107,7 +107,7 @@ from aterm.viewer import (  # noqa: E402
     SaveRefusedError,
     ViewerError,
     ViewerTab,
-    read_text_file,
+    read_text_snapshot,
 )
 from aterm.workspace import Workspace  # noqa: E402
 
@@ -242,7 +242,7 @@ class AtermApplication(Gtk.Application):
             self.navigator.load(self.state)
             self._sync_activity()
             self._start_reconciliation()
-        self.window.show_all()
+            self.window.show_all()
         self.window.present()
 
     # ---- window geometry ----------------------------------------------
@@ -1518,7 +1518,7 @@ class AtermApplication(Gtk.Application):
             return
         self._pending_viewers.add(pending)
         self._run_file_background(
-            lambda: read_text_file(key),
+            lambda: read_text_snapshot(key),
             self._finish_open_file,
             project,
             key,
@@ -1532,13 +1532,14 @@ class AtermApplication(Gtk.Application):
             return False
         if find_project(self.state, project.id) is None:
             return False
+        callbacks = self._viewer_callbacks(project.id, key)
         try:
-            content: str | None = future.result()
-            tab = ViewerTab(key, content, **self._viewer_callbacks(project.id, key))
+            snapshot = future.result()
+            tab = ViewerTab(key, snapshot.text, signature=snapshot.signature, **callbacks)
         except ViewerError as exc:
-            tab = ViewerTab(key, None, status=str(exc))
+            tab = ViewerTab(key, None, status=str(exc), signature=exc.signature, **callbacks)
         except Exception as exc:  # noqa: BLE001
-            tab = ViewerTab(key, None, status=f"Could not read file: {exc}")
+            tab = ViewerTab(key, None, status=f"Could not read file: {exc}", **callbacks)
 
         if self.workspace.tab_for_viewer(project.id, key) is not None:
             tab.destroy()

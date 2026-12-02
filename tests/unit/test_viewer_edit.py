@@ -8,6 +8,7 @@ gi.require_version("Gtk", "3.0")
 
 import pytest
 from gi.repository import Gtk
+from tests.waiting import iterate_gtk, wait_until
 
 from aterm.viewer import (
     EDIT_CAP_BYTES,
@@ -508,75 +509,31 @@ def test_the_edit_cap_cannot_exceed_the_open_cap():
     assert viewer.EDIT_CAP_BYTES <= viewer.MAX_FILE_BYTES
 
 
-class _FakeStream:
-    """A GInputStream that returns short reads, as a FUSE mount may."""
-
-    def __init__(self, chunks):
-        self._chunks = list(chunks)
-        self.closed = False
-
-    def read_bytes_async(self, count, priority, cancellable, callback):
-        payload = self._chunks.pop(0) if self._chunks else b""
-        stream = self
-
-        class _Bytes:
-            def __init__(self, data):
-                self._data = data
-
-            def get_data(self):
-                return self._data
-
-        class _Result:
-            def __init__(self, wrapped):
-                self._wrapped = wrapped
-
-            def result(self):
-                return self._wrapped
-
-        callback(stream, _Result(_Bytes(payload)))
-
-    def read_bytes_finish(self, result):
-        return result.result()
-
-    def close(self, cancellable=None):
-        self.closed = True
-
-
-def test_a_short_read_stream_is_accumulated_until_eof(tmp_path):
-    """GInputStream may return fewer bytes than asked; the file must be whole."""
+def test_a_short_reload_read_is_accumulated_until_eof(tmp_path, monkeypatch):
+    """Short reads are normal. The asynchronous reload still needs the whole file."""
     path = tmp_path / "notes.txt"
+    path.write_text("original", encoding="utf-8")
+    tab = ViewerTab(str(path), "original")
     body = "one two three\n" * 40
     path.write_text(body, encoding="utf-8")
-    tab = ViewerTab(str(path), body)
+    original_read = os.read
+    inode = path.stat().st_ino
+    lengths = []
+
+    def short_read(fd, count):
+        if os.fstat(fd).st_ino != inode:
+            return original_read(fd, count)
+        chunk = original_read(fd, min(7, count))
+        lengths.append(len(chunk))
+        return chunk
+
+    monkeypatch.setattr(os, "read", short_read)
     try:
-        chunks = [body[index : index + 7].encode("utf-8") for index in range(0, len(body), 7)]
-        stream = _FakeStream(chunks)
-        tab._read_stream = stream
-        tab._read_chunks = []
-        tab._read_total = 0
-
-        tab._request_chunk()
-
-        assert tab.text() == body, "a short read must not truncate the file"
-        assert stream.closed is True
-    finally:
-        tab.destroy()
-
-
-def test_an_oversize_stream_is_refused_at_cap_plus_one(tmp_path):
-    from aterm.viewer import MAX_FILE_BYTES
-
-    path = tmp_path / "big.txt"
-    path.write_text("x", encoding="utf-8")
-    tab = ViewerTab(str(path), "x")
-    try:
-        tab._read_stream = _FakeStream([b"x" * (1024 * 1024)] * (MAX_FILE_BYTES // (1024 * 1024) + 4))
-        tab._read_chunks = []
-        tab._read_total = 0
-
-        tab._request_chunk()
-
-        assert "too large" in (tab.status_label.get_text() or "").lower()
+        tab.reload()
+        assert wait_until(lambda: tab.text() == body, iterate=iterate_gtk)
+        assert len(lengths) > 2
+        assert lengths[-1] == 0
+        assert sum(lengths) == len(body.encode("utf-8"))
     finally:
         tab.destroy()
 

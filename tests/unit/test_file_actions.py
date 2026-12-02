@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 
 import gi
 
@@ -14,6 +15,7 @@ from gi.repository import GLib, Gtk
 from aterm.app import create_application
 from aterm.config import save_config
 from aterm.model import AppState, Group, Project
+from aterm.viewer import SaveConflictError, read_text_snapshot
 
 
 def _display_available() -> bool:
@@ -139,11 +141,40 @@ def test_late_file_open_does_not_switch_the_selected_project(tmp_path):
     other = app.state.groups[0].projects[1]
     app.on_project_selected(other.id)
     key = os.path.join(project.path, "late.txt")
+    Path(key).write_text("late content", encoding="utf-8")
 
-    app._finish_open_file(_Future("late content"), project, key)
+    app._finish_open_file(_Future(read_text_snapshot(key)), project, key)
 
     assert app.workspace.visible_project_id() == other.id
     assert app.workspace.tab_for_viewer(project.id, key) is not None
+
+
+def test_edit_after_atomic_replacement_between_open_and_monitor_is_a_conflict(tmp_path):
+    app, project = _app(tmp_path)
+    target = Path(project.path) / "readme.txt"
+    target.write_text("disk one", encoding="utf-8")
+    key = str(target)
+    snapshot = read_text_snapshot(key)
+    previous = target.stat()
+    replacement = tmp_path / "replacement"
+    replacement.write_text("disk two", encoding="utf-8")
+    os.utime(replacement, ns=(previous.st_atime_ns, previous.st_mtime_ns))
+    replacement.replace(target)
+    app.on_project_selected(project.id)
+    app._finish_open_file(_Future(snapshot), project, key)
+    tab = app.workspace.tab_for_viewer(project.id, key)
+
+    try:
+        assert tab.text() == "disk one"
+        buffer = tab.text_view.get_buffer()
+        buffer.insert(buffer.get_end_iter(), " my edit")
+        with pytest.raises(SaveConflictError):
+            tab.save()
+        assert target.read_text(encoding="utf-8") == "disk two"
+        assert tab.text() == "disk one my edit"
+        assert tab.is_dirty()
+    finally:
+        tab.destroy()
 
 
 def test_project_selection_reroots_the_file_tree_and_workspace(tmp_path):
