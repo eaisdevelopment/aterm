@@ -80,7 +80,7 @@ work. Milestone criterion numbers below follow the roadmap's order.
 | FEAT-03 | Spec 009 history route: Shift+PgUp first, then the wheel (D-06) | RSH-01, STB-08, QLT-02, FEAT-01, SEC-13 | [Spec 009](../../specs/009-tmux-history/spec.md) records the approved H1 scope and constitution II and §5.3 amendments. A private tmux probe verified paging and exit at the live bottom. Native input verification follows implementation. |
 | QLT-09 | Acceptance table amendments beyond the comprehension rows: daily-loop rows and an Orca row (D-08) | QLT-50, QLT-06 | Verify scope and completion against the roadmap. |
 | RSH-02 | BEL check (code-free) before the attention decision (D-04) | — | Probe recorded. Follow up on the D-04 decision. [Evidence](../../tests/acceptance/rsh02-bel.md) |
-| DOC-50 | Draft spec 010 'Terminal ownership and recovery' for the owner (D-07) | ARC-01 | Verify scope and completion against the roadmap. |
+| DOC-50 | Draft spec 010 'Terminal ownership and recovery' for the owner (D-07) | ARC-01 | [Spec 010](../../specs/010-terminal-ownership/spec.md), plan and tasks cover the FR-4 amendment, schema bump and same-pane acceptance. Spec Kit analysis mapped 13 requirements and acceptance criteria to nine tasks. The owner approved D-07(b) on 2026-12-02. [#75](https://github.com/eaisdevelopment/aterm/pull/75) |
 | UX-11 | Clipboard contract changes: Ctrl+Shift+C copies; stale-selection clearing only if approved (D-12) | RSH-01, FEAT-01 | Verify scope and completion against the roadmap. |
 | REL-03 | 0.3.0 release gate | REL-01, REL-08, ARC-01, STB-12, ARC-05, QLT-04, QLT-05, QLT-06, ARC-02, ARC-04, UX-12, PRF-01, DOC-50, RSH-02 | Verify scope and completion against the roadmap. |
 
@@ -91,7 +91,7 @@ work. Milestone criterion numbers below follow the roadmap's order.
 | H1.3 | Consistent terminal state | Audit against the full criterion in the roadmap. |
 | H1.4 | Approved terminal switcher and D8 | Audit against the full criterion in the roadmap. |
 | H1.5 | Spec 009 history route | Audit against the full criterion in the roadmap. |
-| H1.6 | Spec 010 proposal | Audit against the full criterion in the roadmap. |
+| H1.6 | Spec 010 proposal | DOC-50 and Spec Kit coverage verified. The owner approved D-07(b) for 0.4.0 on 2026-12-02. Integration pending. |
 | H1.7 | BEL check and D-04 decision | Audit against the full criterion in the roadmap. |
 | H1.8 | 0.3.0 release gates and measurements | Audit against the full criterion in the roadmap. |
 
@@ -161,7 +161,7 @@ work. Milestone criterion numbers below follow the roadmap's order.
 | D-04 | (a) and (b) at the first decision session after RSH-02 is recorded, or between sessions once it is; (c) after (a) ships; (d) revised 2026-12-02. |
 | D-05 | (2) decided 2026-11-30; (1) when spec 008 is ready (December 2026 session, or between sessions). |
 | D-06 | (a) Approved 2026-11-30. [Spec 009](../../specs/009-tmux-history/spec.md) covers the H1 keyboard and wheel routes after the RSH-01 result. [Constitution II](../../.specify/memory/constitution.md#ii-tmux-owns-terminal-lifetime-the-gui-only-attaches) uses the next minor version, 2.4.0. [MVP §5.3](../specification/ATerm_MVP_Specification.md#53-interactive-behaviour) covers bounded tmux history. (b) Ctrl+B remains the prefix under the existing parked decision. |
-| D-07 | (a) decided 2026-11-30; (b) when DOC-50 is ready, by the March 2027 backstop or between sessions. |
+| D-07 | (a) The owner approved keeping outside-layout records on 2026-11-30. (b) The owner approved spec 010 for 0.4.0 on 2026-12-02, including the recovery surface under constitution principle I, the spec 002 FR-4 amendment, the schema version bump and the limit of 256 outside-layout records. [Spec 010](../../specs/010-terminal-ownership/spec.md) |
 | D-08 | Comprehension rows decided 2026-11-30. Table F versus G and the remaining rows are recorded with QLT-50 and QLT-09. Line (b): proposed; confirm at the 0.2.1 sign-off. |
 | D-09 | (a), (b) and (c) decided 2026-11-30; (d) open. |
 | D-10 | When spec 011 is ready: the March 2027 backstop, or between sessions. |
