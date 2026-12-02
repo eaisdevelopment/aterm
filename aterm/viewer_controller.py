@@ -53,9 +53,9 @@ class ViewerController:
         project = find_project(self._state(), project_id) if project_id else None
         if project is None:
             return
-        self._open_file_in(project, path)
+        self.open_in_project(project, path)
 
-    def _open_file_in(self, project: Project, path: str) -> None:
+    def open_in_project(self, project: Project, path: str) -> None:
         """Open a file in a named project, regardless of the selection."""
         key = os.path.abspath(path)
         if self.workspace.tab_for_viewer(project.id, key) is not None:
@@ -167,7 +167,7 @@ class ViewerController:
         project = find_project(self._state(), project_id)
         if project is not None:
             self.workspace.remove_viewer(project_id, key)
-            self._open_file_in(project, path)
+            self.open_in_project(project, path)
         return True
 
     def show_menu(self, project_id: str, key: str, event) -> None:

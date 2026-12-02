@@ -200,7 +200,7 @@ def _app_with_editors(tmp_path):
         path = os.path.join(str(directories[project_id]), "notes.txt")
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("saved\n")
-        app._open_file_in(find_project(app.state, project_id), path)
+        app.viewers.open_in_project(find_project(app.state, project_id), path)
     _pump()
     for project_id in ("p_1", "p_2"):
         path = os.path.join(str(directories[project_id]), "notes.txt")
