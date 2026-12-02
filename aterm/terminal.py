@@ -9,6 +9,8 @@ association for truthful reconciliation on the next startup.
 from __future__ import annotations
 
 import os
+from collections import deque
+from concurrent.futures import Future
 from typing import Callable
 
 import gi
@@ -20,7 +22,12 @@ from gi.repository import Gdk, Gio, GLib, Gtk, Vte  # noqa: E402
 
 from aterm.activity_observer import ActivityObserver  # noqa: E402
 from aterm.model import Project, Terminal  # noqa: E402
-from aterm.tmux import CommandResult, attach_session_argv, pane_mode_argv  # noqa: E402
+from aterm.tmux import (  # noqa: E402
+    CommandResult,
+    attach_session_argv,
+    history_page_argv,
+    pane_mode_argv,
+)
 
 # Explicit bound: VTE's default is larger and the specification requires
 # bounded scrollback rather than relying on a toolkit default.
@@ -72,6 +79,14 @@ def clipboard_action(keyval: int, state: int, has_selection: bool) -> str | None
     if key == Gdk.KEY_v:
         return "paste"
     return None
+
+
+def history_page_key(keyval: int, state: int) -> str | None:
+    """Recognize the two D-05 page chords while ignoring lock and event flags."""
+    mods = int(state) & int(Gtk.accelerator_get_default_mod_mask())
+    if mods != Gdk.ModifierType.SHIFT_MASK:
+        return None
+    return {Gdk.KEY_Page_Up: "page-up", Gdk.KEY_Page_Down: "page-down"}.get(keyval)
 
 
 class TerminalClipboard:
@@ -277,6 +292,9 @@ class TerminalTab:
         self._activity_callback: Callable[[str, float], None] | None = None
         self._activity_observer: ActivityObserver | None = None
         self._attached = False
+        self.history_submit: Callable[[list[str]], Future[CommandResult]] | None = None
+        self._history_pages: deque[str] = deque(maxlen=32)
+        self._history_request: Future[CommandResult] | None = None
 
         self.widget = Gtk.Stack()
         self._status_label = Gtk.Label()
@@ -421,7 +439,45 @@ class TerminalTab:
 
     def _stop_activity(self) -> None:
         self._attached = False
+        self._cancel_history_pages()
         self._sync_activity()
+
+    def _start_history_page(self) -> None:
+        submit = self.history_submit
+        if submit is None or self._history_request is not None or not self._history_pages:
+            return
+        page = self._history_pages.popleft()
+        argv = history_page_argv(self.tmux_path, self.terminal.session_name, page)
+        try:
+            request = submit(argv)
+        except RuntimeError:
+            self._history_pages.clear()
+            return
+        self._history_request = request
+        request.add_done_callback(
+            lambda completed: GLib.idle_add(self._finish_history_page, completed)
+        )
+
+    def _finish_history_page(self, request: Future[CommandResult]) -> bool:
+        if request is not self._history_request:
+            return GLib.SOURCE_REMOVE
+        self._history_request = None
+        try:
+            ok = request.result().returncode == 0
+        except Exception:  # noqa: BLE001 - failed requests cannot forward keys
+            ok = False
+        if ok:
+            self._start_history_page()
+        else:
+            self._history_pages.clear()
+        return GLib.SOURCE_REMOVE
+
+    def _cancel_history_pages(self) -> None:
+        self._history_pages.clear()
+        request = self._history_request
+        self._history_request = None
+        if request is not None:
+            request.cancel()
 
     # ---- VTE lifetime --------------------------------------------------
 
@@ -511,6 +567,11 @@ class TerminalTab:
             self._clipboard.on_selection_changed()
 
     def _on_key_press(self, widget, event) -> bool:
+        if page := history_page_key(event.keyval, event.state):
+            if self._attached and self.history_submit is not None:
+                self._history_pages.append(page)
+                self._start_history_page()
+            return True
         if self._clipboard is None:
             return False
         return self._clipboard.on_key_press(event)
@@ -559,6 +620,7 @@ class TerminalTab:
         self._tearing_down = True
         self._reattach_callback = None
         self._activity_callback = None
+        self.history_submit = None
         self._stop_activity()
         self._disconnect_vte_handlers()
         if self._cancellable is not None:

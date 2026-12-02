@@ -20,6 +20,8 @@ from pathlib import Path
 def record_input(record: Path, ready: Path) -> None:
     tty.setraw(0)
     with record.open("wb", buffering=0) as output:
+        for line in range(1, 241):
+            os.write(1, f"History line {line:03d}\r\n".encode())
         ready.touch()
         while data := os.read(0, 4096):
             output.write(data)
@@ -97,6 +99,28 @@ def main() -> None:
                 received = until(lambda: len(record.read_bytes()) >= offset + len(expected))
                 payload = record.read_bytes()[offset:]
                 check("terminal." + name, received and payload == expected, bytes=list(payload))
+
+            def pane_value(fmt: str) -> str:
+                return subprocess.check_output(
+                    [tmux, "-L", "aterm", "display-message", "-p", "-t",
+                     f"={terminal.session_name}:", fmt],
+                    text=True, timeout=3,
+                ).strip()
+
+            def scrolled_back() -> bool:
+                mode, _, position = pane_value("#{pane_in_mode}:#{scroll_position}").partition(":")
+                return mode == "1" and int(position or "0") > 0
+
+            offset = len(record.read_bytes())
+            pane = pane_value("#{pane_id}:#{pane_pid}")
+            key(window, "shift+Page_Up", backend, keyboard)
+            check("history.page-up", until(scrolled_back))
+            key(window, "shift+Page_Down", backend, keyboard)
+            check("history.live-bottom", until(lambda: pane_value("#{pane_in_mode}") == "0"))
+            check("history.same-pane", pane_value("#{pane_id}:#{pane_pid}") == pane)
+            check("history.no-program-input", not until(
+                lambda: len(record.read_bytes()) != offset, duration=0.25
+            ))
 
             copied = "PastedGroupé✓"
             failures = []
