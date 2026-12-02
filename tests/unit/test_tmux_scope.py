@@ -13,6 +13,8 @@ import subprocess
 
 import pytest
 
+from display_marker import needs_display
+
 from aterm import tmux
 
 TMUX = "/home/dev/.local/bin/tmux"
@@ -198,6 +200,7 @@ def test_an_unclear_answer_is_not_a_definite_absence(monkeypatch):
     assert refused is None
 
 
+@needs_display
 def test_creation_is_scoped_again_after_the_last_session_exits(tmp_path, monkeypatch):
     """The latch this replaces only ever became True (STB-15 review).
 
@@ -255,6 +258,7 @@ class _FakeFuture:
         return self._value
 
 
+@needs_display
 def test_creation_is_plain_in_both_attempts_without_a_user_manager(tmp_path, monkeypatch):
     """The same scenario with scoping unavailable: both attempts are plain.
 
