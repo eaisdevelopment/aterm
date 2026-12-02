@@ -58,6 +58,23 @@ def test_the_group_action_tiles_that_groups_terminals(tmp_path):
     assert app.workspace.visible_child_name() == "grid"
 
 
+def test_renaming_another_project_keeps_the_grid_and_file_root(tmp_path):
+    app, group, project = _app(tmp_path)
+    other = Project(id="p_2", name="Two", path=str(tmp_path))
+    group.projects.append(other)
+    app.navigator.load(app.state)
+    app.show_group_grid(group.id)
+    terminal = app.workspace.tab_for(project.id, "t_1")
+    parent = terminal.widget.get_parent()
+
+    assert app.rename_project(other.id, "Renamed") is True
+
+    assert app.workspace.visible_child_name() == "grid"
+    assert app.state.selected_project_id == project.id
+    assert app.file_tree._root == project.path
+    assert terminal.widget.get_parent() is parent
+
+
 def test_selecting_a_project_returns_to_the_normal_tabs(tmp_path):
     app, group, project = _app(tmp_path)
     app.show_group_grid(group.id)

@@ -14,7 +14,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk, Pango  # noqa: E402
 
 from aterm.activity import ActivityBadge  # noqa: E402
-from aterm.model import AppState  # noqa: E402
+from aterm.model import AppState, project_path_context  # noqa: E402
 
 COL_KIND = 0
 COL_ID = 1
@@ -23,6 +23,8 @@ COL_ICON = 3
 COL_ACTIVITY = 4
 COL_ACTIVITY_LABEL = 5
 COL_ACTIVITY_TOOLTIP = 6
+COL_STATUS_SUMMARY = 7
+COL_PATH = 8
 
 GRID_ICON = "view-grid-symbolic"
 
@@ -40,6 +42,14 @@ def _activity_cell_values(badge: ActivityBadge | None) -> tuple[str, str | None,
 
 def _show_cell(_column, renderer, model, row, field) -> None:
     renderer.set_visible(bool(model.get_value(row, field)))
+
+
+def _render_name(_column, renderer, model, row, _data) -> None:
+    name = GLib.markup_escape_text(model.get_value(row, COL_NAME))
+    status = model.get_value(row, COL_STATUS_SUMMARY)
+    if status:
+        name += f"\n<small>{GLib.markup_escape_text(status)}</small>"
+    renderer.set_property("markup", name)
 
 
 class _GridCellRenderer(Gtk.CellRendererPixbuf):
@@ -73,15 +83,18 @@ class Navigator(Gtk.ScrolledWindow):
         self._selected_project_id: str | None = None
         self._suppress_selection = False
         self._activity_badges: dict[str, ActivityBadge] = {}
+        self._status_summaries: dict[tuple[str, str], str] = {}
 
-        self.store = Gtk.TreeStore(str, str, str, str, str, str, str)
+        self.store = Gtk.TreeStore(str, str, str, str, str, str, str, str, str)
         self.view = Gtk.TreeView(model=self.store)
         self.view.set_headers_visible(False)
-        self.view.set_tooltip_column(COL_ACTIVITY_TOOLTIP)
+        self.view.set_has_tooltip(True)
+        self.view.connect("query-tooltip", self._on_project_tooltip)
 
         renderer = Gtk.CellRendererText()
         renderer.set_property("ellipsize", Pango.EllipsizeMode.END)
-        name_column = Gtk.TreeViewColumn("Projects", renderer, text=COL_NAME)
+        name_column = Gtk.TreeViewColumn("Projects", renderer)
+        name_column.set_cell_data_func(renderer, _render_name)
         # The name column owns the leftover width; otherwise the fixed icon
         # column below absorbs it and every name ellipsizes to "…".
         name_column.set_expand(True)
@@ -128,20 +141,29 @@ class Navigator(Gtk.ScrolledWindow):
         selection is preserved only if ``preserve_selection`` is true.
         """
         expanded = self._expanded_group_ids()
+        contexts = project_path_context(state)
         self._suppress_selection = True
         try:
             self.store.clear()
             for group in state.groups:
+                group_status = self._status_summaries.get((KIND_GROUP, group.id))
                 group_iter = self.store.append(
-                    None, [KIND_GROUP, group.id, group.name, GRID_ICON, "", None, None]
+                    None,
+                    [KIND_GROUP, group.id, group.name, GRID_ICON, "", None, None,
+                     group_status, None],
                 )
                 for project in group.projects:
                     badge = self._activity_badges.get(project.id)
+                    status = self._status_summaries.get((KIND_PROJECT, project.id))
+                    label = project.name
+                    if context := contexts.get(project.id):
+                        label = f"{label} — {context}"
                     self.store.append(
                         group_iter,
                         [
-                            KIND_PROJECT, project.id, project.name, "",
+                            KIND_PROJECT, project.id, label, "",
                             *_activity_cell_values(badge),
+                            status, project.path,
                         ],
                     )
         finally:
@@ -160,6 +182,24 @@ class Navigator(Gtk.ScrolledWindow):
             return
         if not self.select_project(target):
             self._selected_project_id = None
+
+    def _on_project_tooltip(self, view, x, y, keyboard_tip, tooltip) -> bool:
+        found, _x, _y, model, path, row = view.get_tooltip_context(x, y, keyboard_tip)
+        if not found:
+            return False
+        parts = [
+            GLib.markup_escape_text(text)
+            for column in (COL_PATH, COL_STATUS_SUMMARY)
+            if (text := model.get_value(row, column))
+        ]
+        activity = model.get_value(row, COL_ACTIVITY_TOOLTIP)
+        if activity:
+            parts.append(activity)
+        if not parts:
+            return False
+        tooltip.set_markup("\n".join(parts))
+        view.set_tooltip_row(tooltip, path)
+        return True
 
     def set_activity_badges(self, badges: dict[str, ActivityBadge]) -> None:
         """Change project activity cells without rebuilding or reordering."""
@@ -181,10 +221,28 @@ class Navigator(Gtk.ScrolledWindow):
         self._activity_badges = badges
         self._describe_activity_badges()
 
+    def set_terminal_summaries(self, summaries: dict[tuple[str, str], str]) -> None:
+        """Refresh terminal counts without disturbing selection or focus."""
+        if summaries == self._status_summaries:
+            return
+        for kind, node_id in self._status_summaries.keys() | summaries.keys():
+            status = summaries.get((kind, node_id))
+            if status == self._status_summaries.get((kind, node_id)):
+                continue
+            find_row = self._find_group_iter if kind == KIND_GROUP else self._find_project_iter
+            row = find_row(node_id)
+            if row is not None:
+                self.store.set_value(row, COL_STATUS_SUMMARY, status)
+        self._status_summaries = summaries
+        self._describe_activity_badges()
+
     def _describe_activity_badges(self, *_args) -> None:
         accessible = self.view.get_accessible()
         row_index = 0
         for group in self.store:
+            group_cell = accessible.ref_at(row_index, 0)
+            if group_cell is not None:
+                group_cell.set_description(group[COL_STATUS_SUMMARY] or "")
             row_index += 1
             if not self.view.row_expanded(group.path):
                 continue
@@ -192,7 +250,8 @@ class Navigator(Gtk.ScrolledWindow):
                 cell = accessible.ref_at(row_index, 0)
                 if cell is not None:
                     badge = self._activity_badges.get(project[COL_ID])
-                    cell.set_description(badge.description if badge else "")
+                    details = (project[COL_STATUS_SUMMARY], badge.description if badge else None)
+                    cell.set_description("\n".join(text for text in details if text))
                 row_index += 1
 
     def grid_icon_at(self, path) -> str:
