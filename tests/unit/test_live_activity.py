@@ -10,7 +10,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk
 
 from aterm.model import Project, Terminal
-from aterm.terminal import TerminalTab
+from aterm.terminal import TerminalTab, Vte
 
 
 def _display_available() -> bool:
@@ -21,10 +21,13 @@ def _display_available() -> bool:
 pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
 
 
-_PRODUCER = """+import os, sys, tty
+_PRODUCER = """
+import os, sys, tty
+from pathlib import Path
 tty.setraw(0)
 fd = os.open(sys.argv[1], os.O_RDWR)
 os.write(1, b"Ready")
+Path(sys.argv[2]).touch()
 while True:
     os.write(1, os.read(fd, 4096))
 """
@@ -43,21 +46,30 @@ def _spin_until(predicate, timeout: float = 4.0) -> bool:
 
 def test_observer_filters_redraws_and_rebaselines_the_same_pane(live_server, tmp_path):
     fifo = tmp_path / "producer"
+    script, ready = tmp_path / "producer.py", tmp_path / "ready"
+    script.write_text(_PRODUCER)
     os.mkfifo(fifo)
     fifo_fd = os.open(fifo, os.O_RDWR)
     terminal = Terminal(id="t_activity", name="Observer")
     project = Project(id="p_activity", name="Observer", path=str(tmp_path))
     session = terminal.session_name
     events = []
+    failures = []
+    exits = []
     window = Gtk.Window()
     window.set_default_size(500, 260)
     stack = Gtk.Stack()
     window.add(stack)
-    tab = TerminalTab(project, terminal, live_server.tmux)
+    tab = TerminalTab(project, terminal, live_server.tmux, on_spawn_failed=failures.append)
     stack.add_named(tab.widget, "terminal")
     stack.add_named(Gtk.Label(label="Another project"), "other")
     window.show_all()
-    tab.on_exit = lambda _status: tab.show_detached(tab.reattach)
+
+    def detached(status):
+        exits.append(status)
+        tab.show_detached(tab.reattach)
+
+    tab.on_exit = detached
 
     def count(event):
         return sum(name == event for name, _ in events)
@@ -74,21 +86,26 @@ def test_observer_filters_redraws_and_rebaselines_the_same_pane(live_server, tmp
 
     try:
         for argv in (
-            ("new-session", "-d", "-s", session, "/usr/bin/python3", "-c", _PRODUCER, str(fifo)),
+            ("new-session", "-d", "-s", session, "/usr/bin/python3", str(script), str(fifo), str(ready)),
             ("set-option", "-g", "status", "off"),
         ):
             result = live_server.run(*argv)
             assert result.returncode == 0, result.stderr
+        assert _spin_until(ready.is_file), "private tmux producer did not start"
         pane = live_server.pane_pid(session)
 
         tab.set_activity_monitor(lambda name, timestamp: events.append((name, timestamp)))
         tab.attach()
-        assert _spin_until(lambda: count("baseline") == 1), events
+        assert _spin_until(lambda: count("baseline") == 1), (
+            tab.state(), failures, exits, live_server.has_session(session),
+            tab._vte.get_text_format(Vte.Format.TEXT), events,
+        )
         stays_quiet(lambda: None)
 
         update(b"\rNew text")
         stays_quiet(lambda: os.write(fifo_fd, b"\r\x1b[32mNew text\x1b[0m\r"))
-        stays_quiet(lambda: os.write(fifo_fd, b"\x1b[1B\x1b[1A"))
+        stays_quiet(lambda: os.write(fifo_fd, b"\x1b[1B"))
+        stays_quiet(lambda: os.write(fifo_fd, b"\x1b[1A"))
         stays_quiet(lambda: window.resize(560, 310))
         stays_quiet(lambda: stack.set_visible_child_name("other"))
         update(b"\rDifferent text while hidden")
