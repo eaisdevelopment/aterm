@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
 # Tag a release on origin/main and publish the GitHub release.
-#   scripts/ops/release.sh 0.2.1
+#   scripts/ops/release.sh 0.3.0 /path/to/acceptance.json
 # Checks first, and stops on any mismatch:
 #   - aterm/__init__.py on origin/main says __version__ = VERSION;
 #   - CHANGELOG.md has a "## [VERSION]" section (used as the release notes);
 #   - the tag does not exist yet;
 #   - the latest CI run on main for that commit succeeded.
+#   - acceptance evidence covers that revision.
 # Moving `stable` is a separate step (scripts/ops/move-stable.sh), because it
 # waits for the owner's sign-off.
 source "$(dirname "$0")/_lib.sh"
-need git gh
+need git gh python3
 
-[ $# -eq 1 ] || die "usage: $0 VERSION"
+[ $# -eq 2 ] || die "usage: $0 VERSION EVIDENCE.json"
 version=$1 tag="v$1"
+evidence=$2
 
 git -C "$OPS_ROOT" fetch -q origin --prune --tags
 commit=$(git -C "$OPS_ROOT" rev-parse origin/main)
@@ -30,6 +32,9 @@ git -C "$OPS_ROOT" rev-parse -q --verify "refs/tags/$tag" >/dev/null && die "$ta
 
 ci=$(gh run list -R "$OPS_REPO" --branch main --commit "$commit" --limit 1 --json conclusion --jq '.[0].conclusion // "none"')
 [ "$ci" = success ] || die "CI on main at ${commit:0:7} is '$ci', not success"
+
+git -C "$OPS_ROOT" show "$commit:tests/acceptance/summarise.py" |
+  python3 - "$evidence" --repo "$OPS_ROOT" --release "$commit" --gate
 
 git -C "$OPS_ROOT" tag -a "$tag" "$commit" -m "ATerm $version"
 git -C "$OPS_ROOT" push -q origin "$tag"

@@ -19,11 +19,13 @@ its own PR), then use it.
 | `wait-main-ci.sh [MIN]` | Wait for the CI run on origin/main's commit; exit 0 only on success |
 | `rebase-branch.sh WT [ONTO]` | Rebase a worktree's branch onto origin/main and push with lease; aborts and lists files on conflict |
 | `close-pr.sh N REASON` | Close a PR with a comment and delete its branch |
-| `release.sh VERSION` | Check version, changelog section, tag absence and green CI on main, then tag and publish the GitHub release |
+| `release.sh VERSION EVIDENCE.json` | Check version, changelog, CI and acceptance evidence on the exact revision on main, then tag and publish the GitHub release |
 | `move-stable.sh VERSION` | Point `stable` at a released tag, after the owner's sign-off |
 
 All scripts source `_lib.sh`: they fail fast, address `eaisdevelopment/aterm`
 (override with `OPS_REPO`), and never switch the shared main checkout's branch.
 
-The release flow: the release PR merges, `release.sh X.Y.Z` tags and publishes,
-the owner signs off the comprehension rows, and `move-stable.sh X.Y.Z` moves `stable`.
+After the release PR merges, `release.sh X.Y.Z EVIDENCE.json` tags and publishes.
+The owner signs off the comprehension rows before `move-stable.sh X.Y.Z` moves
+`stable`. The [acceptance guide](../../tests/acceptance/README.md) describes the
+evidence file and the CI check.

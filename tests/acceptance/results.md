@@ -14,7 +14,9 @@ real X11 clipboard; it does not satisfy the Constitution V physical-input clause
 **PARTIAL** = mechanism tested but not through the real GUI dialog/input path.
 **NOT RUN** = requires real keyboard/mouse or an interactive GUI action not available here.
 
-## Pinning (QA-02)
+## Historical evidence
+
+For current releases, use the [per-row evidence format and verifier](README.md#recording).
 
 The rows below were recorded on 2026-11-27 against the code of that day. They have **not** been
 re-run since, and the code has changed: Phases A–C of `docs/plan-2026-11-30.md` altered the load
