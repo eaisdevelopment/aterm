@@ -35,7 +35,7 @@ work. Milestone criterion numbers below follow the roadmap's order.
 | STB-02 | UI-01 residual: type-ahead test and grab_focus guards, including mapped-only focus (CRIT-08) | QLT-01 | Shipped. [0.2.2 changelog](../../CHANGELOG.md#022--2026-12-02) |
 | STB-04 | Degraded startup residual: non-modal discovery error and a missing-tmux dialog | — | Shipped. [0.2.2 changelog](../../CHANGELOG.md#022--2026-12-02) |
 | DOC-01 | Operator documentation: isolation, recovery, trust model, server loss, worktree recipe | ARC-51 | Shipped. [0.2.2 changelog](../../CHANGELOG.md#022--2026-12-02) |
-| QLT-52 | One needs_display marker replacing the duplicated _display_available copies (0.2.2 or continuous, never a gate) | QLT-01 | The shared marker work from [#27](https://github.com/eaisdevelopment/aterm/pull/27) and [#95](https://github.com/eaisdevelopment/aterm/pull/95) is staged on top of the 0.4.0 draft. The test-only branch resolves overlap with newer monitor, reconnect and size-limit tests, and applies the shared marker to dialog and clipboard tests. Exact head `0fe9e23` passed 414 headless with 397 skips and all 811 on X11 and native Weston, including the live clipboard test. Hosted CI used the identical tree, passed 811 tests and six compatibility cases per display, and passed launch. [0.4.0 follow-up](https://github.com/eaisdevelopment/aterm/pull/142) [0.4 CI](https://github.com/eaisdevelopment/aterm/actions/runs/47060106839). The 1.0 test-only follow-up `cab45dc` carries the marker through the controller split and guards a Save As regression test that aborted when GTK had no display. It passed 533 headless with 299 skips. Hosted CI used the identical tree and passed 832 tests and seven schema compatibility cases on each display, plus launch. [1.0 follow-up](https://github.com/eaisdevelopment/aterm/pull/143) [1.0 CI](https://github.com/eaisdevelopment/aterm/actions/runs/47070780420) |
+| QLT-52 | One needs_display marker replacing the duplicated _display_available copies (0.2.2 or continuous, never a gate) | QLT-01 | The shared marker work from [#27](https://github.com/eaisdevelopment/aterm/pull/27) and [#95](https://github.com/eaisdevelopment/aterm/pull/95) is staged on top of the 0.4.0 draft. The test-only branch resolves overlap with newer monitor, reconnect and size-limit tests, and applies the shared marker to dialog and clipboard tests. Exact head `0fe9e23` passed 414 headless with 397 skips and all 811 on X11 and native Weston, including the live clipboard test. Hosted CI used the identical tree, passed 811 tests and six compatibility cases per display, and passed launch. [0.4.0 follow-up](https://github.com/eaisdevelopment/aterm/pull/142) [0.4 CI](https://github.com/eaisdevelopment/aterm/actions/runs/47060106839). The 1.0 test-only follow-up `cab45dc` carries the marker through the controller split and guards a Save As regression test that aborted when GTK had no display. It passed 533 headless with 299 skips. Hosted CI used the identical tree and passed 832 tests and seven schema compatibility cases on each display, plus launch. The updated head `1d91ab2` waits for the Files viewport to be scrollable, checks that the target row reached the viewport, and retains the exact anchor assertion. The test failed when the seeded implementation restored only the numeric offset. Hosted X11, native Wayland and launch all passed. [1.0 follow-up](https://github.com/eaisdevelopment/aterm/pull/143) [Updated CI](https://github.com/eaisdevelopment/aterm/actions/runs/47080716456) |
 | REL-08 | 0.2.2 follow-up patch gate | REL-01, STB-11, QLT-03, STB-06, ARC-50, SEC-11, STB-17, STB-04, DOC-01, QLT-53, PRF-07 | Published [v0.2.2](https://github.com/eaisdevelopment/aterm/releases/tag/v0.2.2). Owner approved the stable checkpoint. |
 | SEC-13 | This VTE does not act on OSC 52: turn the probe behind team-plan D1's mouse-off into a test before mouse mode or a tmux-buffer bridge is reconsidered | — | Shipped. [0.2.2 changelog](../../CHANGELOG.md#022--2026-12-02) |
 | QLT-53 | When the host cannot watch open files, the viewer says so and the reload tests skip with the real cause | QLT-01 | Shipped. [0.2.2 changelog](../../CHANGELOG.md#022--2026-12-02) |
@@ -173,6 +173,25 @@ writers and the same-build restart pass on both displays. [1.0 integration draft
 3. After the update, run compatibility on X11 and native Wayland against the
    final candidate and record the source and target commits. Finish the
    candidate's release checklist and owner walkthrough before publishing.
+
+### Joint 0.4 and 1.0 rehearsal
+
+The private `2978bc0` stack combines the reviewed GTK test markers, 1.0
+operator guides, and current re-audit. It uses `0fe9e23` as the rehearsed
+0.4 predecessor. The integration carries the markers through the controller
+split and keeps the retired test modules out of 1.0. The first Wayland
+suite timed out while setting the Files fixture's initial scroll position.
+The corrected fixture still caught the seeded numeric-offset regression.
+
+On the corrected stack, X11 and native Weston each passed 832 tests and seven
+tagged compatibility cases. Headless passed 533 with 299 skips. All seven
+invariant mutations were detected. The private 0.4 and 1.0 archives each
+reproduced byte-for-byte and kept the same pane and process after GUI SIGKILL
+on both displays. The 1.0 archive checksum is
+`a987a18fc3ac0bcae39ed096743ba7c3b1547307df9164862f81f28a36e03430`.
+A Git bundle restored the complete rehearsal into an empty repository.
+The official releases still require the published predecessor pins and
+their own acceptance and owner sign-offs. [Integration draft](https://github.com/eaisdevelopment/aterm/pull/140)
 
 ## Owner decisions
 
