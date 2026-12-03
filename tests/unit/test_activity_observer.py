@@ -1,4 +1,4 @@
-"""A temporary history frame must not become the live activity baseline."""
+"""Verify screen baselines across attachment and history redraws."""
 
 from unittest.mock import Mock
 
@@ -9,7 +9,7 @@ from aterm.activity_observer import ActivityObserver, _Screen
 
 
 @pytest.fixture
-def history_observer(monkeypatch):
+def observer_events(monkeypatch):
     terminal = Mock()
     terminal.get_mapped.return_value = True
     report = Mock()
@@ -35,8 +35,8 @@ def _deliver(observer: ActivityObserver, frame: _Screen, timestamp: float, mode:
     observer._finish_mode_read(process, None, (frame, timestamp, False))
 
 
-def test_returning_live_frame_does_not_count_a_delayed_history_redraw(history_observer):
-    observer, report = history_observer
+def test_returning_live_frame_does_not_count_a_delayed_history_redraw(observer_events):
+    observer, report = observer_events
     live = _frame(b"live", 8)
     history = _frame(b"copy mode", 12)
     returning = _frame(b"live", 17)
@@ -55,8 +55,8 @@ def test_returning_live_frame_does_not_count_a_delayed_history_redraw(history_ob
     report.assert_called_with("text", 1.7)
 
 
-def test_streaming_after_history_can_resume_without_repeating_a_frame(history_observer):
-    observer, report = history_observer
+def test_streaming_after_history_can_resume_without_repeating_a_frame(observer_events):
+    observer, report = observer_events
     _deliver(observer, _frame(b"live", 8), 1.0)
     observer.begin_history_navigation()
     observer.finish_history_navigation()
@@ -70,8 +70,8 @@ def test_streaming_after_history_can_resume_without_repeating_a_frame(history_ob
     report.assert_called_with("text", 1.8)
 
 
-def test_new_output_while_the_live_view_settles_counts(history_observer):
-    observer, report = history_observer
+def test_new_output_while_the_live_view_settles_counts(observer_events):
+    observer, report = observer_events
     _deliver(observer, _frame(b"live", 8), 1.0)
     observer.begin_history_navigation()
     observer.finish_history_navigation()
@@ -81,3 +81,30 @@ def test_new_output_while_the_live_view_settles_counts(history_observer):
     report.assert_called_once_with("baseline", 1.0)
     _deliver(observer, output, 1.4)
     report.assert_called_with("text", 1.4)
+
+
+def test_attachment_uses_the_first_painted_frame_as_the_baseline(observer_events):
+    observer, report = observer_events
+    blank = _Screen((80, 24), b"blank", 0, True, False, 0)
+    _deliver(observer, blank, 1.0)
+    assert observer._frame is None
+    report.assert_not_called()
+
+    first_paint = _frame(b"restored screen", 3)
+    _deliver(observer, first_paint, 1.15)
+    assert observer._frame == first_paint
+    report.assert_called_once_with("baseline", 1.15)
+    _deliver(observer, _frame(b"actually new output", 4), 1.4)
+    report.assert_called_with("text", 1.4)
+
+
+def test_empty_terminal_establishes_a_baseline_after_a_bounded_wait(observer_events):
+    observer, report = observer_events
+    blank = _Screen((80, 24), b"blank", 0, True, False, 0)
+    _deliver(observer, blank, 1.0)
+    _deliver(observer, blank, 1.2)
+    report.assert_not_called()
+    _deliver(observer, blank, 1.5)
+    report.assert_called_once_with("baseline", 1.5)
+    _deliver(observer, _frame(b"first program output", 0), 1.8)
+    report.assert_called_with("text", 1.8)
