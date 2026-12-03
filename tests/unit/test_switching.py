@@ -23,20 +23,25 @@ from aterm.navigator import KIND_PROJECT
 pytestmark = needs_display
 
 
-class _Click:
-    """A left-button press event, as GTK would hand it to the handler."""
-
-    def __init__(self, button: int = 1):
-        self.button = button
-        self.x = self.y = 1
-
-
-def _press_pointer(app, monkeypatch, project_id="p_2"):
-    """Drive the button handler with the selected fixture row under the pointer."""
-    with monkeypatch.context() as click:
-        node = (KIND_PROJECT, project_id) if project_id else (None, None)
-        click.setattr(app.navigator, "node_at", lambda *_: node)
-        app._on_navigator_button(app.navigator.view, _Click(1))
+def _press_pointer(app, monkeypatch, project_id):
+    """Send a button press to the application's connected navigator handler."""
+    view = app.navigator.view
+    press = Gdk.Event.new(Gdk.EventType.BUTTON_PRESS)
+    press.window = view.get_bin_window()
+    press.button = 1
+    press.x = press.y = 1
+    pointer = view.get_display().get_default_seat().get_pointer()
+    if pointer is not None:
+        press.set_device(pointer)
+    # Selection in these tests is controlled separately from the button press.
+    selection_handled = view.connect("button-press-event", lambda *_args: True)
+    try:
+        with monkeypatch.context() as click:
+            node = (KIND_PROJECT, project_id) if project_id else (None, None)
+            click.setattr(app.navigator, "node_at", lambda *_: node)
+            view.emit("button-press-event", press)
+    finally:
+        view.disconnect(selection_handled)
 
 
 def _pump_until(condition, milliseconds=600):
@@ -285,21 +290,8 @@ def test_clicking_a_project_hands_its_terminal_the_keyboard(tmp_path, monkeypatc
     the tree's selection handlers have finished.
     """
     app, project1, project2 = _app(tmp_path)
-    view, _tab1, tab2 = _focus_counts(app, project1, project2)
-    press = Gdk.Event.new(Gdk.EventType.BUTTON_PRESS)
-    press.window = view.get_bin_window()
-    press.button = 1
-    press.x = press.y = 1
-    monkeypatch.setattr(app.navigator, "node_at", lambda *_: (KIND_PROJECT, project2.id))
-    pointer = view.get_display().get_default_seat().get_pointer()
-    if pointer is not None:
-        press.set_device(pointer)
-    # Let the application handle the press. Drive the row selection below.
-    selection_handled = view.connect("button-press-event", lambda *_args: True)
-    try:
-        view.emit("button-press-event", press)
-    finally:
-        view.disconnect(selection_handled)
+    _view, _tab1, tab2 = _focus_counts(app, project1, project2)
+    _press_pointer(app, monkeypatch, project2.id)
 
     _move_cursor_to(app, "p_2")
 
@@ -379,7 +371,7 @@ def test_a_click_outrun_by_another_switch_does_not_steal_focus(tmp_path, monkeyp
     """
     app, project1, project2 = _app(tmp_path)
     _view, _tab1, tab2 = _focus_counts(app, project1, project2)
-    _press_pointer(app, monkeypatch)
+    app.navigator.note_pointer_selection(project2.id)
 
     _move_cursor_to(app, "p_2")  # a click selects p_2; its focus is deferred
     app.workspace.show_project("p_1")  # the user moves on before the idle runs
@@ -390,7 +382,7 @@ def test_a_click_outrun_by_another_switch_does_not_steal_focus(tmp_path, monkeyp
 def test_a_click_outrun_by_the_grid_does_not_steal_focus(tmp_path, monkeypatch):
     app, project1, project2 = _app(tmp_path)
     _view, _tab1, tab2 = _focus_counts(app, project1, project2)
-    _press_pointer(app, monkeypatch)
+    app.navigator.note_pointer_selection(project2.id)
 
     _move_cursor_to(app, "p_2")
     app.show_group_grid("g_1")  # the grid takes over before the idle runs
@@ -399,7 +391,7 @@ def test_a_click_outrun_by_the_grid_does_not_steal_focus(tmp_path, monkeypatch):
     assert tab2.focus_count == 0
 
 
-def test_a_click_then_an_arrow_key_does_not_hand_focus_to_a_terminal(tmp_path, monkeypatch):
+def test_a_click_then_an_arrow_key_does_not_hand_focus_to_a_terminal(tmp_path):
     """A deferred focus from a click must not fire after the user moved on.
 
     The click on B queues focus; the arrow that moves the selection has already
@@ -425,7 +417,7 @@ def test_a_click_then_an_arrow_key_does_not_hand_focus_to_a_terminal(tmp_path, m
     tab1.focus_count = 0
     tab2.focus_count = 0
 
-    _press_pointer(app, monkeypatch)
+    app.navigator.note_pointer_selection(project2.id)
     _move_cursor_to(app, "p_2")  # the click's selection change queues focus
     _move_cursor_to(app, "p_1")  # an arrow key moves away before the idle runs
 
