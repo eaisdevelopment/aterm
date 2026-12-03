@@ -328,6 +328,18 @@ tmux panes. The release verifier requires the eight owner comprehension
 observations. The official 1.0 candidate will need its own exact-revision run
 after the 0.4.0 tag is published and pinned.
 
+### H3.4 re-audit on the refreshed 1.0 draft
+
+The re-audit maps all 33 high and medium Claude findings, five earlier
+verified defects and four Codex reproductions. The exact `254c7a4` draft
+passed 316 targeted tests, six live audit probes and eight Orca utterance
+checks on each display. The real systemd user manager confirmed that
+stopping the private caller preserved ATerm's dedicated server and pane.
+The socket mismatch reproduced the Ended state on both displays, with
+unchanged configuration bytes and successful same-pane reattachment when
+the original socket was restored. D-14(b) and the release review still
+require their recorded dispositions. [Re-audit draft](https://github.com/eaisdevelopment/aterm/pull/133)
+
 ### QLT-09 repeat on the updated drafts
 
 The daily-use fixture sent 24 different keys to the intended terminals in
