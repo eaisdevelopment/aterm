@@ -230,6 +230,24 @@ their own acceptance and owner sign-offs.
 [1.0.0 draft](https://github.com/eaisdevelopment/aterm/pull/140)
 [1.0.0 hosted checks](https://github.com/eaisdevelopment/aterm/actions/runs/47086877227)
 
+### Hosted tag workflow on the 0.4.0 and 1.0 drafts
+
+The private GitHub tag rehearsal used `a5d335a` for 0.4.0 and `4183627`
+for 1.0.0, with the pinned predecessor tags. On X11 and native Wayland,
+0.4.0 passed 811 tests and six compatibility cases per display. The 1.0
+draft passed 832 tests and seven cases per display. Each launch job
+reattached to the same pane and process after GUI SIGKILL. Both runs
+caught all seven invariant mutations. The Actions artifacts and private
+draft assets matched the local archives and checksums byte for byte.
+The draft notes matched the locally extracted changelog sections.
+
+GitHub's workflow-specific endpoint returned HTTP 404 during the first
+workflow registration. REL-05 follow-up #145 queries repository runs for
+the exact tag, commit, event and workflow path. It waited through empty
+and unrelated results in the local release simulation. The same query
+found both real private tag runs and returned no match for a wrong
+commit. [Release workflow follow-up](https://github.com/eaisdevelopment/aterm/pull/145)
+
 ## Owner decisions
 
 | Decision | Recorded state or next action |
