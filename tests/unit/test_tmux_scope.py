@@ -91,13 +91,14 @@ def _own_cgroup() -> str:
     return open("/proc/self/cgroup", encoding="utf-8").read().strip()
 
 
-def _pane_cgroup(tmux_path: str, name: str, env: dict) -> str:
-    pane = subprocess.run(
-        [tmux_path, "-L", tmux.TMUX_SERVER, "list-panes", "-t", "=" + name,
-         "-F", "#{pane_pid}"],
-        capture_output=True, text=True, env=env, timeout=10,
+def _server_cgroup(tmux_path: str, name: str, env: dict) -> str:
+    server = subprocess.run(
+        [tmux_path, "-L", tmux.TMUX_SERVER, "display-message", "-p", "-t", f"={name}:",
+         "#{pid} #{session_name}"],
+        capture_output=True, text=True, env=env, timeout=10, check=True,
     )
-    pid = int(pane.stdout.strip())
+    pid, session = server.stdout.split()
+    assert pid.isdecimal() and session == name
     return open(f"/proc/{pid}/cgroup", encoding="utf-8").read().strip()
 
 
@@ -119,13 +120,7 @@ def private_server(tmp_path):
 
 
 def test_a_scoped_server_leaves_the_scope_the_caller_runs_in(tmp_path, private_server):
-    """The point of the item: the server must not live in the caller's scope.
-
-    tmux re-parents its own server into a tmux-spawn scope once systemd-run is
-    involved, so the name is not aterm-tmux; what matters, and what is
-    asserted, is that the server is in a different scope from the process that
-    started it. The unit name the plan expected is tmux's to choose.
-    """
+    """ATerm places the tmux server in its own slice when the manager is available."""
     real_tmux, env = private_server
     tmux.reset_scope_cache()
 
@@ -139,14 +134,15 @@ def test_a_scoped_server_leaves_the_scope_the_caller_runs_in(tmp_path, private_s
     created = subprocess.run(argv, capture_output=True, text=True, env=env, timeout=20)
     assert created.returncode == 0, created.stderr
 
-    server_scope = _pane_cgroup(real_tmux, NAME, env)
+    server_scope = _server_cgroup(real_tmux, NAME, env)
 
     assert server_scope != own_scope, "the server stayed in the caller's scope"
+    assert f"/{tmux.SCOPE_SLICE}/" in server_scope, server_scope
     assert ".scope" in server_scope, server_scope
 
 
 def test_an_unscoped_server_stays_in_the_callers_scope(tmp_path, private_server):
-    """The before picture, so the difference above is not an accident of tmux."""
+    """tmux can scope a pane separately when the server inherits the caller's scope."""
     real_tmux, env = private_server
     name = NAME + "_plain"
 
@@ -156,7 +152,7 @@ def test_an_unscoped_server_stays_in_the_callers_scope(tmp_path, private_server)
     )
     assert created.returncode == 0, created.stderr
 
-    assert _pane_cgroup(real_tmux, name, env) == _own_cgroup()
+    assert _server_cgroup(real_tmux, name, env) == _own_cgroup()
 
 
 def _presence(monkeypatch, result=None, error=None):
