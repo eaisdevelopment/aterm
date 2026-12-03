@@ -103,6 +103,13 @@ On the merged candidate `6c28a64`, each isolated display passed 17 physical-key 
 
 The 0.3.0 matrix verifies 110 of 118 results at `6c28a64`. The first lifecycle run accepted a tmux server PID with empty pane and process fields as a scope for SIGKILL. The corrected probe logged those incomplete identities and waited for the actual pane. Three runs on each display reattached to the same newly created pane after SIGKILL. The archive launched from the installed desktop entry, showed 0.3.0 in About and reattached to the same tmux pane after GUI SIGKILL on each display. The release verifier stops at C-01–C-04 on X11 and native Wayland. Owner observations and publication approval remain open.
 
+A private run of the unmodified 0.3.0 publication command verified the
+successful main CI result for `6c28a64` and reached the release verifier.
+It stopped at the eight missing comprehension observations before the
+tag or publication steps. The private remote's refs were identical before
+and after the run. The screenshots for all four checks on both display
+backends are ready for owner review.
+
 ### Verification before closing superseded 0.3.0 PRs
 
 On the pinned candidate `3ba5662`, 49 config migration, save safety and
