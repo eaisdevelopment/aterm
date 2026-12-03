@@ -46,7 +46,6 @@ from aterm.model import (  # noqa: E402
     find_project,
     find_terminal,
     iter_projects,
-    project_path_context,
 )
 from aterm.navigator import (  # noqa: E402
     KIND_GROUP,
