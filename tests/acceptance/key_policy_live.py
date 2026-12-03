@@ -370,11 +370,12 @@ def main() -> None:
                         return pane_value(fmt, fixture)
 
                     # htop can enable mouse reporting before its first process table
-                    # is drawn. Wait for the visible marker before testing wheel input.
+                    # is drawn. Native Wayland observed the first frame at 21.5 seconds
+                    # in both tmux and VTE, so keep the visible marker as the readiness check.
                     rendered = until(lambda: (
                         trace.is_file() and program_value("#{mouse_any_flag}") == "1"
                         and marker in (program_tab._vte.get_text_format(Vte.Format.TEXT) or "")
-                    ), duration=12.0)
+                    ), duration=30.0)
                     check(f"wheel.{name}-ready", rendered,
                           mouse=program_value("#{mouse_any_flag}"),
                           screen=(program_tab._vte.get_text_format(Vte.Format.TEXT) or "")[-250:]

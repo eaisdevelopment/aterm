@@ -33,6 +33,27 @@ clipboards.
 | QLT-04 launch and reattachment | The smoke test mapped and attached twice on each backend. Killing the first GUI preserved the original server, pane and pane PID. The second GUI attached with a new client. The candidate's [hosted launch job](https://github.com/eaisdevelopment/aterm/actions/runs/46955260088) also passed. |
 | QLT-53 file watches and reload | Five focused checks on each backend passed actual inotify registration and cleanup, live in-place and replacement reloads, and the persistent warning and its recovery using a simulated quota failure. Three additional VTE and mouse guard checks passed on each display. |
 
+## Exact release candidate follow-up
+
+On `3ba5662181f87862a80c0a36ffc5b16dcac7f9e4`, the private X11 and native
+Wayland runs again passed the three owning capabilities. The two OSC 52
+terminators preserved clipboard contents on both the tmux output route and
+direct VTE input. Plain drag reached the mouse-reporting child, Shift+drag
+selected text for copying, and plain selection worked after mouse reporting
+ended. Each display mapped the GUI twice and reattached to the same server,
+pane and pane process after SIGKILL. All eight focused tests per display
+passed, including in-place and replacement reloads, watch cleanup, and
+persistence and recovery of the warning under simulated watch unavailability.
+
+The first extended native Wayland run reached its `htop` readiness deadline
+while VTE was still blank. An instrumented run on the same build first saw
+the process table in tmux and VTE at 21.5 seconds. After the frame appeared,
+the wheel event reached `htop` and the same pane stayed live. The probe waits
+up to 30 seconds for that visible readiness marker.
+
+These runs are technical evidence for the proposal. The required 0.3.0
+comprehension rows and owner sign-off stay in the separate release gate.
+
 The [earlier SEC-13 acceptance record](results.md#sec-13-rows--vte-under-child-mouse-reporting-and-osc-52--2026-12-01)
 describes the underlying cases. The [key-policy probe](key_policy_live.py)
 covers the selection paths alongside the history wheel. Run it under the
