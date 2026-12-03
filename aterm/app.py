@@ -18,7 +18,6 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Vte", "2.91")
 from gi.repository import Gdk, Gio, GLib, Gtk, Vte  # noqa: E402
 
-from aterm import windowstate  # noqa: E402
 from aterm import dialogs  # noqa: E402
 from aterm import icons  # noqa: E402
 from aterm.activity_controller import ActivityController  # noqa: E402
@@ -64,6 +63,7 @@ from aterm.tmux import (  # noqa: E402
     Discovery,
 )
 from aterm.viewer_controller import ViewerController  # noqa: E402
+from aterm.window_geometry import WindowGeometryTracker  # noqa: E402
 from aterm.workspace import Workspace  # noqa: E402
 
 APP_ID = "io.github.aterm.Aterm"
@@ -264,90 +264,14 @@ class AtermApplication(Gtk.Application):
             icons.apply_default_icon()
             self.window = build_window(self)
             self.window.connect("destroy", self._on_window_destroyed)
-            self.window.connect("configure-event", self._on_window_configure)
-            self._restore_window_geometry()
+            WindowGeometryTracker(self.window, self.config_path)
             self.navigator.load(self.state)
             self.activity.refresh()
             self.reconciliation.start()
             self.window.show_all()
         self.window.present()
 
-    # ---- window geometry ----------------------------------------------
-
-    def _geometry_path(self):
-        return windowstate.geometry_path(self.config_path)
-
-    @staticmethod
-    def _display_can_position() -> bool:
-        """Wayland compositors place windows; X11 lets the client do it."""
-        display = Gdk.Display.get_default()
-        if display is None:
-            return False
-        try:
-            gi.require_version("GdkX11", "3.0")
-            from gi.repository import GdkX11
-        except (ValueError, ImportError):
-            return False
-        return isinstance(display, GdkX11.X11Display)
-
-    def _current_geometry(self) -> windowstate.WindowGeometry:
-        width, height = self.window.get_size()
-        position = self.window.get_position() if self._display_can_position() else None
-        return windowstate.current_geometry(
-            width,
-            height,
-            normal_size=getattr(self, "_normal_size", None),
-            maximized=self.window.is_maximized(),
-            position=position,
-        )
-
-    def _restore_window_geometry(self) -> None:
-        saved = windowstate.load_geometry(self._geometry_path())
-        if saved is None or self.window is None:
-            return
-        display = Gdk.Display.get_default()
-        screen = display.get_default_screen() if display is not None else None
-        if screen is not None:
-            saved = windowstate.clamp_to_screen(
-                saved, screen.get_width(), screen.get_height()
-            )
-        self.window.resize(saved.width, saved.height)
-        if (
-            saved.x is not None
-            and saved.y is not None
-            and self._display_can_position()
-        ):
-            self.window.move(saved.x, saved.y)
-        if saved.maximized:
-            self.window.maximize()
-
-    def _on_window_configure(self, *_args) -> bool:
-        """Remember the geometry shortly after the user stops dragging."""
-        if self.window is not None and not self.window.is_maximized():
-            self._normal_size = self.window.get_size()
-        source = getattr(self, "_geometry_source", None)
-        if source is not None:
-            try:
-                GLib.source_remove(source)
-            except Exception:  # noqa: BLE001 - a stale source is harmless
-                pass
-        self._geometry_source = GLib.timeout_add(400, self._save_window_geometry)
-        return False
-
-    def _save_window_geometry(self) -> bool:
-        self._geometry_source = None
-        window = self.window
-        if window is None or not window.get_visible():
-            return False
-        try:
-            windowstate.save_geometry(self._geometry_path(), self._current_geometry())
-        except Exception:  # noqa: BLE001 - geometry is cosmetic; never crash for it
-            pass
-        return False
-
     def _on_window_destroyed(self, *_args) -> None:
-        if self.window is not None:
-            self._save_window_geometry()
         self._closing = True
         self.activity.shutdown()
         # No tmux kill and no state persistence here: sessions belong to tmux.
