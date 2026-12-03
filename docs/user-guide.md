@@ -1,0 +1,107 @@
+# ATerm user guide
+
+**Draft for ATerm 1.0 review.** The installation command refers to the 1.0 release tag.
+
+## Start ATerm
+
+On Ubuntu 24.04 with a desktop session, install the system packages.
+
+```sh
+sudo apt install python3 python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91 tmux
+```
+
+Get the project source and install a desktop launcher pinned to the chosen release. In the
+repository checkout, run the following after the 1.0 tag is published.
+
+```sh
+git fetch --tags
+bin/install-desktop --tag v1.0.0
+```
+
+Open **ATerm** from your desktop menu. **Help → About ATerm** shows the running version.
+For development, run `/usr/bin/python3 -m aterm` from the checkout. From another working directory,
+use the full path to the checkout's `bin/aterm`. See
+[platform requirements and troubleshooting](troubleshooting.md).
+
+## Work in a project
+
+1. Select **Add Project** and choose an existing directory. Use **Add Group** to organise projects
+   or the project context menu to move a project between groups.
+2. Select the project. Click **+ in <project name>** to open a terminal in it. The label identifies
+   the destination. Selecting a group grid disables the button until you choose a project.
+3. Use the grid icon on a group to display its terminals together. **Back to tabs** returns to
+   single-project tabs. The terminal with focus shows where typing will go.
+4. To leave terminals working while you close the window, choose
+   **File → Quit (sessions keep running)**. Return to ATerm on the same tmux socket to reconnect.
+
+For terminal history, use **Shift+Page Up** and **Shift+Page Down**, or scroll with the wheel.
+If a full-screen program requests mouse reporting, the wheel goes to that program while the
+terminal follows the live screen. **Ctrl+B** followed by **[** opens tmux copy mode. Press **q**
+to return to live output. For text copied to other apps, select it in VTE and press **Ctrl+C**.
+With no selection that key goes to the foreground program. **Ctrl+V** pastes through VTE.
+
+## Save, switch and recover layouts
+
+**File → Save Layout As…** snapshots the groups, projects and visible terminal associations
+under a name. **File → Load Layout** switches the visible workspace. **Delete Layout…** removes
+the saved snapshot. ATerm keeps the sessions omitted from a loaded layout running.
+
+**Quit and Close All Sessions…** lists the sessions in the current layout and asks before
+ending them. Review the named sessions in the dialog and use **Quit (sessions keep running)**
+when you want to leave them running.
+
+### Recover a terminal
+
+- **Detached** indicates a live session without a GUI attachment. Choose **Reattach** on the tab.
+- **Unverified** indicates that ATerm could not establish the session state. Once tmux responds,
+  use **Retry**.
+- **Ended** indicates that ATerm confirmed the session is gone. Open a new terminal to start a
+  new shell.
+
+When a layout hides an owned terminal, choose **View → Recover Terminals**, select the terminal
+and a destination project, and choose **Show here**. For a live session that ATerm has not owned,
+**Adopt** explicitly creates an association. Check the session name and destination before
+adopting it.
+
+## Monitor and mark terminals
+
+Right-click an agent terminal tab and enable **Monitor activity**. **View → Activity Dashboard**
+lists the watched terminals across projects. Select a row to jump to its terminal. The project
+badge shows the highest-priority watched terminal in that project. Hover over it to identify the
+terminal that supplied the status.
+
+| Status | What ATerm observed |
+| --- | --- |
+| Watching | Less than 60 seconds since observation began, with no text update yet |
+| Recent activity, blue | New terminal text within the last 60 seconds |
+| Quiet, green | At least 60 seconds without a text update |
+| Quiet 5m+, yellow | At least 300 seconds without a text update |
+| Quiet 10m+, red | At least 600 seconds without a text update |
+| Activity unavailable or Ended | No active observation interval |
+
+A new text line or a change to a displayed line restarts the timer. Browsing history and cursor
+or style changes leave the timer in place. **Since last Enter** shows the time since an operator
+submitted plain Enter during observation. An agent may be waiting or computing during quiet time.
+Use what is on screen to decide where to intervene.
+
+With monitoring enabled, the terminal tab's **Slave driver** switch can send the idle
+prompt and Enter once after ten quiet minutes. This is off by default. Enable it on sessions
+where you want the foreground program to receive that prompt. Turning monitoring off also turns
+it off.
+
+For an explicit reminder, use **Mark terminal** in the tab menu. **View → Marked Terminals**
+lists these terminals, and **Jump to Next Marked Terminal** cycles through them. Marks persist
+until you choose **Clear mark**.
+
+## Browse and edit files
+
+Click a folder in **Files** to open its listing and open a file to read it. **Refresh Files**
+rereads the project root and open folders. A long directory has a **more (show all)** row.
+Expanded folders, the selected entry and the scroll position are remembered for each project
+during the current run.
+
+In an editable text file, **Ctrl+S** saves and **Ctrl+Shift+S** opens **Save As…**. When an
+external change conflicts with an unsaved edit, the viewer asks how to proceed. Use **Save As…**
+to keep your work at a different path. A file tab's context menu offers absolute and relative
+paths, File Info, and the file manager handoff. For files larger than the edit limit or files with
+save restrictions, the viewer describes why the original is read-only.

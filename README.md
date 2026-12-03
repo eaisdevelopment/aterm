@@ -4,6 +4,10 @@ ATerm is a local Ubuntu desktop application for organising terminal work by proj
 independent terminals in existing project directories, keeps them alive in a dedicated tmux
 server when the GUI closes, and browses and edits project files with automatic reload.
 
+The 1.0 documentation drafts cover daily use, recovery and supported behavior.
+[User guide](docs/user-guide.md) · [Support and recovery](docs/troubleshooting.md) ·
+[Compatibility contract](docs/stability.md)
+
 **Version:** 0.2.1 — see [`CHANGELOG.md`](CHANGELOG.md) and [`docs/releases/v0.2.1.md`](docs/releases/v0.2.1.md).
 
 **Status:** all required feature areas are implemented and 0.2.0 closes both independent
