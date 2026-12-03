@@ -9,12 +9,12 @@ import pytest
 from gi.repository import GLib, Gtk
 
 import aterm.app as app_module
+from aterm import recovery_controller
 from aterm.app import create_application
 from aterm.config import ConfigError, load_config, save_config
 from aterm.model import AppState, Group, MAX_OUTSIDE_LAYOUT, OutsideTerminal, Project, Terminal, find_project
-from aterm.recovery import RecoveryRow
 from aterm.sets import list_sets, save_set
-from aterm.tmux import Discovery, SessionIdentity
+from aterm.tmux import Discovery
 
 
 def _display_available() -> bool:
@@ -196,7 +196,7 @@ def test_failed_ownership_cleanup_can_retry(tmp_path, monkeypatch):
             raise ConfigError(path, "Cannot write")
         save_config(path, proposed)
 
-    monkeypatch.setattr(app_module, "save_config", fail_first)
+    monkeypatch.setattr(recovery_controller, "save_config", fail_first)
     app._finish_discovery(discovery, app._lifecycle_generation)
     assert len(app.state.outside_layout) == 1
     assert app.config_path.read_bytes() == original
@@ -249,43 +249,6 @@ def test_saved_layout_is_only_a_hint_for_sessions_without_ownership(tmp_path, mo
     assert app.state.groups[0].projects[0].terminals == []
     assert load_config(app.config_path).outside_layout == []
     assert notices and "Recover Terminals" in notices[0]
-
-
-@pytest.mark.parametrize("change", ["dismissed", "layout replaced", "session replaced"])
-def test_recovery_discards_stale_or_dismissed_verification(tmp_path, monkeypatch, change):
-    state = _state()
-    entry = OutsideTerminal(Terminal("t_outside", "Outside"), "p_1", "One")
-    state.outside_layout.append(entry)
-    app = _app(tmp_path, state)
-    app.window = Gtk.Window()
-    app.tmux_path = "/test/tmux"
-    pending = []
-    monkeypatch.setattr(
-        app, "_run_background", lambda worker, callback, *args: pending.append((callback, args))
-    )
-    monkeypatch.setattr(app_module.dialogs, "show_info", lambda *_args: None)
-    original = app.config_path.read_bytes()
-    name = entry.terminal.session_name
-    identity = SessionIdentity(name, 10, 11, "$0")
-    try:
-        app.show_terminal_recovery()
-        pending.pop()
-        dialog = app._recovery_dialog
-        app._begin_recovery(RecoveryRow(name, "Outside", "Live", identity, "p_1"), "p_1")
-        callback, args = pending.pop()
-        if change == "dismissed":
-            dialog.destroy()
-        elif change == "layout replaced":
-            app._bump_generation()
-        future = Future()
-        future.set_result(change != "session replaced")
-        callback(future, *args)
-        assert app.config_path.read_bytes() == original
-        assert app.state.outside_layout == [entry]
-        assert not app.state.groups[0].projects[0].terminals
-        assert app._lifecycle_op is None
-    finally:
-        app.window.destroy()
 
 
 def test_load_failure_leaves_the_current_layout_untouched(

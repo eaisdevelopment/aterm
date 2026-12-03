@@ -12,7 +12,6 @@ import sys
 import time
 from collections import Counter
 from concurrent.futures import CancelledError, Future
-from dataclasses import replace
 from typing import Callable
 
 import gi
@@ -51,20 +50,16 @@ from aterm.model import (  # noqa: E402
     iter_projects,
     move_project as move_project_metadata,
     new_id,
-    project_path_context,
     remove_project as remove_project_metadata,
     reorder_group as reorder_group_metadata,
     reorder_project as reorder_project_metadata,
-    ID_PATTERN,
-    SESSION_PATTERN,
-    SESSION_PREFIX,
 )
 from aterm.navigator import (  # noqa: E402
     KIND_GROUP,
     KIND_PROJECT,
     Navigator,
 )
-from aterm.recovery import RecoveryDialog, RecoveryRow  # noqa: E402
+from aterm.recovery_controller import RecoveryController  # noqa: E402
 from aterm.sessions import (  # noqa: E402
     ReconcileAction,
     SessionService,
@@ -82,7 +77,6 @@ from aterm.sets import (  # noqa: E402
     list_sets,
     load_set,
     save_set,
-    saved_terminal_hints,
 )
 from aterm.state import StateStore, TerminalState  # noqa: E402
 from aterm.terminal import TerminalTab  # noqa: E402
@@ -96,7 +90,6 @@ from aterm.tmux import (  # noqa: E402
     server_presence,
     systemd_run_available,
     descendant_commands,
-    discover_recovery_sessions,
     discover_sessions,
     ensure_server_options,
     classify_session_probe,
@@ -109,7 +102,6 @@ from aterm.tmux import (  # noqa: E402
     process_table_argv,
     run_metadata,
     session_gone,
-    verify_recovery_session,
 )
 from aterm.viewer import (  # noqa: E402
     SaveConflictError,
@@ -194,7 +186,19 @@ class AtermApplication(Gtk.Application):
         self._activity_dashboard: ActivityDashboard | None = None
         self._activity_source: int | None = None
         self._activity_refresh_source: int | None = None
-        self._recovery_dialog: RecoveryDialog | None = None
+        self.recovery = RecoveryController(
+            self._store,
+            self.workspace,
+            window=lambda: None if self._closing else self.window,
+            config_path=lambda: self.config_path,
+            tmux_path=lambda: self.tmux_path,
+            submit_session=lambda *args: self._run_background(*args),
+            submit_file=lambda *args: self._run_file_background(*args),
+            mutate_and_save=self._mutate_and_save,
+            begin=self._begin_lifecycle,
+            attach=lambda project, terminal: self._attach_terminal(project, terminal),
+            add_project=lambda: self.on_add_project(),
+        )
 
     @property
     def runner(self) -> AsyncRunner:
@@ -938,196 +942,10 @@ class AtermApplication(Gtk.Application):
     def _bump_generation(self) -> None:
         """Invalidate every completion that belongs to the previous world."""
         self._store.bump_generation()
-        if self._recovery_dialog is not None:
-            self._recovery_dialog.destroy()
+        self.recovery.dismiss()
 
     def show_terminal_recovery(self) -> None:
-        if self.window is None or self._closing:
-            return
-        if self._recovery_dialog is None:
-            dialog = RecoveryDialog(
-                self.window, self._refresh_terminal_recovery,
-                self._begin_recovery, self._add_recovery_project,
-            )
-            self._recovery_dialog = dialog
-            dialog.connect("destroy", self._on_recovery_destroyed)
-            dialog.show_all()
-            self._refresh_terminal_recovery()
-        if self._recovery_dialog is not None:
-            self._recovery_dialog.present()
-
-    def _on_recovery_destroyed(self, dialog: RecoveryDialog) -> None:
-        if self._recovery_dialog is dialog:
-            self._recovery_dialog = None
-
-    def _add_recovery_project(self) -> None:
-        if self._recovery_dialog is not None:
-            self._recovery_dialog.destroy()
-        self.on_add_project()
-
-    def _refresh_terminal_recovery(self) -> None:
-        dialog = self._recovery_dialog
-        if dialog is None:
-            return
-        tmux_path = self.tmux_path
-        if not tmux_path:
-            self._show_recovery_listing(dialog, Discovery(False, {}, "tmux is unavailable"))
-            return
-        dialog.set_busy(True)
-        self._run_background(
-            lambda: discover_recovery_sessions(tmux_path),
-            self._finish_recovery_listing, dialog, self._lifecycle_generation,
-        )
-
-    def _finish_recovery_listing(self, future, dialog: RecoveryDialog, generation: int) -> bool:
-        if not self._recovery_is_current(dialog, generation):
-            return False
-        try:
-            discovery = future.result()
-        except (OSError, TmuxError, TimeoutError, CancelledError) as exc:
-            discovery = Discovery(False, {}, str(exc) or "tmux did not return a session listing")
-        self._prune_outside_layout(discovery)
-        candidates = {
-            name for name in discovery.identities.keys() - self._store.owned_session_names()
-            if SESSION_PATTERN.fullmatch(name) and discovery.is_live(name)
-        }
-        if candidates:
-            self._run_file_background(
-                lambda: saved_terminal_hints(self.config_path, candidates),
-                self._finish_recovery_hints, dialog, discovery, generation,
-            )
-        else:
-            self._show_recovery_listing(dialog, discovery)
-        return False
-
-    def _finish_recovery_hints(
-        self, future, dialog: RecoveryDialog, discovery: Discovery, generation: int,
-    ) -> bool:
-        if not self._recovery_is_current(dialog, generation):
-            return False
-        try:
-            hints = future.result()
-        except (OSError, SetError, CancelledError):
-            hints = {}
-        self._show_recovery_listing(dialog, discovery, hints)
-        return False
-
-    def _recovery_is_current(self, dialog: RecoveryDialog, generation: int) -> bool:
-        return (
-            not self._closing
-            and dialog is self._recovery_dialog
-            and generation == self._lifecycle_generation
-        )
-
-    def _show_recovery_listing(
-        self, dialog: RecoveryDialog, discovery: Discovery, hints: dict[str, str] | None = None,
-    ) -> None:
-        hints = hints or {}
-        rows = []
-        for entry in self.state.outside_layout:
-            terminal = entry.terminal
-            identity = discovery.identities.get(terminal.session_name)
-            live = identity is not None and discovery.is_live(terminal.session_name)
-            rows.append(RecoveryRow(
-                terminal.session_name, terminal.name,
-                f"{entry.project_name} · {'Live' if live else 'Unverified'}",
-                identity if live else None, entry.project_id,
-                "" if live else "Refresh to verify that this session is still running.",
-            ))
-        owned = self._store.owned_session_names()
-        for name, identity in sorted(discovery.identities.items()):
-            if name in owned or not SESSION_PATTERN.fullmatch(name) or not discovery.is_live(name):
-                continue
-            compatible = ID_PATTERN.fullmatch(name.removeprefix(SESSION_PREFIX))
-            label = hints.get(name, name)
-            context_label = "Unverified ownership"
-            if label != name:
-                context_label += f" · {name}"
-            rows.append(RecoveryRow(
-                name, label, context_label, identity,
-                unavailable="" if compatible else "This session name cannot be used as a terminal ID.",
-            ))
-        context = project_path_context(self.state)
-        projects = [
-            (project.id, f"{project.name} · {context[project.id]}" if project.id in context else project.name)
-            for project in iter_projects(self.state)
-        ]
-        message = discovery.error or (
-            "Some sessions could not be verified. Refresh to try again."
-            if not discovery.complete else ""
-        )
-        if not rows and not message:
-            message = "There are no recoverable terminals."
-        dialog.show_listing(rows, projects, message)
-        dialog.set_busy(False)
-
-    def _begin_recovery(self, row: RecoveryRow, project_id: str) -> None:
-        dialog = self._recovery_dialog
-        tmux_path, identity = self.tmux_path, row.identity
-        if (
-            dialog is None or not tmux_path or identity is None
-            or identity.name != row.session_name or row.unavailable
-        ):
-            return
-        if not self._begin_lifecycle("recovering a terminal"):
-            return
-        dialog.set_busy(True)
-        self._run_background(
-            lambda: verify_recovery_session(tmux_path, identity),
-            self._finish_recovery, dialog, row, project_id, self._lifecycle_generation,
-        )
-
-    def _finish_recovery(
-        self, future, dialog: RecoveryDialog, row: RecoveryRow, project_id: str, generation: int,
-    ) -> bool:
-        try:
-            if not self._recovery_is_current(dialog, generation):
-                return False
-            try:
-                verified = future.result()
-            except (OSError, TmuxError, TimeoutError, CancelledError):
-                verified = False
-            if not verified:
-                dialogs.show_info(dialog, "Could not verify session", "Refresh to check the current session.")
-                return False
-            self._save_recovered_terminal(dialog, row, project_id)
-        finally:
-            self._end_lifecycle("recovering a terminal")
-            if self._recovery_dialog is dialog:
-                dialog.set_busy(False)
-        return False
-
-    def _save_recovered_terminal(self, dialog: RecoveryDialog, row: RecoveryRow, project_id: str) -> None:
-        project = find_project(self.state, project_id)
-        if project is None:
-            dialogs.show_info(dialog, "Destination is unavailable", "Refresh and choose an existing project.")
-            return
-        entry = next(
-            (item for item in self.state.outside_layout if item.terminal.session_name == row.session_name),
-            None,
-        )
-        if row.original_project_id is not None:
-            if entry is None:
-                return
-            original = find_project(self.state, entry.project_id)
-            if original is not None and original.id != project_id:
-                return
-            terminal = entry.terminal
-        else:
-            if row.session_name in self._store.owned_session_names():
-                return
-            terminal = Terminal(
-                row.session_name.removeprefix(SESSION_PREFIX), row.name, row.session_name,
-            )
-        restore = self._store.checkpoint()
-        project.terminals.append(terminal)
-        if entry is not None:
-            self.state.outside_layout.remove(entry)
-        if not self._commit(restore, project_id):
-            return
-        dialog.destroy()
-        self._attach_terminal(project, terminal)
-        self.workspace.show_terminal(project_id, terminal.id)
+        self.recovery.show()
 
     def _begin_lifecycle(self, what: str) -> bool:
         """Claim the single lifecycle slot, or refuse with a visible reason."""
@@ -1246,7 +1064,7 @@ class AtermApplication(Gtk.Application):
             )
             self._reconcile(discovery)
             return False
-        self._prune_outside_layout(discovery)
+        self.recovery.prune(discovery)
         if discovery.server_present:
             self._run_background(
                 lambda: ensure_server_options(self.tmux_path),
@@ -1257,19 +1075,6 @@ class AtermApplication(Gtk.Application):
         else:
             self._reconcile(discovery)
         return False
-
-    def _prune_outside_layout(self, discovery: Discovery) -> None:
-        if self._lifecycle_op is not None:
-            return
-        retained = self._store.retained_ownership(discovery)
-        if len(retained) == len(self.state.outside_layout):
-            return
-        try:
-            save_config(self.config_path, replace(self.state, outside_layout=retained))
-        except ConfigError:
-            # The next verified discovery can retry this cleanup.
-            return
-        self.state.outside_layout = retained
 
     def _finish_safety(self, future, discovery, generation: int) -> bool:
         if self._closing or generation != self._lifecycle_generation:
