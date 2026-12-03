@@ -181,18 +181,18 @@ def test_a_close_finishing_after_a_layout_load_is_dropped(tmp_path, monkeypatch)
 
 
 def test_a_bulk_kill_finishing_after_a_layout_load_is_dropped(tmp_path, monkeypatch):
-    app, project = _app(tmp_path)
-    terminal = project.terminals[0]
+    app, _project = _app(tmp_path)
     pending = []
     monkeypatch.setattr(
         app, "_run_background",
         lambda work, done, *args: pending.append((done, args)),
     )
-    monkeypatch.setattr(app, "_collect_session_processes", lambda terminals: {})
+    monkeypatch.setattr("aterm.dialogs.confirm", lambda *_args: True)
 
     app.on_quit_and_close_sessions()
-    done, args = pending[-1]
-    stale = app._lifecycle_generation
+    inspection_done, inspection_args = pending.pop()
+    inspection_done(_Future(value={}), *inspection_args)
+    close_done, close_args = pending.pop()
     app._end_lifecycle()
 
     other = save_set(
@@ -205,7 +205,7 @@ def test_a_bulk_kill_finishing_after_a_layout_load_is_dropped(tmp_path, monkeypa
     assert app.layouts.load(other.id) is True
 
     # The kill completion, carrying the generation it was started under.
-    app._after_kill_sessions(_Future(value=({"aterm_t_1"}, [])), stale)
+    close_done(_Future(value=({"aterm_t_1"}, [])), *close_args)
 
     assert [p.id for g in app.state.groups for p in g.projects] == ["p_9"]
     assert app._lifecycle_op is None
