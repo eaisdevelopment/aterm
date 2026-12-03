@@ -44,9 +44,14 @@ def historical_source(root: Path, tag: str, commit: str) -> tuple[Path, str]:
         ["git", "rev-parse", "--verify", "--quiet", f"refs/tags/{tag}^{{commit}}"],
         cwd=REPO, capture_output=True, text=True, timeout=15,
     )
-    if tag == "v0.3.0" and ref.returncode == 1:
-        # Until 0.3.0 ships, the pinned exact candidate provides schema v3.
-        label = "0.3.0 candidate"
+    # Review the stacked 1.0 build against the pinned 0.4 rehearsal.
+    # The tag-triggered release workflow requires both predecessor tags.
+    allow_candidate = os.environ.get("GITHUB_REF_TYPE") != "tag" and (
+        tag == "v0.3.0"
+        or (tag == "v0.4.0" and os.environ.get("GITHUB_EVENT_NAME") == "pull_request")
+    )
+    if ref.returncode == 1 and allow_candidate:
+        label = f"{tag[1:]} candidate"
     elif ref.returncode == 0 and ref.stdout.strip() == commit:
         label = tag
     else:
