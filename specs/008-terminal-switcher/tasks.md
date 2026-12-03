@@ -1,0 +1,24 @@
+# Delivery tasks for the terminal switcher and keyboard policy
+
+FEAT-01 may proceed under the approved D-05(2). FEAT-02 tasks start after D-05(1) approval and the ARC-02 and UX-13 integrations.
+
+## Phase 1 · Keyboard policy
+
+- [ ] T001 [US3] Scope F10 in `aterm/app.py` and `aterm/terminal.py` to the focused VTE route. Add a key-handler and accelerator registration check in `tests/unit/`. Covers FR-001, FR-002 and SC-001.
+- [ ] T002 [US3] Amend the keyboard contract in `specs/001-aterm-mvp/contracts/terminal-interaction.md` and the spec wording in `specs/001-aterm-mvp/spec.md` after the policy probe. Add the D8 and D7 verification rows under `tests/acceptance/`. Covers FR-001, FR-002, SC-001 and SC-002.
+
+## Phase 2 · Find and activate a result
+
+- [ ] T003 [US1] Record D-05(1) in `docs/product/delivery-ledger.md`. Connect **Go to Terminal…** to one action in `aterm/app.py`. Gate Ctrl+Shift+P on D8. Covers FR-003 and SC-002.
+- [ ] T004 [US1] Build ordered result rows in `aterm/terminal_switcher.py` and wire StateStore statuses, project contexts and generation checks. Verify the search and collision cases with `tests/unit/`. Covers FR-004, FR-005, FR-006 and SC-004.
+- [ ] T005 [US1] Implement explicit activation in `aterm/app.py` using the normal `aterm/navigator.py` and `aterm/workspace.py` focus path. Check unavailable targets, empty results, keyboard and pointer selection, and zero PTY input. Covers FR-005, FR-006 and SC-004.
+
+## Phase 3 · Restore focus and verify the release candidate
+
+- [ ] T006 [US2] Restore the previous focused widget in `aterm/terminal_switcher.py`. Align background completions with the current focus target in `aterm/app.py` and `aterm/workspace.py`. Covers FR-007 and SC-004.
+- [ ] T007 [US1] Run SC-003 for all 60 targets with native input. Capture each target and its Escape result in `tests/acceptance/`. Include the D8 and D7 results for the exact candidate. Covers SC-002 and SC-003.
+- [ ] T008 [US2] Record the four comprehension rows and the 24-terminal trial or owner usage observation in `tests/acceptance/` and `docs/product/delivery-ledger.md`. Resolve any wrong-target action before release. Covers SC-005.
+
+## Task order
+
+T001 precedes the D8 policy probe and T002. T003 records approval before T004 through T006. T007 follows integration and verifies the candidate before the owner comprehension and release gates in T008.
