@@ -56,6 +56,31 @@ class FileEntry:
     is_symlink: bool
 
 
+@dataclass(frozen=True)
+class _TreePosition:
+    selected: str | None
+    top_row: str | None
+    top_y: int
+    horizontal: float
+    vertical: float
+
+
+@dataclass
+class _TreeState:
+    expanded: set[str]
+    show_all: set[str]
+    position: _TreePosition
+
+
+@dataclass
+class _Restoration:
+    state: _TreeState
+    scans: int = 0
+    selected: Gtk.TreeRowReference | None = None
+    top_row: Gtk.TreeRowReference | None = None
+    restore_position: bool = True
+
+
 def scan_directory(path: str) -> list[FileEntry]:
     """List one directory: directories first, then files, case-insensitive."""
     try:
@@ -93,6 +118,10 @@ class FileTree(Gtk.ScrolledWindow):
         self._generation = 0
         self._token_counter = 0
         self._restoring_expansion = False
+        self._root: tuple[str | None, str] | None = None
+        self._states: dict[tuple[str | None, str], _TreeState] = {}
+        self._restoration: _Restoration | None = None
+        self._show_all: set[str] = set()
         self.connect("destroy", self._on_destroy)
 
         self.store = Gtk.TreeStore(str, str, str, int)
@@ -102,25 +131,76 @@ class FileTree(Gtk.ScrolledWindow):
         self.view.append_column(Gtk.TreeViewColumn("Files", renderer, text=COL_NAME))
         self.view.get_selection().set_mode(Gtk.SelectionMode.SINGLE)
         self.view.connect("row-expanded", self._on_row_expanded)
+        self.view.connect("row-collapsed", self._on_row_collapsed)
         self.view.connect("row-activated", self._on_row_activated)
         # A single click on a folder expands it; waiting for a double-click is
         # unreliable for users and for slow double-click settings.
         self.view.connect("button-press-event", self._on_button_press)
+        self.view.connect("move-cursor", self._on_position_input)
+        self.connect("scroll-event", self._on_position_input)
+        for scrollbar in (self.get_vscrollbar(), self.get_hscrollbar()):
+            scrollbar.connect("button-press-event", self._on_position_input)
 
         self.add(self.view)
         self.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         self.show_all()
 
-    def set_root(self, path: str | None) -> None:
+    def set_root(self, path: str | None, project_id: str | None = None) -> None:
+        """Rebuild the tree, retaining view state for the previous project."""
+        if self._root is not None:
+            self._states[self._root] = self._capture_state()
         self._generation += 1
+        self._root = (project_id, path) if path else None
+        saved = self._states.pop(self._root, None) if self._root is not None else None
+        self._restoration = _Restoration(saved) if saved is not None else None
+        self._show_all = saved.show_all if saved is not None else set()
         self.store.clear()
         if not path:
             return
         self.store.append(None, ["Loading…", "", KIND_LOADING, 0])
-        self._submit_scan(self._generation, path, None, None)
+        self._submit_scan(
+            self._generation, path, None, None, show_all=path in self._show_all
+        )
+
+    def _capture_state(self) -> _TreeState:
+        expanded = set()
+
+        def remember(_view: Gtk.TreeView, row: Gtk.TreePath) -> None:
+            model_iter = self.store.get_iter(row)
+            if self.store.get_value(model_iter, COL_KIND) == KIND_DIR:
+                expanded.add(self.store.get_value(model_iter, COL_PATH))
+
+        self.view.map_expanded_rows(remember)
+        restore = self._restoration
+        if restore is not None:
+            # A fast switch can leave before all remembered rows were listed.
+            expanded.update(restore.state.expanded)
+            if restore.restore_position:
+                return _TreeState(expanded, self._show_all, restore.state.position)
+
+        _, selected = self.view.get_selection().get_selected()
+        visible_range = self.view.get_visible_range()
+        top_row = visible_range[0] if visible_range else None
+        top = self.store.get_iter(top_row) if top_row is not None else None
+        position = _TreePosition(
+            self._entry_path(selected),
+            self._entry_path(top),
+            self.view.get_background_area(top_row).y if top_row is not None else 0,
+            self.get_hadjustment().get_value(),
+            self.get_vadjustment().get_value(),
+        )
+        return _TreeState(expanded, self._show_all, position)
+
+    def _entry_path(self, model_iter: Gtk.TreeIter | None) -> str | None:
+        if model_iter is None:
+            return None
+        if self.store.get_value(model_iter, COL_KIND) in (KIND_DIR, KIND_FILE, KIND_SYMLINK):
+            return self.store.get_value(model_iter, COL_PATH)
+        return None
 
     def _on_destroy(self, _widget) -> None:
         self._generation += 1
+        self._restoration = None
 
     def _submit_scan(
         self,
@@ -131,6 +211,8 @@ class FileTree(Gtk.ScrolledWindow):
         *,
         show_all: bool = False,
     ) -> None:
+        if self._restoration is not None:
+            self._restoration.scans += 1
         future = self._submit(lambda: scan_directory(path))
         future.add_done_callback(
             lambda completed: GLib.idle_add(
@@ -161,6 +243,7 @@ class FileTree(Gtk.ScrolledWindow):
             return GLib.SOURCE_REMOVE
         parent_iter = self._current_parent(parent, token)
         if parent is not None and parent_iter is None:
+            self._scan_finished()
             return GLib.SOURCE_REMOVE
 
         node_path = self.store.get_path(parent_iter) if parent_iter is not None else None
@@ -168,13 +251,18 @@ class FileTree(Gtk.ScrolledWindow):
         if parent_iter is None:
             self.store.clear()
         else:
-            self._clear_children(parent_iter)
+            self._restoring_expansion = True
+            try:
+                self._clear_children(parent_iter)
+            finally:
+                self._restoring_expansion = False
 
         try:
             entries = future.result()
         except Exception as exc:  # noqa: BLE001
             self.store.append(parent_iter, [f"⚠ {exc}", "", KIND_ERROR, 0])
             self._restore_expansion(node_path, was_expanded)
+            self._scan_finished()
             return GLib.SOURCE_REMOVE
 
         limit = len(entries) if show_all else min(len(entries), DIRECTORY_ROW_LIMIT)
@@ -186,9 +274,15 @@ class FileTree(Gtk.ScrolledWindow):
                 return GLib.SOURCE_REMOVE
             current_parent = self._current_parent(parent, token)
             if parent is not None and current_parent is None:
+                self._scan_finished()
                 return GLib.SOURCE_REMOVE
             end = min(position + ENTRIES_PER_BATCH, limit)
-            self._populate(current_parent, entries[position:end])
+            rows = self._populate(current_parent, entries[position:end])
+            if position == 0:
+                self._restore_expansion(node_path, was_expanded)
+            if self._restoration is not None:
+                for child, entry_path, kind in rows:
+                    self._restore_row(child, entry_path, kind)
             position = end
             if position < limit:
                 return GLib.SOURCE_CONTINUE
@@ -196,12 +290,47 @@ class FileTree(Gtk.ScrolledWindow):
                 self.store.append(current_parent, [
                     f"{len(entries) - limit:,} more (show all)", path, KIND_MORE, 0
                 ])
+            self._scan_finished()
             return GLib.SOURCE_REMOVE
 
-        batches_remain = fill()
-        self._restore_expansion(node_path, was_expanded)
-        if batches_remain:
+        if fill():
             GLib.idle_add(fill)
+        return GLib.SOURCE_REMOVE
+
+    def _scan_finished(self) -> None:
+        restore = self._restoration
+        if restore is None:
+            return
+        restore.scans -= 1
+        if restore.scans:
+            return
+        # Restoring a folder can start another scan. Wait for all its rows
+        # before placing the cursor and scroll anchor.
+        if restore.restore_position:
+            if restore.selected is not None and (row := restore.selected.get_path()) is not None:
+                self.view.set_cursor(row)
+            if restore.top_row is not None and (row := restore.top_row.get_path()) is not None:
+                self.view.scroll_to_cell(row, None, True, 0.0, 0.0)
+        if self.view.get_realized():
+            GLib.idle_add(self._restore_scroll, restore)
+        else:
+            self._restoration = None
+
+    def _restore_scroll(self, restore: _Restoration) -> bool:
+        if restore is not self._restoration or restore.scans:
+            return GLib.SOURCE_REMOVE
+        self._restoration = None
+        if restore.restore_position:
+            position = restore.state.position
+            vertical = self.get_vadjustment()
+            target = position.vertical
+            if restore.top_row is not None and (row := restore.top_row.get_path()) is not None:
+                # Align the same part of the top row after GTK recomputes its
+                # geometry. scroll_to_cell alone can leave a preceding pixel.
+                y = self.view.get_background_area(row).y
+                target = vertical.get_value() + y - position.top_y
+            vertical.set_value(target)
+            self.get_hadjustment().set_value(position.horizontal)
         return GLib.SOURCE_REMOVE
 
     def _restore_expansion(self, node_path: Gtk.TreePath | None, was_expanded: bool) -> None:
@@ -213,7 +342,10 @@ class FileTree(Gtk.ScrolledWindow):
         finally:
             self._restoring_expansion = False
 
-    def _populate(self, parent_iter, entries: list[FileEntry]) -> None:
+    def _populate(
+        self, parent_iter: Gtk.TreeIter | None, entries: list[FileEntry]
+    ) -> list[tuple[Gtk.TreeIter, str, str]]:
+        rows = []
         for entry in entries:
             if entry.is_symlink:
                 kind = KIND_SYMLINK
@@ -228,6 +360,27 @@ class FileTree(Gtk.ScrolledWindow):
                 self.store.append(
                     child, ["Loading…", "", KIND_PLACEHOLDER, 0]
                 )
+            if self._restoration is not None:
+                rows.append((child, entry.path, kind))
+        return rows
+
+    def _restore_row(self, model_iter: Gtk.TreeIter, path: str, kind: str) -> None:
+        restore = self._restoration
+        expanded = path in restore.state.expanded
+        position = restore.state.position
+        needs_selection = restore.restore_position and path == position.selected
+        anchors_scroll = restore.restore_position and path == position.top_row
+        if not (expanded or needs_selection or anchors_scroll):
+            return
+        row = self.store.get_path(model_iter)
+        if needs_selection:
+            restore.selected = Gtk.TreeRowReference.new(self.store, row)
+        if anchors_scroll:
+            restore.top_row = Gtk.TreeRowReference.new(self.store, row)
+        if expanded:
+            restore.state.expanded.remove(path)
+            if kind == KIND_DIR:
+                self.view.expand_row(row, False)
 
     def _on_row_expanded(self, view, model_iter, path) -> None:
         if self._restoring_expansion:
@@ -236,20 +389,32 @@ class FileTree(Gtk.ScrolledWindow):
             return
         self._scan_child(model_iter)
 
-    def _scan_child(self, model_iter: Gtk.TreeIter, *, show_all: bool = False) -> None:
+    def _on_row_collapsed(self, _view, model_iter, _row) -> None:
+        if self._restoration is None or self._restoring_expansion:
+            return
+        path = self.store.get_value(model_iter, COL_PATH)
+        expanded = self._restoration.state.expanded
+        expanded.difference_update(
+            child for child in tuple(expanded) if child.startswith(path + os.sep)
+        )
+
+    def _scan_child(self, model_iter: Gtk.TreeIter) -> None:
         node_path = self.store.get_value(model_iter, COL_PATH)
         self._token_counter += 1
         token = self._token_counter
         self.store.set_value(model_iter, COL_TOKEN, token)
         parent = Gtk.TreeRowReference.new(self.store, self.store.get_path(model_iter))
         # Keep the placeholder and previous children until the scan returns.
-        self._submit_scan(self._generation, node_path, parent, token, show_all=show_all)
+        self._submit_scan(
+            self._generation, node_path, parent, token, show_all=node_path in self._show_all
+        )
 
     def _expand_directory(self, path) -> None:
         if not self.view.row_expanded(path):
             self.view.expand_row(path, False)
 
     def _on_button_press(self, view, event) -> bool:
+        self._on_position_input(view, event)
         if event.button != 1:
             return False
         info = view.get_path_at_pos(int(event.x), int(event.y))
@@ -261,6 +426,11 @@ class FileTree(Gtk.ScrolledWindow):
             self._expand_directory(path)
         return False
 
+    def _on_position_input(self, _widget, *_args) -> bool:
+        if self._restoration is not None:
+            self._restoration.restore_position = False
+        return False
+
     def _on_row_activated(self, view, path, column) -> None:
         model_iter = self.store.get_iter(path)
         kind = self.store.get_value(model_iter, COL_KIND)
@@ -270,12 +440,13 @@ class FileTree(Gtk.ScrolledWindow):
         elif kind == KIND_DIR:
             self._expand_directory(path)
         elif kind == KIND_MORE:
+            self._show_all.add(node_path)
             parent = self.store.iter_parent(model_iter)
             if parent is None:
-                self._generation += 1
-                self._submit_scan(self._generation, node_path, None, None, show_all=True)
+                if self._root is not None:
+                    self.set_root(node_path, self._root[0])
             else:
-                self._scan_child(parent, show_all=True)
+                self._scan_child(parent)
 
     def _clear_children(self, model_iter) -> None:
         while True:

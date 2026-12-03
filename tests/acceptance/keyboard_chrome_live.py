@@ -70,7 +70,7 @@ def exercise(app, window, project, terminal, path, record, ready, backend, keybo
         and (tab := app.workspace.tab_for(project.id, terminal.id)) is not None
         and tab._attached
     ))
-    app.on_open_file(str(path))
+    app.viewers.open_file(str(path))
     check("fixture.viewer", until(
         lambda: app.workspace.tab_for_viewer(project.id, str(path)) is not None
     ))
@@ -133,7 +133,7 @@ def exercise(app, window, project, terminal, path, record, ready, backend, keybo
 
         next_path = path.with_name("other.txt")
         next_path.write_text("Second file\n", encoding="utf-8")
-        app.on_open_file(str(next_path))
+        app.viewers.open_file(str(next_path))
         check("viewer.second-tab", until(
             lambda: app.workspace.tab_for_viewer(project.id, str(next_path)) is not None
         ))

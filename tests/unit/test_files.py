@@ -9,6 +9,7 @@ from gi.repository import Gtk
 
 from aterm import files
 from aterm.files import FileEntry, FileTree, FileScanError, scan_directory
+from tests.waiting import iterate_gtk, wait_until
 
 
 def _display_available() -> bool:
@@ -168,6 +169,100 @@ def test_root_load_does_not_scan_nested_directories(tmp_path, monkeypatch):
     assert calls == [str(tmp_path)]
 
 
+def test_refresh_restores_open_folders_and_selection_without_scanning_siblings(
+    tmp_path, monkeypatch
+):
+    root = tmp_path / "project"
+    expanded = root / "a" / "b"
+    expanded.mkdir(parents=True)
+    (expanded / "closed" / "deeper").mkdir(parents=True)
+    (root / "c" / "unread").mkdir(parents=True)
+    selected = expanded / "selected.txt"
+    selected.touch()
+    reads = []
+
+    def scan(path):
+        reads.append(path)
+        return scan_directory(path)
+
+    monkeypatch.setattr(files, "scan_directory", scan)
+    tree = FileTree(lambda path: None, submit=_submit)
+    tree.set_root(str(root), "first")
+    _pump()
+    for folder in (expanded.parent, expanded):
+        row = tree.store.get_path(_find_iter(tree, str(folder)))
+        tree.view.expand_row(row, False)
+        _pump()
+    tree.view.get_selection().select_iter(_find_iter(tree, str(selected)))
+
+    reads.clear()
+    tree.set_root(str(root), "first")
+    _pump()
+
+    assert reads == [str(root), str(expanded.parent), str(expanded)]
+    assert tree.view.row_expanded(tree.store.get_path(_find_iter(tree, str(expanded))))
+    model, selected_iter = tree.view.get_selection().get_selected()
+    assert model.get_value(selected_iter, files.COL_PATH) == str(selected)
+
+    # A second project can use the same directory fixture without inheriting
+    # the first project's selection or scheduling its child reads.
+    reads.clear()
+    tree.set_root(str(root), "second")
+    _pump()
+    assert reads == [str(root)]
+    assert tree.view.get_selection().count_selected_rows() == 0
+
+    # Refresh resolves against newly read rows. A deleted selection and a
+    # directory replaced with a symlink cannot be resurrected or followed.
+    selected.unlink()
+    (expanded / "closed" / "deeper").rmdir()
+    (expanded / "closed").rmdir()
+    expanded.rmdir()
+    expanded.symlink_to(root / "c", target_is_directory=True)
+    reads.clear()
+    tree.set_root(str(root), "first")
+    _pump()
+    assert reads == [str(root), str(expanded.parent)]
+    assert tree.view.get_selection().count_selected_rows() == 0
+
+
+def test_refresh_restores_the_same_scroll_anchor_after_rows_are_inserted(tmp_path):
+    for number in range(80):
+        (tmp_path / f"file-{number:02}.txt").touch()
+    tree = FileTree(lambda path: None, submit=_submit)
+    window = Gtk.Window()
+    window.set_default_size(240, 180)
+    window.add(tree)
+    window.show_all()
+
+    def top_position():
+        visible = tree.view.get_visible_range()
+        if visible:
+            row, _ = visible
+            return tree.store[row][files.COL_PATH], tree.view.get_background_area(row).y
+        return None
+
+    try:
+        tree.set_root(str(tmp_path), "project")
+        _pump()
+        row = tree.store.get_path(_find_iter(tree, str(tmp_path / "file-39.txt")))
+        tree.view.scroll_to_cell(row, None, True, 0.37, 0.0)
+        assert wait_until(
+            lambda: tree.get_vadjustment().get_value() > 500, iterate=iterate_gtk
+        )
+        before = top_position()
+        assert before is not None
+        added = tmp_path / "earlier.txt"
+        added.touch()
+        tree.set_root(str(tmp_path), "project")
+        assert wait_until(
+            lambda: _find_iter(tree, str(added)) is not None and top_position() == before,
+            iterate=iterate_gtk,
+        )
+    finally:
+        window.destroy()
+
+
 def test_missing_root_shows_an_error_row(tmp_path):
     tree = FileTree(lambda path: None, submit=_submit)
     tree.set_root(str(tmp_path / "missing"))
@@ -266,3 +361,41 @@ def test_batched_file_tree_fill_stops_when_root_changes(
     apply(*args)
     assert _child_names(tree) == ["current"]
     assert not file_tree_idle_queue
+
+
+def test_switching_during_restore_preserves_unloaded_expansions(
+    tmp_path, file_tree_idle_queue
+):
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    nested = first / "a" / "b"
+    nested.mkdir(parents=True)
+    (nested / "keeps-folder-open").touch()
+    second.mkdir()
+    tree = FileTree(lambda path: None, submit=_submit)
+
+    def dispatch():
+        while file_tree_idle_queue:
+            callback, args = file_tree_idle_queue.popleft()
+            assert not callback(*args)
+
+    tree.set_root(str(first), "first")
+    dispatch()
+    for folder in (nested.parent, nested):
+        row = tree.store.get_path(_find_iter(tree, str(folder)))
+        tree.view.expand_row(row, False)
+        dispatch()
+    tree.set_root(str(second), "second")
+    dispatch()
+
+    tree.set_root(str(first), "first")
+    restore_root, args = file_tree_idle_queue.popleft()
+    restore_root(*args)  # The first child read is outstanding when leaving.
+    tree.set_root(str(second), "second")
+    dispatch()
+    assert _child_names(tree) == []
+
+    tree.set_root(str(first), "first")
+    dispatch()
+    row = tree.store.get_path(_find_iter(tree, str(nested)))
+    assert tree.view.row_expanded(row)

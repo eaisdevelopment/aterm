@@ -23,7 +23,6 @@ from tests.waiting import iterate_gtk, wait_until
 from aterm.app import create_application
 from aterm.config import save_config
 from aterm.model import AppState, Group, Project, Terminal
-from aterm.terminal import TerminalTab
 
 
 def _display_available() -> bool:
@@ -123,7 +122,7 @@ def test_a_background_file_open_does_not_move_the_focus(tmp_path):
     path = p2.path + "/notes.txt"
     open(path, "w").write("hello\n")
 
-    app._open_file_in(p2, path)
+    app.viewers.open_in_project(p2, path)
     assert wait_until(
         lambda: app.workspace.tab_for_viewer(p2.id, path) is not None,
         iterate=iterate_gtk,
@@ -158,7 +157,7 @@ def test_a_background_reattach_does_not_move_the_focused_widget(tmp_path):
 
     # Retrying a tab in that background project is a choice inside its own
     # project, not a move of the visible one.
-    app._show_unknown_terminal(p2, p2.terminals[0]) if p2.terminals else None
+    app.attachment.show_unknown(p2, p2.terminals[0]) if p2.terminals else None
     _pump()
     assert app.workspace.visible_project_id() == p1.id
 
@@ -181,7 +180,7 @@ def test_type_ahead_never_focuses_a_terminal(tmp_path):
     tab1.calls = tab2.calls = 0
 
     # A pointer press marks the next selection change as a choice...
-    app._on_navigator_button(view, type("Click", (), {"button": 1})())
+    app.navigator.note_pointer_selection()
     # ...then the user types instead: the key press clears that mark.
     event = Gdk.Event.new(Gdk.EventType.KEY_PRESS)
     event.window = view.get_window()
@@ -216,9 +215,9 @@ def test_attaching_while_the_grid_is_open_focuses_the_grid(tmp_path, monkeypatch
     monkeypatch.setattr(
         app.workspace, "focus_grid_available", lambda tab=None: focused.append(tab)
     )
-    monkeypatch.setattr("aterm.app.TerminalTab", _FakeTerminalTab)
+    monkeypatch.setattr("aterm.terminal_attachment.TerminalTab", _FakeTerminalTab)
 
-    app._attach_terminal(project, terminal)
+    app.attachment.attach(project, terminal)
 
     assert focused and focused[0].terminal.id == "t_new"
 

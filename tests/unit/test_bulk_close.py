@@ -1,234 +1,245 @@
-"""Bulk close tells the truth and never kills a set the user did not confirm (STB-14)."""
+"""Close only the session list that the operator verified and confirmed."""
 
-from __future__ import annotations
-
-import gi
-
-gi.require_version("Gtk", "3.0")
-gi.require_version("Vte", "2.91")
+from concurrent.futures import Future
+from copy import deepcopy
+from types import SimpleNamespace
 
 import pytest
-from gi.repository import Gtk
 
-from aterm import dialogs
-from aterm.app import create_application
-from aterm.config import save_config
+from aterm import bulk_session_close, dialogs
+from aterm.bulk_session_close import BulkSessionClose
+from aterm.config import load_config, save_config
 from aterm.model import AppState, Group, Project, Terminal
-from aterm.tmux import CommandResult
+from aterm.sessions import SessionService, owned_terminals, session_names
+from aterm.state import StateStore
+from aterm.tmux import CommandResult, TmuxError
 
 
-def _display_available() -> bool:
-    result = Gtk.init_check()
-    return bool(result[0]) if isinstance(result, tuple) else bool(result)
-
-
-pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
-
-
-class _Future:
-    def __init__(self, value=None, error=None):
-        self._value, self._error = value, error
-
-    def result(self):
-        if self._error:
-            raise self._error
-        return self._value
-
-
-def _app(tmp_path):
-    app = create_application("/usr/bin/true")
-    app.tmux_path = "/usr/bin/true"
-    app.config_path = tmp_path / "aterm" / "config.json"
-    group = Group(id="g_1", name="Group")
-    projects = []
-    for index, name in ((1, "Alpha"), (2, "Beta")):
-        project = Project(id=f"p_{index}", name=name, path=str(tmp_path))
-        project.terminals = [
-            Terminal(
-                id=f"t_{index}",
-                name=f"{name} agent",
-                session_name=f"aterm_t_{index}",
-            )
-        ]
-        projects.append(project)
-    group.projects = projects
-    app.state = AppState(groups=[group])
-    save_config(app.config_path, app.state)
-    app.window = object()
-    return app
-
-
-def _inline(app, monkeypatch):
-    def runner(work, done, *args):
-        try:
-            value = work()
-        except Exception as exc:  # noqa: BLE001
-            done(_Future(error=exc), *args)
-            return
-        done(_Future(value=value), *args)
-
-    monkeypatch.setattr(app, "_run_background", runner)
-
-
-def test_the_dialog_names_project_and_terminal_with_their_processes(tmp_path, monkeypatch):
-    app = _app(tmp_path)
-    _inline(app, monkeypatch)
-    monkeypatch.setattr(
-        dialogs,
-        "confirm",
-        lambda window, title, detail, label: _capture.append((title, detail)) or False,
+@pytest.fixture
+def bulk(tmp_path, monkeypatch):
+    config_path = tmp_path / "aterm" / "config.json"
+    projects = [
+        Project(f"p_{i}", name, str(tmp_path), [Terminal(f"t_{i}", f"{name} agent")])
+        for i, name in ((1, "Alpha"), (2, "Beta"))
+    ]
+    store = StateStore(AppState([Group("g_1", "Group", projects)]))
+    save_config(config_path, store.layout)
+    fixture = SimpleNamespace(
+        store=store, config_path=config_path, tmux_path="/usr/bin/true",
+        jobs=[], errors=[], quit=[], destroyed=[], dirty_ok=True,
     )
-    monkeypatch.setattr(
-        app,
-        "_collect_session_processes",
-        lambda terminals: {
-            "aterm_t_1": ["claude", "node"],
-            "aterm_t_2": None,
-        },
+    fixture.controller = BulkSessionClose(
+        store,
+        SessionService(),
+        persist=lambda layout: save_config(config_path, layout),
+        window=lambda: None,
+        tmux_path=lambda: fixture.tmux_path,
+        creation_busy=lambda: False,
+        closing=lambda: False,
+        begin=store.claim_operation,
+        confirm_dirty=lambda: fixture.dirty_ok,
+        quit=lambda: fixture.quit.append(True),
+        destroy=lambda: fixture.destroyed.append(True),
+        submit=lambda *job: fixture.jobs.append(job),
     )
-    _capture = []
+    monkeypatch.setattr(dialogs, "confirm", lambda *_args: True)
+    monkeypatch.setattr(
+        dialogs, "show_error", lambda _window, title, detail: fixture.errors.append((title, detail)),
+    )
+    return fixture
 
-    app.on_quit_and_close_sessions()
 
-    title, detail = _capture[0]
+def _deliver(job, value):
+    _work, done, *args = job
+    future = Future()
+    future.set_result(value)
+    done(future, *args)
+
+
+def _run(job):
+    work, _done, *_args = job
+    _deliver(job, work())
+
+
+def _names(layout):
+    return session_names(owned_terminals(layout))
+
+
+def test_the_dialog_names_project_and_terminal_with_their_processes(bulk, monkeypatch):
+    captured = []
+
+    def confirm(_window, title, detail, _label):
+        captured.append((title, detail))
+        return False
+
+    monkeypatch.setattr(dialogs, "confirm", confirm)
+    bulk.controller.start()
+    _deliver(bulk.jobs.pop(), {"aterm_t_1": ["claude", "node"], "aterm_t_2": None})
+
+    _, detail = captured[0]
     assert "Alpha agent: claude, node" in detail
     assert "process list unavailable" in detail
-    assert "aterm_t_1" not in detail, "raw session names must not be shown"
-    assert "every ATerm tmux session" not in detail
+    assert "aterm_t_1" not in detail
+    assert "current layout" in detail
+    assert not bulk.jobs
+    assert not bulk.destroyed
+    assert bulk.store.operation is None
 
 
-def test_a_changed_target_set_is_not_killed(tmp_path, monkeypatch):
-    """What the user confirmed must still be what is killed."""
-    app = _app(tmp_path)
-    _inline(app, monkeypatch)
-    killed = []
-    monkeypatch.setattr(app, "_kill_sessions", lambda terminals: killed.append(terminals))
-    monkeypatch.setattr(
-        app, "_collect_session_processes", lambda terminals: {}
-    )
-    monkeypatch.setattr(app, "_confirm_dirty_viewers", lambda *a, **k: True)
-
-    def confirm_and_change(window, title, detail, label):
-        # A terminal appears between the confirmation and the apply.
-        app.state.groups[0].projects[0].terminals.append(
-            Terminal(id="t_9", name="Late", session_name="aterm_t_9")
-        )
+def test_a_changed_target_set_is_not_killed(bulk, monkeypatch):
+    def confirm_and_change(_window, _title, _detail, _label):
+        bulk.store.layout.groups[0].projects[0].terminals.append(Terminal("t_9", "Late"))
         return True
 
     monkeypatch.setattr(dialogs, "confirm", confirm_and_change)
-    messages = []
-    monkeypatch.setattr(
-        dialogs, "show_error", lambda *args, **kwargs: messages.append(args)
-    )
+    bulk.controller.start()
+    _deliver(bulk.jobs.pop(), {})
 
-    app.on_quit_and_close_sessions()
-
-    assert killed == [], "a set that grew after confirmation must not be killed"
-    assert messages
+    assert not bulk.jobs
+    assert bulk.errors[0][0] == "Nothing was closed"
+    assert bulk.store.operation is None
 
 
-def test_a_timeout_on_one_kill_still_kills_the_others(tmp_path, monkeypatch):
-    """One session refusing to die must not abandon the rest (STB-14)."""
-    from aterm.tmux import TmuxError
-
-    app = _app(tmp_path)
-    third = Terminal(id="t_3", name="Gamma agent", session_name="aterm_t_3")
-    app.state.groups[0].projects.append(
-        Project(id="p_3", name="Gamma", path=str(tmp_path), terminals=[third])
+def test_a_timeout_on_one_kill_still_kills_the_others(bulk, monkeypatch, tmp_path):
+    bulk.store.layout.groups[0].projects.append(
+        Project("p_3", "Gamma", str(tmp_path), [Terminal("t_3", "Gamma agent")])
     )
     calls = []
 
-    def run(argv, timeout=5.0):
+    def run(argv):
         calls.append(argv)
-        if any("aterm_t_2" in part for part in argv):
+        if argv[-1] == "=aterm_t_2":
             raise TmuxError("tmux command timed out after 5s")
         return CommandResult(0, "", "")
 
-    monkeypatch.setattr("aterm.app.run_metadata", run)
+    monkeypatch.setattr(bulk_session_close, "run_metadata", run)
+    bulk.controller.start()
+    _deliver(bulk.jobs.pop(), {})
+    _run(bulk.jobs.pop())
 
-    closed, failures = app._kill_sessions(app._owned_terminals())
-
-    assert sorted(closed) == ["aterm_t_1", "aterm_t_3"]
-    assert failures == ["aterm_t_2"]
-
-
-class _Done:
-    def __init__(self, value=None, error=None):
-        self._value, self._error = value, error
-
-    def result(self):
-        if self._error:
-            raise self._error
-        return self._value
+    assert [argv[-1] for argv in calls] == ["=aterm_t_1", "=aterm_t_2", "=aterm_t_3"]
+    assert _names(bulk.store.layout) == ("aterm_t_2",)
+    assert _names(load_config(bulk.config_path)) == ("aterm_t_2",)
+    assert bulk.errors == [("Some sessions could not be closed", "aterm_t_2")]
 
 
-def test_the_dialog_holds_admission_and_every_exit_releases_it(tmp_path, monkeypatch):
-    """A load, a creation or a close during the dialog would change the set."""
-    app = _app(tmp_path)
-    pending = []
-    monkeypatch.setattr(app, "_run_background", lambda work, done, *a: pending.append(done))
-    monkeypatch.setattr(app, "_collect_session_processes", lambda terminals: {})
-    monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: False)
-    monkeypatch.setattr(dialogs, "show_error", lambda *a, **k: None)
-    created = []
+def test_a_dirty_viewer_cancel_also_releases_the_guard(bulk):
+    bulk.dirty_ok = False
+    bulk.controller.start()
+    assert bulk.store.operation is not None
+    _deliver(bulk.jobs.pop(), {})
+
+    assert bulk.store.operation is None
+    assert not bulk.jobs
+    assert not bulk.destroyed
+    assert _names(bulk.store.layout) == ("aterm_t_1", "aterm_t_2")
+
+
+def test_close_all_sessions_schedules_exact_targets_and_clears_the_entries(bulk, monkeypatch):
+    killed = []
     monkeypatch.setattr(
-        "aterm.app.register_terminal", lambda *a, **k: created.append(True)
+        bulk_session_close, "run_metadata",
+        lambda argv: killed.append(argv) or CommandResult(0, "", ""),
     )
 
-    app.on_quit_and_close_sessions()
+    bulk.controller.start()
+    _deliver(bulk.jobs.pop(), {})
+    assert len(bulk.jobs) == 1
+    assert not killed, "tmux subprocesses are handed to the worker"
+    _run(bulk.jobs.pop())
 
-    # The query has not returned: the guard is held and creation is refused.
-    assert app._lifecycle_op is not None
-    app._create_terminal_tab(None)
-    assert created == []
-
-    # Cancelling the dialog releases it.
-    pending[0](_Done({}), app._owned_terminals())
-    assert app._lifecycle_op is None
-
-
-def test_a_dirty_viewer_cancel_also_releases_the_guard(tmp_path, monkeypatch):
-    app = _app(tmp_path)
-    _inline(app, monkeypatch)
-    monkeypatch.setattr(app, "_collect_session_processes", lambda terminals: {})
-    monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: True)
-    monkeypatch.setattr(app, "_confirm_dirty_viewers", lambda *a, **k: False)
-
-    app.on_quit_and_close_sessions()
-
-    assert app._lifecycle_op is None
+    assert killed == [
+        ["/usr/bin/true", "-L", "aterm", "kill-session", "-t", f"=aterm_t_{i}"]
+        for i in (1, 2)
+    ]
+    assert not _names(load_config(bulk.config_path))
+    assert not _names(bulk.store.layout)
+    assert bulk.destroyed == [True]
 
 
-def test_unrelated_callbacks_still_run_while_the_guard_is_held(tmp_path, monkeypatch):
-    """The guard admits close operations only; a tab must still update."""
-    app = _app(tmp_path)
-    project = app.state.groups[0].projects[0]
-    terminal = project.terminals[0]
-    tab = object()
-    monkeypatch.setattr(app.workspace, "tab_for", lambda pid, tid: tab)
-    scheduled = []
+def test_an_already_ended_session_is_not_reported_as_a_failure(bulk, monkeypatch):
     monkeypatch.setattr(
-        app, "_run_background", lambda work, done, *args: scheduled.append(work)
+        bulk_session_close, "run_metadata",
+        lambda _argv: CommandResult(1, "", "can't find session: whatever"),
     )
-    app._lifecycle_op = "closing every terminal session"
+    bulk.controller.start()
+    _deliver(bulk.jobs.pop(), {})
+    _run(bulk.jobs.pop())
 
-    # A terminal exit reaches its state check, which reaches the worker.
-    app._on_terminal_exit(project, terminal, 0)
-    app._check_session_state(project, terminal, tab, None)
-
-    assert len(scheduled) == 2, "both the exit and the check must still run"
-    assert app._lifecycle_op is not None, "the guard is not released by a tab update"
+    assert not _names(bulk.store.layout)
+    assert not bulk.errors
 
 
-def test_a_layout_load_is_refused_while_the_dialog_is_open(tmp_path, monkeypatch):
-    """acodex: a programmatic load_named_set() rewrote the config mid-dialog."""
-    app = _app(tmp_path)
-    monkeypatch.setattr(dialogs, "show_error", lambda *a, **k: None)
-    app._lifecycle_op = "closing every terminal session"
-    loaded = []
-    monkeypatch.setattr(
-        "aterm.app.load_set", lambda *a, **k: loaded.append(True) or ("s", app.state)
-    )
+def test_missing_tmux_releases_the_slot_without_scheduling_a_close(bulk):
+    bulk.tmux_path = None
+    original = bulk.config_path.read_bytes()
+    bulk.controller.start()
 
-    assert app.load_named_set("set_123") is False
-    assert loaded == [], "a load must not even read the target while the guard is held"
+    assert not bulk.jobs
+    assert not bulk.destroyed
+    assert bulk.store.operation is None
+    assert bulk.config_path.read_bytes() == original
+    assert bulk.errors[0][0] == "tmux unavailable"
+
+
+def test_stale_inspection_cannot_reach_confirmation_or_release_a_new_request(bulk, monkeypatch):
+    confirmations = []
+    monkeypatch.setattr(dialogs, "confirm", lambda *args: confirmations.append(args) or False)
+    bulk.controller.start()
+    stale = bulk.jobs.pop()
+    bulk.store.release_operation()
+    bulk.store.bump_generation()
+    bulk.store.replace_layout(deepcopy(bulk.store.layout))
+    bulk.controller.start()
+
+    _deliver(stale, {})
+
+    assert not confirmations
+    assert bulk.store.operation is not None
+    _deliver(bulk.jobs.pop(), {})
+    assert confirmations
+    assert bulk.store.operation is None
+
+
+def test_layout_replacement_during_confirmation_stops_the_close(bulk, monkeypatch):
+    def replace_layout(*_args):
+        bulk.store.bump_generation()
+        bulk.store.replace_layout(deepcopy(bulk.store.layout))
+        return True
+
+    monkeypatch.setattr(dialogs, "confirm", replace_layout)
+    bulk.controller.start()
+    _deliver(bulk.jobs.pop(), {})
+
+    assert not bulk.jobs
+    assert bulk.store.operation is None
+
+
+def test_stale_kill_completion_cannot_edit_a_replacement_layout_or_quit(bulk):
+    bulk.controller.start()
+    _deliver(bulk.jobs.pop(), {})
+    close = bulk.jobs.pop()
+    bulk.store.bump_generation()
+    bulk.store.replace_layout(deepcopy(bulk.store.layout))
+    original = bulk.config_path.read_bytes()
+
+    _deliver(close, ({"aterm_t_1"}, []))
+
+    assert _names(bulk.store.layout) == ("aterm_t_1", "aterm_t_2")
+    assert bulk.config_path.read_bytes() == original
+    assert not bulk.destroyed
+    assert bulk.store.operation is None
+
+
+def test_empty_layout_uses_normal_quit_without_contacting_tmux(bulk):
+    for project in bulk.store.layout.groups[0].projects:
+        project.terminals.clear()
+    bulk.tmux_path = None
+
+    bulk.controller.start()
+
+    assert bulk.quit == [True]
+    assert not bulk.jobs
+    assert not bulk.destroyed
+    assert not bulk.errors
+    assert bulk.store.operation is None

@@ -4,12 +4,11 @@ ATerm is a local Ubuntu desktop application for organising terminal work by proj
 independent terminals in existing project directories, keeps them alive in a dedicated tmux
 server when the GUI closes, and browses and edits project files with automatic reload.
 
-**Version:** 0.4.0. See the [release notes](docs/releases/v0.4.0.md) and
+**Version:** 1.0.0. See the [release notes](docs/releases/v1.0.0.md) and
 [changelog](CHANGELOG.md).
 
-The [release checklist](docs/release-checklist.md) describes the acceptance
-evidence for a release, including X11 and native Wayland checks and
-configuration rollback.
+[User guide](docs/user-guide.md) · [Support and recovery](docs/troubleshooting.md) ·
+[Compatibility contract](docs/stability.md) · [Release checklist](docs/release-checklist.md)
 
 ## Requirements
 
@@ -46,13 +45,23 @@ your default tmux server is never used or modified.
 
 ## Desktop entry
 
+Choose an existing local release tag to pin the app menu to that release.
+
 ```sh
-bin/install-desktop
+bin/install-desktop --tag v1.0.0
 ```
 
-Renders `packaging/aterm.desktop.in` with this checkout's path, installs it under
-`$XDG_DATA_HOME/applications` (default `~/.local/share/applications`), validates it with
-`desktop-file-validate`, and refreshes the desktop database.
+The installer exports the tagged files under `$XDG_DATA_HOME/aterm/v1.0.0`
+(default `~/.local/share/aterm/v1.0.0`). Edits in the development checkout
+do not affect this launcher. To switch to a different release, run the command
+again with its tag. Use **Quit (sessions keep running)** before starting the
+selected release if ATerm is already open.
+
+For a launcher that follows the development checkout, run `bin/install-desktop`.
+**Help → About ATerm** shows the release version in a tagged export and the
+Git revision description when launched from the checkout. Both install modes
+write the desktop entry to `$XDG_DATA_HOME/applications`
+(default `~/.local/share/applications`) and refresh the desktop database.
 
 The entry is installed as `io.github.aterm.Aterm.desktop` — Wayland resolves a window to a
 desktop entry by application id, so the filename must be the app id, not `aterm`. The same run
@@ -141,25 +150,23 @@ remembered but only applied on X11; size and maximized state work everywhere.
 
 **File** holds the session actions and the two ways out:
 
-- **Save Layout As…**, **Load Layout ▸**, **Delete Layout…** — the named layouts, formerly the
-  *Sets* toolbar button.
+- **Save Layout As…**, **Load Layout ▸**, **Delete Layout…** manage named layouts.
 - **Quit (sessions keep running)** — closes the window; tmux sessions and everything in them
   survive, and the next launch reattaches.
-- **Quit and Close All Sessions…** — ends every ATerm session, removes those terminal entries,
-  and quits. It confirms first, naming each session and the processes it would end, and it kills
-  sessions one by one — never the tmux server.
+- **Quit and Close All Sessions…** confirms which sessions in the current layout it will end.
+  It lists each target and its processes. ATerm ends those sessions individually, removes
+  the corresponding entries, and quits.
 
 **Help ▸ About ATerm** shows the version, the project link and the licence holder.
 
 ## Saved layouts
 
-The **Sets** button in the navigator toolbar saves and restores named layouts:
+Use the **File** menu to save, load or delete a named layout. **Save Layout As…** stores
+groups, projects, terminal names, identities and order. Choose the layout by name from
+**Load Layout** to replace the current hierarchy, or from **Delete Layout…** to remove
+its saved file.
 
-- **Save Current Layout…** stores the current groups, projects, terminal names, identities and order.
-- **Load: name** replaces the current hierarchy with that layout.
-- **Delete Layout** removes only the saved file.
-
-Sets are metadata only, stored as individual JSON files under
+Named layouts store metadata as individual JSON files under
 `$XDG_CONFIG_HOME/aterm/sets/`. Loading resets the open tabs (detaching VTE clients only) and
 leaves tmux sessions and project files untouched. Terminals whose session has ended are shown as
 ended and are **never recreated**; live sessions are reattached to the same process. Saving a

@@ -1,9 +1,11 @@
 import json
+from unittest.mock import Mock
 
-from gui_helpers import build_test_window
+import pytest
+
+from tests.waiting import iterate_gtk, wait_until
 
 from aterm.windowstate import (
-    MIN_HEIGHT,
     MIN_WIDTH,
     WindowGeometry,
     clamp_to_screen,
@@ -63,43 +65,99 @@ def test_the_file_is_written_privately(tmp_path):
     assert (path.stat().st_mode & 0o777) == 0o600
 
 
-def test_the_window_restores_its_saved_size_and_is_saved_back(tmp_path):
+@pytest.fixture
+def window_factory():
     import gi
 
     gi.require_version("Gtk", "3.0")
-    gi.require_version("Vte", "2.91")
     from gi.repository import Gtk
 
-    if not Gtk.init_check()[0]:
-        return
+    result = Gtk.init_check()
+    available = bool(result[0]) if isinstance(result, tuple) else bool(result)
+    if not available:
+        pytest.skip("no display available")
 
-    from aterm.app import create_application
+    windows = []
 
-    app = create_application()
-    app.config_path = tmp_path / "aterm" / "config.json"
-    save_geometry(
-        geometry_path(app.config_path), WindowGeometry(760, 540)
-    )
-    window = build_test_window(app)
-    app.window = window
+    def create():
+        window = Gtk.Window()
+        windows.append(window)
+        return window
 
-    app._restore_window_geometry()
+    yield create
 
-    assert window.get_size() == (760, 540)
+    for window in windows:
+        window.destroy()
+
+
+def test_immediate_close_saves_the_resize_before_the_debounce(
+    tmp_path, monkeypatch, window_factory,
+):
+    from aterm import window_geometry
+
+    monkeypatch.setattr(window_geometry, "SAVE_DELAY_MS", 30_000)
+    config_path = tmp_path / "aterm" / "config.json"
+    path = geometry_path(config_path)
+    window = window_factory()
+    window.set_default_size(760, 540)
+    # GTK can apply a pending resize as part of unmapping the window.
+    sizes_at_unmap = []
+    window.connect("unmap", lambda widget: sizes_at_unmap.append(widget.get_size()))
+    window_geometry.WindowGeometryTracker(window, config_path)
+    window.show()
+    assert wait_until(window.get_mapped, iterate=iterate_gtk)
+    window.resize(780, 560)
+
+    assert load_geometry(path) is None
+    on_wayland = window.get_display().__gtype__.name == "GdkWaylandDisplay"
     window.destroy()
+    saved = load_geometry(path)
+    assert saved is not None
+    assert sizes_at_unmap == [(saved.width, saved.height)]
+    if on_wayland:
+        assert saved.x is None and saved.y is None
+
+    reopened = window_factory()
+    window_geometry.WindowGeometryTracker(reopened, config_path)
+    assert reopened.get_size() == (saved.width, saved.height)
 
 
-def test_the_positioning_probe_never_raises(tmp_path):
-    import gi
+def test_configured_size_is_saved_while_the_window_is_open(tmp_path, window_factory):
+    from aterm.window_geometry import WindowGeometryTracker
 
-    gi.require_version("Gtk", "3.0")
-    gi.require_version("Vte", "2.91")
-    from gi.repository import Gtk
+    config_path = tmp_path / "aterm" / "config.json"
+    path = geometry_path(config_path)
+    window = window_factory()
+    window.set_default_size(760, 540)
+    WindowGeometryTracker(window, config_path)
+    window.show()
+    assert wait_until(window.get_mapped, iterate=iterate_gtk)
+    window.resize(820, 600)
+    assert wait_until(lambda: load_geometry(path) is not None, iterate=iterate_gtk)
+    saved = load_geometry(path)
+    assert (saved.width, saved.height) == window.get_size()
+    assert window.get_mapped()
 
-    if not Gtk.init_check()[0]:
-        return
 
-    from aterm.app import create_application
+def test_maximize_configures_keep_the_last_normal_allocation(tmp_path):
+    from aterm.window_geometry import WindowGeometryTracker
 
-    app = create_application()
-    assert app._display_can_position() in (True, False)
+    config_path = tmp_path / "config.json"
+    callbacks = {}
+    window = Mock()
+    window.connect.side_effect = callbacks.__setitem__
+    window.get_screen.return_value = None
+    window.get_size.return_value = (810, 570)
+    window.is_maximized.return_value = False
+    WindowGeometryTracker(window, config_path)
+    callbacks["size-allocate"](window, None)
+
+    window.get_size.return_value = (1600, 976)
+    callbacks["configure-event"](window, None)
+    callbacks["configure-event"](window, None)
+    window.is_maximized.return_value = True
+    callbacks["unmap"](window)
+
+    assert load_geometry(geometry_path(config_path)) == WindowGeometry(
+        810, 570, maximized=True
+    )

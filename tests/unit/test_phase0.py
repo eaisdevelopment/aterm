@@ -18,7 +18,7 @@ from aterm.viewer import ViewerTab
 
 def _display_available() -> bool:
     result = Gtk.init_check()
-    return isinstance(result, tuple) and bool(result[0]) or bool(result)
+    return bool(result[0]) if isinstance(result, tuple) else bool(result)
 
 
 needs_display = pytest.mark.skipif(not _display_available(), reason="no display available")
@@ -118,6 +118,6 @@ def test_a_kept_buffer_does_not_record_disk_content_as_accepted(tmp_path):
 
     assert tab.conflict_pending is True
     assert tab.text().endswith("edit\n")
-    assert tab._content != "changed on disk\n", (
+    assert tab._saved_text != "changed on disk\n", (
         "disk content was recorded as accepted although the edits were kept"
     )
