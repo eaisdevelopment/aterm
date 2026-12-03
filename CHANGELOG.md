@@ -11,8 +11,8 @@ All notable changes to ATerm are recorded here. The format follows
 
 ### Added
 
-- Use `bin/install-desktop --tag v1.0.0` to pin the desktop launcher to a
-  release. **Help → About ATerm** shows the version or checkout revision.
+- From a Git checkout, use `bin/install-desktop --tag v1.0.0` to pin the desktop
+  launcher. **Help → About ATerm** shows the version or checkout revision.
 - Document the supported Ubuntu setup, schema 4 configuration, terminal input
   behavior and same-socket upgrade and rollback procedure.
   [User guide](https://github.com/eaisdevelopment/aterm/blob/v1.0.0/docs/user-guide.md),

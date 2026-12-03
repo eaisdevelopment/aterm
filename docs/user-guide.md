@@ -7,16 +7,19 @@
 On Ubuntu 24.04 with a desktop session, install the system packages.
 
 ```sh
-sudo apt install python3 python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91 tmux
+sudo apt install git python3 python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91 tmux
 ```
 
-Get the project source and install a desktop launcher pinned to the chosen release. In the
-repository checkout, run the following after the 1.0 tag is published.
+After the 1.0 tag is published, clone the repository and install a desktop launcher pinned to
+that tag. The pinned installer reads release tags from the Git checkout.
 
 ```sh
-git fetch --tags
+git clone https://github.com/eaisdevelopment/aterm.git
+cd aterm
 bin/install-desktop --tag v1.0.0
 ```
+
+If you already have a checkout, run `git fetch --tags` there before installing.
 
 Open **ATerm** from your desktop menu. **Help → About ATerm** shows the running version.
 For development, run `/usr/bin/python3 -m aterm` from the checkout. From another working directory,

@@ -17,11 +17,13 @@ terminal associations that survive a GUI restart.
 | Terminal | `id`, `name`, `session_name` | Boolean `monitor_activity`, `slave_driver`, `marked`, each defaulting to false |
 | Terminal outside the loaded layout | Terminal fields plus `project_id` and `project_name` | Same terminal preferences |
 
-IDs for groups, projects, and terminals are unique within their respective types. Each terminal
-ID and tmux session name has one owner across both lists. A session name consists of `aterm_`
-plus 1 to 94 ASCII letters, digits, underscores or hyphens. ATerm retains up to 256 outside-layout
-records. It keeps liveness, terminal output, time counters, and the Files pane navigation state in
-memory.
+IDs for groups, projects, and terminals use 1 to 64 ASCII letters, digits, underscores or
+hyphens and are unique within their respective types. The stored session name is `aterm_`
+followed by the exact terminal ID. Each terminal ID and session name has one owner across the
+visible and outside-layout lists. Session discovery also recognises names with up to 94 characters
+after `aterm_`. Recovery lists a matching live session without ownership, and offers **Adopt**
+only when the suffix is a valid terminal ID. ATerm retains up to 256 outside-layout records.
+It keeps liveness, terminal output, time counters, and the Files pane navigation state in memory.
 
 A named layout is a separate UTF-8 JSON file under `aterm/sets/` named
 `set_<16 lowercase hexadecimal digits>.json`. Its two root fields are `name` and `groups`.

@@ -45,7 +45,8 @@ your default tmux server is never used or modified.
 
 ## Desktop entry
 
-Choose an existing local release tag to pin the app menu to that release.
+From a Git checkout, choose an existing local release tag to pin the app menu
+to that release. Run `git fetch --tags` in an existing checkout to get new tags.
 
 ```sh
 bin/install-desktop --tag v1.0.0
