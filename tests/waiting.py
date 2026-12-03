@@ -29,3 +29,15 @@ def iterate_gtk() -> None:
     from gi.repository import GLib
 
     GLib.MainContext.default().iteration(False)
+
+
+def visible_dialog(parent, dialog_type):
+    """Find a visible GTK dialog attached to the given window."""
+    from gi.repository import Gtk
+
+    return next((
+        window for window in Gtk.Window.list_toplevels()
+        if isinstance(window, dialog_type)
+        and window.get_transient_for() is parent
+        and window.get_visible()
+    ), None)

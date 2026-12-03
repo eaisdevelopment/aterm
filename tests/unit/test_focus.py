@@ -180,7 +180,7 @@ def test_type_ahead_never_focuses_a_terminal(tmp_path):
     tab1.calls = tab2.calls = 0
 
     # A pointer press marks the next selection change as a choice...
-    app._on_navigator_button(view, type("Click", (), {"button": 1})())
+    app.navigator.note_pointer_selection()
     # ...then the user types instead: the key press clears that mark.
     event = Gdk.Event.new(Gdk.EventType.KEY_PRESS)
     event.window = view.get_window()

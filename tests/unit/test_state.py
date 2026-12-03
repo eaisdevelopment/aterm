@@ -94,12 +94,13 @@ def test_marks_path_uses_metadata_without_terminal_text_or_tmux_commands():
     source = Path(__file__).resolve().parents[2] / "aterm"
     methods = {
         "set_terminal_mark", "show_marked_terminals", "_sync_marked_list",
-        "_open_marked_terminal", "jump_to_next_marked_terminal", "_sync_terminal_overview",
+        "_open_marked_terminal", "jump_to_next_marked_terminal", "_overview_refreshed",
     }
     app_tree = ast.parse((source / "app.py").read_text())
     mark_nodes = [node for node in ast.walk(app_tree)
                   if isinstance(node, ast.FunctionDef) and node.name in methods]
     mark_nodes.append(ast.parse((source / "marked.py").read_text()))
+    mark_nodes.append(ast.parse((source / "terminal_overview.py").read_text()))
     symbols = [child for node in mark_nodes for child in ast.walk(node)]
     names = {child.attr for child in symbols if isinstance(child, ast.Attribute)}
     names.update(child.id for child in symbols if isinstance(child, ast.Name))

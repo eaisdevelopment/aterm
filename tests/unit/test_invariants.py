@@ -157,3 +157,32 @@ def test_every_viewer_destruction_is_guarded():
         if not guarded:
             offenders.append(f"{path.name}:{number}")
     assert offenders == [], offenders
+
+
+def test_gui_tests_use_public_application_interfaces():
+    """Keep GTK shell tests at the public application boundary (ARC-06)."""
+    private = re.compile(
+        r"\bapp\s*\.\s*_[a-zA-Z]\w*"
+        r"|\b(?:getattr|setattr|delattr)\(\s*app\s*,\s*['\"]_[a-zA-Z]"
+    )
+    offenders = []
+    for path in sorted((ROOT / "tests").rglob("*.py")):
+        source = _text(path)
+        for match in private.finditer(source):
+            line = source.count("\n", 0, match.start()) + 1
+            offenders.append(f"{path.relative_to(ROOT)}:{line}")
+    assert not offenders, "\n".join(offenders)
+
+
+def test_full_application_is_built_in_at_most_six_unit_test_modules():
+    constructors = {"create_application", "AtermApplication"}
+    modules = []
+    for path in sorted((ROOT / "tests" / "unit").glob("test_*.py")):
+        calls = (
+            ast.unparse(node.func).rsplit(".", 1)[-1]
+            for node in ast.walk(ast.parse(_text(path)))
+            if isinstance(node, ast.Call)
+        )
+        if any(name in constructors for name in calls):
+            modules.append(path.name)
+    assert len(modules) <= 6, modules

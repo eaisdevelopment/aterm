@@ -29,9 +29,12 @@ from aterm import app as app_module, dialogs
 from aterm.app import create_application
 from aterm.config import ConfigError, load_config, resolve_config_path, save_config
 from aterm.model import AppState, Group, Project, Terminal, find_terminal
+from aterm.marked import MarkedTerminals
 from aterm.navigator import COL_STATUS_SUMMARY
+from aterm.recovery import RecoveryDialog
 from aterm.sets import save_set
 from aterm.tmux import create_session_argv, resolve_tmux_path
+from tests.waiting import visible_dialog
 
 from gi.repository import Gtk
 
@@ -180,6 +183,9 @@ def main() -> None:
 
     view_item = next(item for item in app.menu_bar.get_children() if item.get_label() == "View")
     jump_label = "Jump to Next Marked Terminal"
+    jump_item = next(
+        item for item in view_item.get_submenu().get_children() if item.get_label() == jump_label
+    )
     view_events = []
     for item in view_item.get_submenu().get_children():
         item.connect("activate", lambda menu_item: view_events.append(menu_item.get_label()))
@@ -224,7 +230,7 @@ def main() -> None:
             app.runner.submit_callable = unexpected
             app.attachment.attach = unexpected
 
-            check("mark.empty-jump-disabled", not app._jump_marked_item.get_sensitive())
+            check("mark.empty-jump-disabled", not jump_item.get_sensitive())
             for terminal_id in ("t_first", "t_middle", "t_last"):
                 open_existing(terminal_id)
                 tab_action(names[terminal_id], terminal_id, "Mark terminal")
@@ -257,13 +263,13 @@ def main() -> None:
                       current=app.workspace.current_workspace_terminal(window.get_focus()),
                       focus_type=type(window.get_focus()).__name__)
             view_action("Marked Terminals", keyboard_only=True)
-            check("mark.list-visible", until(lambda: app._marked_dialog is not None))
-            listing = app._marked_dialog
+            listing = visible_dialog(window, MarkedTerminals)
+            check("mark.list-visible", listing is not None and until(listing.get_mapped))
             check("mark.list-order", [(row[1], row[4]) for row in listing._store] ==
                   [(terminal_id, "Marked") for terminal_id in ("t_first", "t_middle", "t_last")])
             key(listing, "Down", backend, keyboard)
             key(listing, "Return", backend, keyboard)
-            check("mark.list-focus", until(lambda: app._marked_dialog is None and focused("p_middle", "t_middle")))
+            check("mark.list-focus", until(lambda: not listing.get_visible() and focused("p_middle", "t_middle")))
             check("mark.view-keeps-marks", all(durable_mark(term) for term in ("t_first", "t_middle", "t_last")))
             app.show_group_grid("g_work")
             middle = app.workspace.tab_for("p_middle", "t_middle")
@@ -283,7 +289,7 @@ def main() -> None:
             )))
             check("mark.hidden-excluded", until(lambda: "1 Marked" in status("0")))
             app.show_terminal_recovery()
-            recovery = app._recovery_dialog
+            recovery = visible_dialog(window, RecoveryDialog)
             check("mark.recovery-loaded", recovery is not None and until(lambda: not recovery._busy))
             view = recovery._views[0]
             row = next(row for row in view.get_model() if row[0] == "aterm_t_middle")

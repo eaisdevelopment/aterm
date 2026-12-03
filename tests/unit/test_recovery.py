@@ -19,13 +19,13 @@ import pytest
 from gi.repository import Gtk
 
 from gui_helpers import build_test_window
-from tests.waiting import iterate_gtk, wait_until
+from tests.waiting import iterate_gtk, visible_dialog, wait_until
 
 from aterm import app as app_module
 from aterm.app import create_application
 from aterm.config import ConfigError, load_config, save_config
 from aterm.model import AppState, Group, OutsideTerminal, Project, Terminal
-from aterm.recovery import RecoveryDialog, RecoveryRow
+from aterm.recovery import RecoveryDialog
 from aterm.sets import SetError
 from aterm.tmux import CommandResult, Discovery, SessionIdentity
 
@@ -302,14 +302,20 @@ def test_recovery_discards_stale_or_dismissed_verification(tmp_path, monkeypatch
     identity = SessionIdentity(name, 10, 11, "$0")
     try:
         app.show_terminal_recovery()
-        pending.pop()
-        dialog = app._recovery_dialog
-        app._begin_recovery(RecoveryRow(name, "Outside", "Live", identity, "p_1"), "p_1")
+        listed, args = pending.pop()
+        discovery = Future()
+        discovery.set_result(Discovery(True, {name: False}, identities={name: identity}))
+        listed(discovery, *args)
+        dialog = visible_dialog(app.window, RecoveryDialog)
+        assert dialog is not None
+        dialog._views[0].get_selection().select_path(Gtk.TreePath.new_from_indices([0]))
+        assert dialog._action.get_sensitive()
+        dialog._action.clicked()
         callback, args = pending.pop()
         if change == "dismissed":
             dialog.destroy()
         elif change == "layout replaced":
-            app._bump_generation()
+            app.workspace.reset()
         future = Future()
         future.set_result(change != "session replaced")
         callback(future, *args)
