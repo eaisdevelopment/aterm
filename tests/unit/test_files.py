@@ -245,12 +245,24 @@ def test_refresh_restores_the_same_scroll_anchor_after_rows_are_inserted(tmp_pat
 
     try:
         tree.set_root(str(tmp_path), "project")
-        _pump()
+        adjustment = tree.get_vadjustment()
+        assert wait_until(
+            lambda: tree.view.get_mapped()
+            and 0 < adjustment.get_page_size() < adjustment.get_upper()
+            and tree.view.get_visible_range() is not None,
+            iterate=iterate_gtk,
+        )
         row = tree.store.get_path(_find_iter(tree, str(tmp_path / "file-39.txt")))
         tree.view.scroll_to_cell(row, None, True, 0.37, 0.0)
-        assert wait_until(
-            lambda: tree.get_vadjustment().get_value() > 500, iterate=iterate_gtk
-        )
+
+        def has_scrolled_to_row():
+            visible = tree.view.get_visible_range()
+            if visible is None:
+                return False
+            first, last = visible
+            return first.get_indices()[0] > 0 and first.compare(row) <= 0 <= last.compare(row)
+
+        assert wait_until(has_scrolled_to_row, iterate=iterate_gtk)
         before = top_position()
         assert before is not None
         added = tmp_path / "earlier.txt"
