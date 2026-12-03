@@ -16,16 +16,25 @@ import subprocess
 import sys
 import tempfile
 import tty
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 
 def record_input(record: Path, ready: Path) -> None:
     tty.setraw(0)
 
-    def enable_mouse(_signum, _frame):
-        os.write(1, b"\x1b[?1049h\x1b[?1000h\x1b[?1002h\x1b[?1006h\x1b[HMouse ready")
+    mouse_enabled = False
 
-    signal.signal(signal.SIGUSR1, enable_mouse)
+    def toggle_mouse(_signum, _frame):
+        nonlocal mouse_enabled
+        if mouse_enabled:
+            os.write(1, b"\x1b[?1000l\x1b[?1002l\x1b[?1006l\x1b[?1049l"
+                     b"\x1b[H\x1b[2KAfter copy is available")
+        else:
+            os.write(1, b"\x1b[?1049h\x1b[?1000h\x1b[?1002h\x1b[?1006h\x1b[HMouse ready")
+        mouse_enabled = not mouse_enabled
+
+    signal.signal(signal.SIGUSR1, toggle_mouse)
     signal.signal(signal.SIGUSR2, lambda *_: os.write(1, b"Fixture initialized\r\n"))
     with record.open("wb", buffering=0) as output:
         for line in range(1, 241):
@@ -37,6 +46,7 @@ def record_input(record: Path, ready: Path) -> None:
 
 def main() -> None:
     from activity_dashboard_live import check, key, until
+    from tests.waiting import wait_until
     from isolation import require_isolated_environment
 
     from aterm.app import create_application
@@ -223,20 +233,29 @@ def main() -> None:
                                   window.get_allocated_height() // 2),
                             "click", "--repeat", repeat, "--delay", "1", button)
 
+                def wait_for_wheel_position(predicate):
+                    # Let GTK dispatch the real wheel events while the test polls tmux.
+                    loop = GLib.MainLoop()
+                    with ThreadPoolExecutor(max_workers=1) as executor:
+                        status = executor.submit(wait_until, predicate, interval=0.05)
+                        status.add_done_callback(lambda _result: GLib.idle_add(loop.quit))
+                        loop.run()
+                        return status.result()
+
                 mouse = subprocess.check_output(
                     [tmux, "-L", "aterm", "show-options", "-gv", "mouse"],
                     text=True, timeout=3,
                 ).strip()
                 check("wheel.server-mouse-off", mouse == "off")
                 wheel("4", "3")
-                scrolled = until(scrolled_back)
+                scrolled = wait_for_wheel_position(scrolled_back)
                 check("wheel.coalesced-up", scrolled and len(history_commands) == 1,
                       position=pane_value("#{scroll_position}"), events=scroll_events)
                 check("wheel.activity-while-browsing", not until(
                     lambda: observation.last_text != last_text, duration=0.3
                 ))
                 wheel("5", "4")
-                bottom = until(lambda: pane_value("#{pane_in_mode}") == "0")
+                bottom = wait_for_wheel_position(lambda: pane_value("#{pane_in_mode}") == "0")
                 check("wheel.live-bottom", bottom,
                       position=pane_value("#{scroll_position}"), events=scroll_events)
                 check("wheel.no-program-input", not until(
@@ -260,13 +279,46 @@ def main() -> None:
                 check("wheel.program-stays-live", pane_value("#{pane_in_mode}") == "0")
                 check("wheel.same-pane", pane_value("#{pane_id}:#{pane_pid}") == pane)
 
-                offset = len(record.read_bytes())
                 x, y = tab._vte.translate_coordinates(window, 0, 0)
                 cell = tab._vte.get_char_width()
                 row = tab._vte.get_char_height()
-                pointer(*move(x + cell, y + row // 2), "keydown", "Shift",
-                        "mousedown", "1", *move(x + cell * 11, y + row // 2),
-                        "mouseup", "1", "keyup", "Shift")
+
+                def drag(*, shift: bool = False) -> None:
+                    modifiers_down = ("keydown", "Shift") if shift else ()
+                    modifiers_up = ("keyup", "Shift") if shift else ()
+                    pointer(*move(x + cell, y + row // 2), *modifiers_down, "mousedown", "1")
+                    try:
+                        for column in range(3, 12, 2):
+                            pointer(*move(x + cell * column, y + row // 2))
+                            until(lambda: False, duration=0.04)
+                    finally:
+                        pointer("mouseup", "1", *modifiers_up)
+
+                def press_control_c() -> None:
+                    for action, button in (
+                        ("keydown", "Control_L"), ("keydown", "c"),
+                        ("keyup", "c"), ("keyup", "Control_L"),
+                    ):
+                        pointer(action, button)
+                        until(lambda: False, duration=0.08)
+
+                clipboard_command = (
+                    ["wl-paste", "--no-newline"] if backend == "wayland"
+                    else ["xclip", "-selection", "clipboard", "-out"]
+                )
+
+                def clipboard_text() -> str:
+                    with subprocess.Popen(
+                        clipboard_command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+                    ) as clipboard:
+                        if not until(lambda: clipboard.poll() is not None):
+                            clipboard.kill()
+                        content, error = clipboard.communicate()
+                    check("wheel.clipboard-readable", clipboard.returncode == 0, error=error)
+                    return content
+
+                offset = len(record.read_bytes())
+                drag(shift=True)
                 check("wheel.clipboard-selected", until(tab._vte.get_has_selection))
                 copied = []
                 copy_selection = tab._clipboard.copy_selection
@@ -277,29 +329,46 @@ def main() -> None:
                     return accepted
 
                 tab._clipboard.copy_selection = trace_copy
-                for action, button in (
-                    ("keydown", "Control_L"), ("keydown", "c"),
-                    ("keyup", "c"), ("keyup", "Control_L"),
-                ):
-                    pointer(action, button)
-                    until(lambda: False, duration=0.08)
+                press_control_c()
                 check("wheel.clipboard-dispatched", until(lambda: copied == [True]),
                       attempts=copied, input=list(record.read_bytes()[offset:]))
-                clipboard_command = (
-                    ["wl-paste", "--no-newline"] if backend == "wayland"
-                    else ["xclip", "-selection", "clipboard", "-out"]
-                )
-                with subprocess.Popen(
-                    clipboard_command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
-                ) as clipboard:
-                    if not until(lambda: clipboard.poll() is not None):
-                        clipboard.kill()
-                    copied_text, clipboard_error = clipboard.communicate()
-                check("wheel.clipboard-copied", clipboard.returncode == 0 and "ready" in copied_text,
-                      clipboard=copied_text, error=clipboard_error)
+                copied_text = clipboard_text()
+                check("wheel.clipboard-copied", "ready" in copied_text, clipboard=copied_text)
                 check("wheel.clipboard-no-program-input", not until(
                     lambda: len(record.read_bytes()) != offset, duration=0.25
                 ))
+
+                tab._vte.unselect_all()
+                drag()
+                check("wheel.plain-drag-reaches-program", until(
+                    lambda: b"\x1b[<" in record.read_bytes()[offset:]
+                ))
+                check("wheel.plain-drag-no-selection", not tab._vte.get_has_selection())
+                press_control_c()
+                check("wheel.plain-drag-control-c-reaches-program", until(
+                    lambda: b"\x03" in record.read_bytes()[offset:]
+                ))
+                check("wheel.plain-drag-clipboard-preserved", clipboard_text() == copied_text)
+
+                os.kill(int(pane_value("#{pane_pid}")), signal.SIGUSR1)
+                check("wheel.program-mouse-mode-off", until(
+                    lambda: pane_value(
+                        "#{alternate_on}:#{mouse_any_flag}:#{mouse_button_flag}:#{mouse_sgr_flag}"
+                    ) == "0:0:0:0"
+                    and "After copy is available" in (tab._vte.get_text_format(Vte.Format.TEXT) or "")
+                ))
+                offset = len(record.read_bytes())
+                drag()
+                check("wheel.plain-drag-selects-after-mode-off", until(tab._vte.get_has_selection))
+                selection = tab._vte.get_text_selected(Vte.Format.TEXT)
+                check("wheel.plain-drag-selected-expected-text", "copy" in selection and selection != copied_text,
+                      selected=selection)
+                press_control_c()
+                check("wheel.plain-drag-copies-after-mode-off", clipboard_text() == selection)
+                check("wheel.plain-drag-no-program-input-after-mode-off", not until(
+                    lambda: len(record.read_bytes()) != offset, duration=0.25
+                ))
+                check("wheel.selection-same-pane", pane_value("#{pane_id}:#{pane_pid}") == pane)
 
                 for fixture, trace, marker in program_fixtures:
                     name = fixture.name
@@ -312,11 +381,12 @@ def main() -> None:
                         return pane_value(fmt, fixture)
 
                     # htop can enable mouse reporting before its first process table
-                    # is drawn. Wait for the visible marker before testing wheel input.
+                    # is drawn. Native Wayland observed the first frame at 21.5 seconds
+                    # in both tmux and VTE, so keep the visible marker as the readiness check.
                     rendered = until(lambda: (
                         trace.is_file() and program_value("#{mouse_any_flag}") == "1"
                         and marker in (program_tab._vte.get_text_format(Vte.Format.TEXT) or "")
-                    ), duration=12.0)
+                    ), duration=30.0)
                     check(f"wheel.{name}-ready", rendered,
                           mouse=program_value("#{mouse_any_flag}"),
                           screen=(program_tab._vte.get_text_format(Vte.Format.TEXT) or "")[-250:]
