@@ -172,14 +172,14 @@ def test_the_dialog_holds_admission_and_every_exit_releases_it(tmp_path, monkeyp
     monkeypatch.setattr(dialogs, "show_error", lambda *a, **k: None)
     created = []
     monkeypatch.setattr(
-        "aterm.app.register_terminal", lambda *a, **k: created.append(True)
+        "aterm.terminal_creation.register_terminal", lambda *a, **k: created.append(True)
     )
 
     app.on_quit_and_close_sessions()
 
     # The query has not returned: the guard is held and creation is refused.
     assert app._lifecycle_op is not None
-    app._create_terminal_tab(None)
+    app.on_add_terminal()
     assert created == []
 
     # Cancelling the dialog releases it.

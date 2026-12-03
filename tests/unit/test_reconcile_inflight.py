@@ -43,13 +43,14 @@ class _Tab:
         return None
 
 
-def _app(tmp_path):
+def _app(tmp_path, *, seed=True):
     app = create_application("/usr/bin/true")
     app.tmux_path = "/usr/bin/true"
     app.config_path = tmp_path / "aterm" / "config.json"
     project = Project(id="p_1", name="One", path=str(tmp_path))
     terminal = Terminal(id="t_1", name="T1", session_name="aterm_t_1")
-    project.terminals.append(terminal)
+    if seed:
+        project.terminals.append(terminal)
     app.state = AppState(groups=[Group(id="g_1", name="A", projects=[project])])
     save_config(app.config_path, app.state)
     app.window = object()
@@ -57,11 +58,11 @@ def _app(tmp_path):
 
 
 def test_reconciliation_skips_a_terminal_whose_creation_is_in_flight(tmp_path, monkeypatch):
-    app, project, terminal = _app(tmp_path)
+    app, project, _terminal = _app(tmp_path)
     shown = []
     monkeypatch.setattr(app, "_show_ended_terminal", lambda p, t: shown.append(t.id))
     monkeypatch.setattr(app, "_show_unknown_terminal", lambda p, t: shown.append(t.id))
-    app._creating_terminals = {terminal.id}
+    monkeypatch.setattr(app.terminal_creation, "is_pending", lambda _terminal_id: True)
 
     app._reconcile(Discovery(True, {}))
 
@@ -69,10 +70,9 @@ def test_reconciliation_skips_a_terminal_whose_creation_is_in_flight(tmp_path, m
 
 
 def test_a_terminal_in_flight_is_shown_once_its_creation_finishes(tmp_path, monkeypatch):
-    app, project, terminal = _app(tmp_path)
+    app, project, _terminal = _app(tmp_path)
     shown = []
     monkeypatch.setattr(app, "_show_ended_terminal", lambda p, t: shown.append(t.id))
-    app._creating_terminals = set()
 
     app._reconcile(Discovery(True, {}))
 
@@ -182,18 +182,22 @@ def test_an_unresolved_check_keeps_the_record_and_shows_no_ended_dialog(tmp_path
 
 def test_a_creation_interleaved_with_reconciliation_ends_attached(tmp_path, monkeypatch):
     """Acceptance 1: in flight during reconciliation, attached when it finishes."""
-    app, project, terminal = _app(tmp_path)
+    app, project, _terminal = _app(tmp_path, seed=False)
     ended = []
     monkeypatch.setattr(
         app, "_show_ended_terminal", lambda p, t: ended.append(t.id)
     )
     attached = []
     monkeypatch.setattr(app, "_attach_terminal", lambda p, t: attached.append(t.id))
-    app._creating_terminals = {terminal.id}
+    pending = []
+    monkeypatch.setattr(app, "_run_background", lambda *job: pending.append(job))
+    app.state.selected_project_id = project.id
+    app.on_add_terminal()
+    terminal_id = project.terminals[0].id
+    _work, done, *args = pending.pop(0)
 
     app._reconcile(Discovery(True, {}))
-    app._creating_terminals.discard(terminal.id)
-    app._finish_terminal_creation(_Future(value=terminal), project, terminal)
+    done(_Future(), *args)
 
     assert ended == []
-    assert attached == ["t_1"]
+    assert attached == [terminal_id]

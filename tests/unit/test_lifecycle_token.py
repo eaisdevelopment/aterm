@@ -78,10 +78,10 @@ def test_create_close_load_create_all_succeed_in_sequence(tmp_path, monkeypatch)
         proj.terminals.append(terminal)
         return terminal
 
-    monkeypatch.setattr("aterm.app.register_terminal", register)
+    monkeypatch.setattr("aterm.terminal_creation.register_terminal", register)
     monkeypatch.setattr(app, "_attach_terminal", lambda *a, **k: None)
 
-    app._create_terminal_tab(None)
+    app.on_add_terminal()
     assert app._lifecycle_op is None, "creation left the slot claimed"
 
     terminal = project.terminals[0]
@@ -106,7 +106,7 @@ def test_create_close_load_create_all_succeed_in_sequence(tmp_path, monkeypatch)
 
     project = app.state.groups[0].projects[0]
     app.state.selected_project_id = project.id
-    app._create_terminal_tab(None)
+    app.on_add_terminal()
     assert app._lifecycle_op is None, "the second creation was refused or leaked"
 
 
@@ -116,7 +116,7 @@ def test_a_refused_operation_does_not_hold_the_slot(tmp_path, monkeypatch):
     monkeypatch.setattr(dialogs, "show_error", lambda *a, **k: None)
     app._lifecycle_op = "loading a layout"
 
-    app._create_terminal_tab(None)
+    app.on_add_terminal()
 
     assert app._lifecycle_op == "loading a layout", "a refusal must not clear another's slot"
 

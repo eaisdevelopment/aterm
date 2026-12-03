@@ -92,10 +92,14 @@ def test_a_creation_finishing_after_a_layout_load_is_dropped_silently(
     app, project = _app(tmp_path)
     generated = []
     monkeypatch.setattr(app, "_run_background", lambda *args, **kwargs: generated.append(args))
-    # The creation has been started and the load completes before its
-    # completion is delivered: the guard that refuses a load during a creation
-    # cannot help here, only the generation can.
+    app.state.selected_project_id = project.id
     start_generation = app._lifecycle_generation
+    app.on_add_terminal()
+    created_id = project.terminals[-1].id
+    _work, done, *args = generated.pop(0)
+    # A forced layout replacement can invalidate a queued completion after
+    # the operation has lost its slot.
+    app._end_lifecycle()
 
     other = save_set(
         app.config_path,
@@ -110,17 +114,12 @@ def test_a_creation_finishing_after_a_layout_load_is_dropped_silently(
         "aterm.app.dialogs.show_error", lambda *args, **kwargs: errors.append(args)
     )
 
-    app._finish_terminal_creation(
-        _Future(error=TmuxError("creation timed out")),
-        project,
-        project.terminals[0],
-        start_generation,
-    )
+    done(_Future(error=TmuxError("creation timed out")), *args)
 
     assert app._lifecycle_generation > start_generation
     assert errors == [], "a completion from the replaced layout must not report"
     assert all(
-        terminal.id != "t_1"
+        terminal.id != created_id
         for group in app.state.groups
         for proj in group.projects
         for terminal in proj.terminals
