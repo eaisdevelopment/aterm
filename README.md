@@ -4,6 +4,10 @@ ATerm is a local Ubuntu desktop application for organising terminal work by proj
 independent terminals in existing project directories, keeps them alive in a dedicated tmux
 server when the GUI closes, and browses and edits project files with automatic reload.
 
+The 1.0 documentation drafts cover daily use, recovery and supported behavior.
+[User guide](docs/user-guide.md) · [Support and recovery](docs/troubleshooting.md) ·
+[Compatibility contract](docs/stability.md)
+
 **Version:** 0.2.1 — see [`CHANGELOG.md`](CHANGELOG.md) and [`docs/releases/v0.2.1.md`](docs/releases/v0.2.1.md).
 
 **Status:** all required feature areas are implemented and 0.2.0 closes both independent
@@ -142,25 +146,23 @@ remembered but only applied on X11; size and maximized state work everywhere.
 
 **File** holds the session actions and the two ways out:
 
-- **Save Layout As…**, **Load Layout ▸**, **Delete Layout…** — the named layouts, formerly the
-  *Sets* toolbar button.
+- **Save Layout As…**, **Load Layout ▸**, **Delete Layout…** manage named layouts.
 - **Quit (sessions keep running)** — closes the window; tmux sessions and everything in them
   survive, and the next launch reattaches.
-- **Quit and Close All Sessions…** — ends every ATerm session, removes those terminal entries,
-  and quits. It confirms first, naming each session and the processes it would end, and it kills
-  sessions one by one — never the tmux server.
+- **Quit and Close All Sessions…** confirms which sessions in the current layout it will end.
+  It lists each target and its processes. ATerm ends those sessions individually, removes
+  the corresponding entries, and quits.
 
 **Help ▸ About ATerm** shows the version, the project link and the licence holder.
 
 ## Saved layouts
 
-The **Sets** button in the navigator toolbar saves and restores named layouts:
+Use the **File** menu to save, load or delete a named layout. **Save Layout As…** stores
+groups, projects, terminal names, identities and order. Choose the layout by name from
+**Load Layout** to replace the current hierarchy, or from **Delete Layout…** to remove
+its saved file.
 
-- **Save Current Layout…** stores the current groups, projects, terminal names, identities and order.
-- **Load: name** replaces the current hierarchy with that layout.
-- **Delete Layout** removes only the saved file.
-
-Sets are metadata only, stored as individual JSON files under
+Named layouts store metadata as individual JSON files under
 `$XDG_CONFIG_HOME/aterm/sets/`. Loading resets the open tabs (detaching VTE clients only) and
 leaves tmux sessions and project files untouched. Terminals whose session has ended are shown as
 ended and are **never recreated**; live sessions are reattached to the same process. Saving a
