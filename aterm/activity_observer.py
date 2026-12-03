@@ -16,6 +16,8 @@ gi.require_version("Vte", "2.91")
 from gi.repository import Atk, Gdk, Gio, GLib, Gtk, Vte  # noqa: E402
 
 
+_HISTORY_REDRAW_LIMIT = 0.45
+
 @dataclass(frozen=True)
 class _Screen:
     dimensions: tuple[int, int]
@@ -53,6 +55,7 @@ class ActivityObserver:
         self._mode_deadline: int | None = None
         self._mode_proc: Gio.Subprocess | None = None
         self._saw_tmux_mode = False
+        self._history_candidate: tuple[_Screen, float] | None = None
         self._navigating_history = False
         self._started_sampling = False
         self._sample_deadline = 0
@@ -72,6 +75,7 @@ class ActivityObserver:
             self._terminal.disconnect(handler)
         self._handlers = ()
         self._frame = None
+        self._history_candidate = None
 
     def _discard_mode_sample(self) -> None:
         for source in (self._mode_read_source, self._mode_deadline):
@@ -87,6 +91,7 @@ class ActivityObserver:
         """Separate a pending ATerm history command from live output samples."""
         self._navigating_history = True
         self._saw_tmux_mode = True
+        self._history_candidate = None
         self._discard_mode_sample()
 
     def finish_history_navigation(self) -> None:
@@ -250,21 +255,24 @@ class ActivityObserver:
             self._mode_deadline = None
         if mode.isdigit() and mode != "0":
             self._saw_tmux_mode = True
-        if mode == "0":
-            frame, now, resized = sample
+            self._history_candidate = None
+        frame, now, resized = sample
+        if mode == "0" and (
+            not self._saw_tmux_mode or self._history_redraw_complete(frame, now)
+        ):
             previous, self._frame = self._frame, frame
             if previous is None:
                 self._report("baseline", now)
-            # The first live frame after copy mode is a fresh baseline.
-            # Returning can repaint the pane with different VTE scrollback.
             elif (
-                not self._saw_tmux_mode
-                and not resized
+                not resized
                 and previous.dimensions == frame.dimensions
                 and previous.viewport == frame.viewport
             ):
                 scrolled = (
-                    frame.has_text
+                    # A history redraw can relocate identical text in VTE.
+                    # Count an origin shift only after the live view settles.
+                    not self._saw_tmux_mode
+                    and frame.has_text
                     and frame.origin is not None
                     and previous.origin is not None
                     and frame.origin > previous.origin
@@ -279,6 +287,24 @@ class ActivityObserver:
             self._saw_tmux_mode = False
         if self._pending_frame is not None:
             self._queue_mode_read()
+
+    def _history_redraw_complete(self, frame: _Screen, now: float) -> bool:
+        # tmux can report live mode before VTE consumes the return redraw.
+        # Confirm a second live sample before replacing the old baseline.
+        # Bound the wait because a streaming pane may never show the same
+        # frame twice. Normal activity detection then resumes.
+        started = now
+        if self._history_candidate is not None:
+            candidate, started = self._history_candidate
+            if now - started >= _HISTORY_REDRAW_LIMIT or (
+                frame == candidate and self._pending is None and self._pending_frame is None
+            ):
+                self._history_candidate = None
+                return True
+        self._history_candidate = frame, started
+        if self._pending is None and self._pending_frame is None:
+            self._on_contents_changed(self._terminal)
+        return False
 
     def _on_commit(self, _terminal: Vte.Terminal, data: str, _length: int) -> None:
         if data not in {"\r", "\n", "\r\n"}:
