@@ -514,6 +514,7 @@ def test_a_short_reload_read_is_accumulated_until_eof(tmp_path, monkeypatch):
     path = tmp_path / "notes.txt"
     path.write_text("original", encoding="utf-8")
     tab = ViewerTab(str(path), "original")
+    tab.disconnect_handlers()  # Measure one explicit read, independent of monitor delivery.
     body = "one two three\n" * 40
     path.write_text(body, encoding="utf-8")
     original_read = os.read

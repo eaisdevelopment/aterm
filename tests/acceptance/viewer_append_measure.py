@@ -45,7 +45,7 @@ def measure(path: Path, line: str, append: bool) -> float:
         dispatched = Event()
         completions = []
 
-        def schedule(callback, completed):
+        def schedule(callback, completed, **_options):
             completions.append((callback, completed))
             dispatched.set()
 
