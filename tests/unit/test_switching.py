@@ -156,18 +156,16 @@ def test_switching_projects_preserves_terminal_tabs_and_aligns_the_tree(tmp_path
 
 def test_switching_projects_does_not_call_tmux(tmp_path, monkeypatch):
     app, project1, project2 = _app(tmp_path)
-    calls = []
-    monkeypatch.setattr(
-        app_module,
-        "run_metadata",
-        lambda *args, **kwargs: calls.append(args),
-    )
+    app.tmux_path = "/unused/tmux"
 
-    app.on_project_selected("p_1")
-    app.on_project_selected("p_2")
+    def unexpected_tmux(*_args, **_kwargs):
+        pytest.fail("Selecting a project scheduled tmux work")
+
+    monkeypatch.setattr(app.runner, "submit", unexpected_tmux)
+    monkeypatch.setattr(app.runner, "submit_callable", unexpected_tmux)
+    app.on_project_selected(project1.id)
+    app.on_project_selected(project2.id)
     app.on_project_selected(None)
-
-    assert calls == []
 
 def _open_listed_file(app, project_id, path):
     assert wait_for_listed_file(app, path)

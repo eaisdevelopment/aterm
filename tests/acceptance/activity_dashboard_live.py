@@ -15,7 +15,8 @@ from isolation import require_isolated_environment
 
 require_isolated_environment(__file__)
 
-from aterm import app as app_module, activity_observer  # noqa: E402
+from aterm import activity_controller, activity_observer, app as app_module  # noqa: E402
+from aterm.activity_dashboard import ActivityDashboard  # noqa: E402
 from aterm.config import load_config, resolve_config_path, save_config  # noqa: E402
 from aterm.model import AppState, Group, Project, Terminal  # noqa: E402
 from aterm.navigator import COL_ACTIVITY_LABEL, COL_STATUS_SUMMARY  # noqa: E402
@@ -120,7 +121,7 @@ def main() -> None:
         raise RuntimeError("tmux is required")
     config = resolve_config_path()
     clock = Clock()
-    app_module.time = activity_observer.time = clock
+    activity_controller.time = activity_observer.time = clock
 
     def tmux(*argv: str, check: bool = True) -> str:
         return subprocess.run(
@@ -165,13 +166,13 @@ def main() -> None:
     check("application.visible", app.window is not None and app.window.get_mapped())
 
     def row(who: str):
-        return next((r for r in app._activity_rows(clock.monotonic()) if r.terminal_id == f"t_{who}"), None)
+        return next((r for r in app.activity.rows(clock.monotonic()) if r.terminal_id == f"t_{who}"), None)
 
     def tab(who: str):
         return app.workspace.tab_for("p_b" if who == "b" else "p_a", f"t_{who}")
 
     def observe(who: str):
-        return app._observations[f"t_{who}"]
+        return app.activity._observations[f"t_{who}"]
 
     def emit(who: str, data: bytes) -> None:
         fd = os.open(fifo_path[who], os.O_WRONLY | os.O_NONBLOCK)
@@ -210,14 +211,14 @@ def main() -> None:
         check("application.reconciled", until(lambda: all(tab(who) is not None for who in ("a", "b", "shell"))))
         if args.phase == "restart":
             check("restart.baseline", until(lambda: row("a") is not None and row("a").activity_age is not None))
-            check("restart.preference", [r.terminal_id for r in app._activity_rows(REAL_TIME())] == ["t_a"])
+            check("restart.preference", [r.terminal_id for r in app.activity.rows(REAL_TIME())] == ["t_a"])
             check("restart.timing", row("a").status.label == "Watching" and row("a").enter_age is None)
             check("restart.same-pane", pane("a") == (args.root / "original-pane").read_text())
             return
 
         app.navigator.select_project("p_a")
         app.workspace.show_terminal("p_a", "t_a")
-        check("opt-in.enable", app.set_terminal_monitor("t_a", True) and app.set_terminal_monitor("t_b", True))
+        check("opt-in.enable", app.activity.set_terminal_monitor("t_a", True) and app.activity.set_terminal_monitor("t_b", True))
         check("opt-in.baselines", until(lambda: all(observe(who).baseline is not None for who in ("a", "b"))))
         until(lambda: False, duration=0.25)
         check("opt-in.shell-off", row("shell") is None)
@@ -230,7 +231,7 @@ def main() -> None:
             (300, "Quiet 5m+"), (599.9, "Quiet 5m+"), (600, "Quiet 10m+"),
         ]:
             clock.time = anchor + seconds
-            app._update_activity()
+            app.activity.refresh()
             badge = app.navigator.store.get_value(app.navigator._find_project_iter("p_a"), COL_ACTIVITY_LABEL)
             check("bands." + str(seconds), row("a").status.label == badge == label, label=label)
         text_update("a", b"\rResumed", "text.resets-red")
@@ -303,8 +304,17 @@ def main() -> None:
         ) == "0"))
         check("text.history-return-keeps-clock", not until(lambda: observe("a").last_text != old, duration=0.5))
 
-        app.show_activity_dashboard()
-        dashboard = app._activity_dashboard
+        menu_bar = app.window.get_child().get_children()[0]
+        view = next(item for item in menu_bar.get_children() if item.get_label() == "View")
+        menu_item = next(
+            item for item in view.get_submenu().get_children()
+            if item.get_label() == "Activity Dashboard"
+        )
+        menu_item.activate()
+        dashboard = next(
+            window for window in Gtk.Window.list_toplevels()
+            if isinstance(window, ActivityDashboard) and window.get_transient_for() is app.window
+        )
         check("dashboard.labels-and-order", dashboard._store[0][1] == "t_a"
               and "Quiet 10m+" in dashboard._store[0][4] and "First" in dashboard._store[0][2])
         key(dashboard, "Home", backend, keyboard)
@@ -312,11 +322,11 @@ def main() -> None:
             lambda: dashboard._view.get_selection().get_selected()[1] is not None
         ))
         key(dashboard, "Return", backend, keyboard)
-        jumped = until(lambda: app._activity_dashboard is None and app.window.get_focus() is tab("a")._vte)
+        jumped = until(lambda: not dashboard.get_visible() and app.window.get_focus() is tab("a")._vte)
         check("dashboard.jump", jumped
               and app.workspace.current_terminal_id("p_a") == "t_a"
               and key_path.read_bytes() == input_before_dashboard,
-              dashboard_closed=app._activity_dashboard is None,
+              dashboard_closed=not dashboard.get_visible(),
               terminal_focused=app.window.get_focus() is tab("a")._vte,
               pty_input=list(key_path.read_bytes()))
 
@@ -351,11 +361,11 @@ def main() -> None:
         check("lifecycle.ended", until(lambda: row("b").status.label == "Ended"))
         check("terminal-status.ended", app.workspace._projects["p_b"].tabs["t_b"].status_label.get_text() == "× Ended"
               and app.navigator.store[app.navigator._find_project_iter("p_b")][COL_STATUS_SUMMARY] == "1 Ended")
-        check("opt-in.disable", app.set_terminal_monitor("t_b", False) and row("b") is None)
+        check("opt-in.disable", app.activity.set_terminal_monitor("t_b", False) and row("b") is None)
         check("opt-in.saved", load_config(config).groups[0].projects[0].terminals[0].monitor_activity)
 
-        check("slave-driver.requires-monitor", not app.set_terminal_slave_driver("t_shell", True))
-        check("slave-driver.monitor", app.set_terminal_monitor("t_shell", True))
+        check("slave-driver.requires-monitor", not app.activity.set_terminal_slave_driver("t_shell", True))
+        check("slave-driver.monitor", app.activity.set_terminal_monitor("t_shell", True))
         check("slave-driver.baseline", until(lambda: observe("shell").baseline is not None))
         text_update("shell", b"\rAgent waiting", "slave-driver.waiting")
         shell_keys = args.root / "shell.keys"
@@ -367,48 +377,48 @@ def main() -> None:
         )
         idle_since = observe("shell").last_text
         clock.time = idle_since + 600
-        app._activity_tick()
+        app.activity._activity_tick()
         check("slave-driver.default-off", not until(shell_keys.read_bytes, duration=0.25))
         clock.time = idle_since + 599.9
-        check("slave-driver.enable", app.set_terminal_slave_driver("t_shell", True))
-        app._activity_tick()
+        check("slave-driver.enable", app.activity.set_terminal_slave_driver("t_shell", True))
+        app.activity._activity_tick()
         check("slave-driver.before-ten-minutes", not until(shell_keys.read_bytes, duration=0.25))
         tmux("copy-mode", "-t", "=aterm_t_shell:")
         clock.time = idle_since + 600
-        app._activity_tick()
+        app.activity._activity_tick()
         check("slave-driver.keeps-history-input", not until(shell_keys.read_bytes, duration=0.4))
         tmux("send-keys", "-t", "=aterm_t_shell:", "-X", "cancel")
         check("slave-driver.prompt-and-enter", until(lambda: shell_keys.read_bytes() == prompt))
         check("slave-driver.background-target", app.window.get_focus() is original_focus
               and key_path.read_bytes() == original_input and observe("shell").last_enter is None)
         clock.time += 610
-        app._activity_tick()
+        app.activity._activity_tick()
         check("slave-driver.once-per-quiet-period", not until(
             lambda: shell_keys.read_bytes() != prompt, duration=0.4,
         ))
 
         text_update("shell", b"\x1b[?2004h\rAgent resumed", "slave-driver.rearmed")
         clock.time = observe("shell").last_text + 600
-        app._activity_tick()
+        app.activity._activity_tick()
         bracketed_prompt = b"\x1b[200~" + prompt[:-1] + b"\x1b[201~\r"
         check("slave-driver.next-quiet-period", until(
             lambda: shell_keys.read_bytes() == prompt + bracketed_prompt,
         ))
-        check("slave-driver.monitor-off", app.set_terminal_monitor("t_shell", False))
+        check("slave-driver.monitor-off", app.activity.set_terminal_monitor("t_shell", False))
         saved_tab = load_config(config).groups[0].projects[0].terminals[1]
         check("slave-driver.disabled-with-monitor", not saved_tab.slave_driver)
 
         if args.agent:
             clock.time = None
             app.workspace.show_terminal("p_a", "t_shell")
-            app.set_terminal_monitor("t_shell", True)
+            app.activity.set_terminal_monitor("t_shell", True)
             check("agent.baseline", until(lambda: observe("shell").baseline is not None))
             tmux("respawn-pane", "-k", "-t", "=aterm_t_shell:", *shlex.split(args.agent))
             check("agent.output", until(lambda: (
                 observe("shell").last_text is not None
                 and args.agent_expect in (tab("shell")._vte.get_text_format(Vte.Format.TEXT) or "")
             ), duration=30))
-            app.set_terminal_monitor("t_shell", False)
+            app.activity.set_terminal_monitor("t_shell", False)
     finally:
         app.window.destroy()
         app.file_runner.close()

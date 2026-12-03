@@ -160,7 +160,7 @@ def main() -> None:
 
             observe_activity = args.wheel or args.wheel_programs
             if observe_activity:
-                observation = app._observations[terminal.id]
+                observation = app.activity._observations[terminal.id]
                 check("activity.baseline", until(
                     lambda: observation.baseline is not None
                     and "History line 240" in (tab._vte.get_text_format(Vte.Format.TEXT) or "")
