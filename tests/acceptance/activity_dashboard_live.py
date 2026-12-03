@@ -421,7 +421,6 @@ def main() -> None:
             app.activity.set_terminal_monitor("t_shell", False)
     finally:
         app.window.destroy()
-        app.file_runner.close()
 
 
 if __name__ == "__main__":

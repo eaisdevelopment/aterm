@@ -46,8 +46,7 @@ def overview(tmp_path):
         app.workspace.exit_grid()
         app.workspace.reset()
         app.window.destroy()
-        app.runner.close()
-        app.file_runner.close()
+        app.work.close()
 
 
 def test_all_five_states_update_tab_grid_and_scope_labels_immediately(overview):

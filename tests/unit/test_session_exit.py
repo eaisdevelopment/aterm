@@ -146,7 +146,7 @@ def test_bulk_quit_holds_admission_until_confirmation_is_cancelled(tmp_path, mon
     app.state.selected_project_id = project.id
     pending = []
     loaded = []
-    monkeypatch.setattr(app, "_run_background", lambda *job: pending.append(job))
+    monkeypatch.setattr(app.work, "submit_session", lambda *job: pending.append(job))
     monkeypatch.setattr(dialogs, "confirm", lambda *_args: False)
     monkeypatch.setattr(dialogs, "show_error", lambda *_args: None)
     monkeypatch.setattr(
@@ -177,7 +177,7 @@ def test_tab_status_checks_still_run_during_bulk_quit(tmp_path, monkeypatch):
     pending = []
     monkeypatch.setattr(dialogs, "show_error", lambda *_args: None)
     monkeypatch.setattr(app.workspace, "tab_for", lambda _pid, _tid: tab)
-    monkeypatch.setattr(app, "_run_background", lambda *job: pending.append(job))
+    monkeypatch.setattr(app.work, "submit_session", lambda *job: pending.append(job))
 
     app.on_quit_and_close_sessions()
     app.attachment.exited(terminal.id, 0, tab)
@@ -194,7 +194,7 @@ def test_bulk_quit_is_refused_while_a_terminal_is_being_created(tmp_path, monkey
     errors = []
     scheduled = []
     monkeypatch.setattr(dialogs, "show_error", lambda parent, title, detail: errors.append(title))
-    monkeypatch.setattr(app, "_run_background", lambda *a, **k: scheduled.append(a))
+    monkeypatch.setattr(app.work, "submit_session", lambda *a, **k: scheduled.append(a))
     app.window = object()
     app.state.selected_project_id = app.state.groups[0].projects[0].id
     app.on_add_terminal()
