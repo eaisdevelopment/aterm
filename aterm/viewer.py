@@ -18,6 +18,7 @@ from dataclasses import dataclass
 import gi
 
 gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from aterm import watchcap  # noqa: E402
@@ -870,7 +871,11 @@ class ViewerTab:
         future = submit_file_task(lambda: _read_reload(path, previous))
         self._read_future = future
         future.add_done_callback(
-            lambda completed: GLib.idle_add(self._finish_reload, completed)
+            # A completed read should reach the view after redraw even while
+            # GtkTextView is incrementally validating a large buffer.
+            lambda completed: GLib.idle_add(
+                self._finish_reload, completed, priority=Gdk.PRIORITY_REDRAW + 1
+            )
         )
 
     def _finish_reload(self, completed: Future[_ReloadResult]) -> bool:

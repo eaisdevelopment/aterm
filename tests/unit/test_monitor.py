@@ -6,11 +6,12 @@ from types import SimpleNamespace
 import gi
 
 gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
 
 import pytest
 
 from monitor_probe import REASON, host_delivers_monitor_events
-from gi.repository import Gio, GLib, Gtk
+from gi.repository import Gdk, Gio, GLib, Gtk
 from tests.waiting import iterate_gtk, wait_until
 
 from aterm import viewer
@@ -148,6 +149,23 @@ def test_viewer_reloads_an_in_place_change(tmp_path):
         assert tab.text() == "two"
         assert tab.reload_count >= 1
     finally:
+        tab.destroy()
+
+
+def test_reload_completion_runs_while_background_layout_is_pending(tmp_path):
+    path = tmp_path / "file.txt"
+    path.write_text("first\n", encoding="utf-8")
+    tab = ViewerTab(str(path), "first\n")
+    tab.disconnect_handlers()
+    background_layout = GLib.idle_add(
+        lambda: GLib.SOURCE_CONTINUE, priority=Gdk.PRIORITY_REDRAW + 2
+    )
+    try:
+        path.write_text("first\nsecond\n", encoding="utf-8")
+        tab.reload()
+        assert wait_until(lambda: tab.text() == "first\nsecond\n", iterate=iterate_gtk)
+    finally:
+        GLib.source_remove(background_layout)
         tab.destroy()
 
 
