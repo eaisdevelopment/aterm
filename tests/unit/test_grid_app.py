@@ -180,7 +180,7 @@ def test_a_creation_finishing_during_a_grid_leaves_add_insensitive(tmp_path, mon
     app.tmux_path = "/usr/bin/true"
     pending = []
     monkeypatch.setattr(app, "_run_background", lambda *job: pending.append(job))
-    monkeypatch.setattr(app, "_attach_terminal", lambda *args: None)
+    monkeypatch.setattr(app.attachment, "attach", lambda *args: None)
     app.on_add_terminal()
     _work, done, *args = pending.pop(0)
 

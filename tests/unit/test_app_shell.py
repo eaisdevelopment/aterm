@@ -226,7 +226,7 @@ def test_add_project_button_checks_directory_and_selects_saved_project(tmp_path,
         window.destroy()
 
 
-def test_window_destroy_disconnects_tabs_without_killing_sessions():
+def test_window_destroy_disconnects_tabs_without_killing_sessions(monkeypatch):
     class FakeTab:
         def __init__(self):
             self.widget = Gtk.Label(label="terminal")
@@ -249,9 +249,14 @@ def test_window_destroy_disconnects_tabs_without_killing_sessions():
         project, terminal, tab, on_close=lambda *_: None
     )
 
+    effects = []
+    monkeypatch.setattr("aterm.app.run_metadata", lambda *args: effects.append(("tmux", args)))
+    monkeypatch.setattr("aterm.app.save_config", lambda *args: effects.append(("save", args)))
+
     app._on_window_destroyed()
 
     assert tab.disconnected == 1
+    assert not effects
 
 
 def test_creation_timeout_shows_a_retryable_tab(tmp_path, monkeypatch):
@@ -407,5 +412,27 @@ def test_file_menu_loads_readable_layout_and_disables_unreadable_one(
         assert app.workspace.visible_project_id() is None
         app.navigator.select_project("p_good")
         assert app.workspace.visible_project_id() == "p_good"
+    finally:
+        window.destroy()
+
+
+def test_discovery_of_absent_server_builds_ended_tabs_with_no_project_selected(tmp_path):
+    from aterm.tmux import Discovery
+
+    app = create_application("/usr/bin/true")
+    app.config_path = tmp_path / "config.json"
+    first = Project("p_a", "One", str(tmp_path), [Terminal("t_a", "Alpha")])
+    second = Project("p_b", "Two", str(tmp_path), [Terminal("t_b", "Beta")])
+    app.state = AppState([Group("g_a", "Work", [first, second])])
+    window = build_test_window(app)
+    app.window = window
+    try:
+        app.reconciliation.reconcile(Discovery(False, {}))
+
+        for project in (first, second):
+            tab = app.workspace.tab_for(project.id, project.terminals[0].id)
+            assert tab.state() == "ended"
+            assert "not recovered" in tab.status_text()
+        assert app.workspace.visible_project_id() is None
     finally:
         window.destroy()
