@@ -292,6 +292,18 @@ from a path containing spaces and a percent sign, even after changing the
 installer checkout. The invariant guards caught all seven seeded mutations
 in a separate archive copy.
 
+### Full technical acceptance on the refreshed 1.0 draft
+
+Draft `254c7a4` passed 130 of 138 results across X11 and native Wayland.
+The rerun covers the inherited A–F rows, real input through VTE, Claude and
+Codex, scrollback, the Activity Dashboard and the 20 results for specs 007
+and 010. Each display passed seven compatibility cases in the private clone
+with annotated predecessor tags at `6c28a64` and `c534c27`. Both schema-4
+writers reopened the saved profile with the original visible and retained
+tmux panes. The release verifier requires the eight owner comprehension
+observations. The official 1.0 candidate will need its own exact-revision run
+after the 0.4.0 tag is published and pinned.
+
 ### QLT-09 repeat on the updated drafts
 
 The daily-use fixture sent 24 different keys to the intended terminals in
