@@ -118,11 +118,9 @@ class Navigator(Gtk.ScrolledWindow):
         self.view.append_column(trailing_column)
         self._grid_column = trailing_column
 
-        # A pointer click moves the selection, so the chosen terminal may take
-        # focus; an arrow key only moves the cursor. `_pointer_selecting` is
-        # set by the click handler and cleared by any key press, so a stale
-        # flag can never make keyboard browsing focus the terminal (UI-01).
-        self._pointer_selecting = False
+        # A pointer press can hand focus only to the project it hit.
+        # Keyboard browsing leaves the keyboard in the tree (UI-01).
+        self._pointer_project_id: str | None = None
         selection = self.view.get_selection()
         selection.set_mode(Gtk.SelectionMode.SINGLE)
         selection.set_select_function(self._select_allowed)
@@ -324,19 +322,19 @@ class Navigator(Gtk.ScrolledWindow):
         model_iter = model.get_iter(path)
         return model.get_value(model_iter, COL_KIND) == KIND_PROJECT
 
-    def note_pointer_selection(self) -> None:
-        """Mark the next selection change as coming from a pointer click."""
-        self._pointer_selecting = True
+    def note_pointer_selection(self, project_id: str | None) -> None:
+        """Remember which project the pointer pressed for the next selection change."""
+        self._pointer_project_id = project_id
 
     def _on_key_press(self, _view, _event) -> bool:
-        self._pointer_selecting = False
+        self._pointer_project_id = None
         return False
 
     def _on_selection_changed(self, selection) -> None:
         if self._suppress_selection:
             return
-        focus_terminal = self._pointer_selecting
-        self._pointer_selecting = False
+        pointer_project_id = self._pointer_project_id
+        self._pointer_project_id = None
         model, model_iter = selection.get_selected()
         if model_iter is None:
             self._selected_project_id = None
@@ -347,7 +345,7 @@ class Navigator(Gtk.ScrolledWindow):
         if project_id == self._selected_project_id:
             return
         self._selected_project_id = project_id
-        self._on_project_selected(project_id, focus_terminal)
+        self._on_project_selected(project_id, project_id == pointer_project_id)
 
     def _on_row_activated(self, view, path, column) -> None:
         model_iter = self.store.get_iter(path)

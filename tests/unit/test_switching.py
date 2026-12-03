@@ -14,6 +14,7 @@ from display_marker import needs_display
 from aterm.app import create_application
 from aterm.config import save_config
 from aterm.model import AppState, Group, Project, Terminal
+from aterm.navigator import KIND_PROJECT
 
 pytestmark = needs_display
 
@@ -22,10 +23,14 @@ class _Click:
 
     def __init__(self, button: int = 1):
         self.button = button
+        self.x = self.y = 1
 
-def _press_pointer(app):
-    """Drive the app's real button-1 path, which marks the selection as a click."""
-    app._on_navigator_button(app.navigator.view, _Click(1))
+def _press_pointer(app, monkeypatch, project_id="p_2"):
+    """Drive the button handler with the selected fixture row under the pointer."""
+    with monkeypatch.context() as click:
+        node = (KIND_PROJECT, project_id) if project_id else (None, None)
+        click.setattr(app.navigator, "node_at", lambda *_: node)
+        app._on_navigator_button(app.navigator.view, _Click(1))
 
 def _pump_until(condition, milliseconds=600):
     """Run the main loop until ``condition`` holds, or the bound expires.
@@ -253,7 +258,7 @@ def test_clicking_a_project_hands_its_terminal_the_keyboard(tmp_path, monkeypatc
     app, project1, project2 = _app(tmp_path)
     _view, _tab1, tab2 = _focus_counts(app, project1, project2)
     # A click: the handler marks the next selection change as a choice.
-    _press_pointer(app)
+    _press_pointer(app, monkeypatch)
 
     # GTK selects the row on the press; the focus is taken from the idle queue
     # so the tree's own handler, which grabs focus back, cannot undo it.
@@ -262,6 +267,32 @@ def test_clicking_a_project_hands_its_terminal_the_keyboard(tmp_path, monkeypatc
     assert app.state.selected_project_id == "p_2"
     _pump_until(lambda: tab2.focus_count >= 1)
     assert tab2.focus_count >= 1
+
+def test_single_click_on_highlighted_project_focuses_its_terminal(tmp_path, monkeypatch, request):
+    app, project1, project2 = _app(tmp_path)
+    view, _tab1, tab2 = _focus_counts(app, project1, project2)
+    request.addfinalizer(view.get_toplevel().destroy)
+    _move_cursor_to(app, "p_2")
+    view.grab_focus()
+    assert _pump_until_idle()
+    assert tab2.focus_count == 0
+
+    # The row is already selected, so GTK will not emit selection-changed.
+    _press_pointer(app, monkeypatch, "p_2")
+
+    _pump_until(lambda: tab2.focus_count >= 1)
+    assert tab2.focus_count == 1
+
+def test_click_in_empty_navigator_does_not_mark_the_next_selection(tmp_path, monkeypatch, request):
+    app, project1, project2 = _app(tmp_path)
+    view, _tab1, tab2 = _focus_counts(app, project1, project2)
+    request.addfinalizer(view.get_toplevel().destroy)
+    _press_pointer(app, monkeypatch, None)
+    _move_cursor_to(app, "p_2")
+
+    assert _pump_until_idle()
+    assert app.state.selected_project_id == "p_2"
+    assert tab2.focus_count == 0
 
 def test_renaming_a_terminal_does_not_move_the_file_tree_or_the_grid(
     tmp_path, monkeypatch
@@ -309,7 +340,7 @@ def test_a_click_outrun_by_another_switch_does_not_steal_focus(tmp_path, monkeyp
     """
     app, project1, project2 = _app(tmp_path)
     _view, _tab1, tab2 = _focus_counts(app, project1, project2)
-    _press_pointer(app)
+    _press_pointer(app, monkeypatch)
 
     _move_cursor_to(app, "p_2")  # a click selects p_2; its focus is deferred
     app.workspace.show_project("p_1")  # the user moves on before the idle runs
@@ -320,7 +351,7 @@ def test_a_click_outrun_by_another_switch_does_not_steal_focus(tmp_path, monkeyp
 def test_a_click_outrun_by_the_grid_does_not_steal_focus(tmp_path, monkeypatch):
     app, project1, project2 = _app(tmp_path)
     _view, _tab1, tab2 = _focus_counts(app, project1, project2)
-    _press_pointer(app)
+    _press_pointer(app, monkeypatch)
 
     _move_cursor_to(app, "p_2")
     app.show_group_grid("g_1")  # the grid takes over before the idle runs
@@ -329,7 +360,7 @@ def test_a_click_outrun_by_the_grid_does_not_steal_focus(tmp_path, monkeypatch):
     assert tab2.focus_count == 0
 
 
-def test_a_click_then_an_arrow_key_does_not_hand_focus_to_a_terminal(tmp_path):
+def test_a_click_then_an_arrow_key_does_not_hand_focus_to_a_terminal(tmp_path, monkeypatch):
     """A deferred focus from a click must not fire after the user moved on.
 
     The click on B queues focus; the arrow that moves the selection has already
@@ -355,11 +386,7 @@ def test_a_click_then_an_arrow_key_does_not_hand_focus_to_a_terminal(tmp_path):
     tab1.focus_count = 0
     tab2.focus_count = 0
 
-    class Click:
-        button = 1
-
-    view = app.navigator.view
-    app._on_navigator_button(view, Click())
+    _press_pointer(app, monkeypatch)
     _move_cursor_to(app, "p_2")  # the click's selection change queues focus
     _move_cursor_to(app, "p_1")  # an arrow key moves away before the idle runs
 
