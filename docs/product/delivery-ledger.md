@@ -204,8 +204,15 @@ respectively. Both archives were byte-identical over two builds and reopened
 the same pane after GUI SIGKILL. The updated bundle restored both rehearsal
 branches into an empty repository.
 
+The integration drafts now point to those exact rehearsed revisions.
+Draft #139 is based on the pinned 0.3.0 candidate. Draft #140 is stacked
+on the exact #139 head. The hosted merge trees match the rehearsed trees.
 The official releases still require the published predecessor pins and
-their own acceptance and owner sign-offs. [Integration draft](https://github.com/eaisdevelopment/aterm/pull/140)
+their own acceptance and owner sign-offs.
+[0.4.0 draft](https://github.com/eaisdevelopment/aterm/pull/139)
+[0.4.0 hosted checks](https://github.com/eaisdevelopment/aterm/actions/runs/47084634128)
+[1.0.0 draft](https://github.com/eaisdevelopment/aterm/pull/140)
+[1.0.0 hosted checks](https://github.com/eaisdevelopment/aterm/actions/runs/47084634056)
 
 ## Owner decisions
 
