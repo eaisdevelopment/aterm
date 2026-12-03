@@ -40,8 +40,8 @@ MUTATIONS = [
     ),
     (
         "aterm/app.py",
-        "if not self._confirm_dirty_viewers():\n            return False",
-        "if False:\n            return False",
+        'if not self._confirm_dirty_viewers():\n            self._end_lifecycle("loading a layout")',
+        'if False:\n            self._end_lifecycle("loading a layout")',
         "every reset is guarded by the dirty-viewer prompt",
     ),
 ]
