@@ -83,7 +83,10 @@ operator session, remains open.
   and process, and read the next distinct input from that pane alone. The
   recovery trace isolates the bytes received after each test key. An earlier
   Wayland attempt timed out while waiting for attachment, focus and visible
-  output together. The updated probe records those steps separately.
+  output together. The updated probe records those steps separately. In the
+  verified runs, save-first also restored all twelve panes on both displays.
+  The X11 probe explicitly selected the first recovered tab before typing.
+  Automatic focus reached all six recovered tabs in the Wayland rerun.
 - **G-03.** The tested Tab chords stayed in the VTE on the 0.3.0 and 0.4.0
   candidates. Once the probe explicitly focused the project list, Down and
   Return moved to the intended terminal and only that terminal received the
