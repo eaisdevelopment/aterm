@@ -118,11 +118,11 @@ def test_widget_modules_do_not_import_subprocess():
 
 def test_terminal_creation_persists_before_it_runs_anything():
     """verify -> persist -> create -> attach; the order is the invariant."""
-    source = _text(PACKAGE / "app.py")
-    body = source[source.index("    def _create_terminal_tab("):]
+    source = _text(PACKAGE / "terminal_creation.py")
+    body = source[source.index("    def start("):]
     body = body[: body.index("\n    def ", 10)]
     persist = body.index("register_terminal(")
-    background = body.index("self._run_background(")
+    background = body.index("self._submit(")
     assert persist < background, "the identity must be persisted before the worker starts"
 
 

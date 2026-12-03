@@ -1,5 +1,6 @@
 import os
 import stat
+from concurrent.futures import Future
 
 import gi
 
@@ -17,7 +18,6 @@ from aterm.app import (
     APP_ID,
     CONFIG_RECOVERY_URL,
     create_application,
-    next_terminal_name,
 )
 from aterm.config import load_config, save_config
 from aterm.model import AppState, Group, OutsideTerminal, Project, Terminal
@@ -299,17 +299,40 @@ def test_window_destroy_disconnects_tabs_without_killing_sessions():
     assert tab.disconnected == 1
 
 
-def test_next_terminal_name_fills_the_first_gap():
-    project = Project(
-        id="p_1",
-        name="One",
-        path="/tmp/one",
-        terminals=[
-            Terminal(id="t_1", name="Terminal 1"),
-            Terminal(id="t_2", name="Terminal 3"),
-        ],
-    )
-    assert next_terminal_name(project) == "Terminal 2"
+def test_creation_timeout_shows_a_retryable_tab(tmp_path, monkeypatch):
+    from aterm.tmux import TmuxError
+
+    app = create_application("/usr/bin/true")
+    app.config_path = tmp_path / "config.json"
+    project = Project("p_create", "Creation", str(tmp_path))
+    app.state = AppState([Group("g_create", "Work", [project])], project.id)
+    window = build_test_window(app)
+    app.window = window
+    app.navigator.load(app.state)
+    app.on_project_selected(project.id)
+    errors = []
+
+    def timeout(_work):
+        future = Future()
+        future.set_exception(TmuxError("timed out"))
+        return future
+
+    monkeypatch.setattr(app.runner, "submit_callable", timeout)
+    monkeypatch.setattr(dialogs, "show_error", lambda *args: errors.append(args))
+    try:
+        app.add_terminal_button.clicked()
+        terminal = project.terminals[0]
+        assert wait_until(
+            lambda: app.workspace.tab_for(project.id, terminal.id) is not None,
+            timeout=3,
+            iterate=iterate_gtk,
+        )
+        tab = app.workspace.tab_for(project.id, terminal.id)
+        assert tab.state() == "unknown"
+        assert tab.reattach_visible()
+        assert errors
+    finally:
+        window.destroy()
 
 
 def test_navigator_pane_reserves_room_for_several_projects():
