@@ -8,6 +8,7 @@ directory, then replace) and preserve the target's permission bits.
 from __future__ import annotations
 
 import errno
+import math
 import os
 import stat as stat_module
 import time
@@ -79,6 +80,7 @@ class TextSnapshot:
 
     text: str
     signature: DiskSignature
+    byte_size: int
 
 
 def _signature(info: os.stat_result) -> DiskSignature:
@@ -163,7 +165,28 @@ def read_text_snapshot(path: str, *, for_reload: bool = False) -> TextSnapshot:
         text = decode_text(data)
     except ViewerError as exc:
         raise ViewerError(str(exc), signature=signature) from exc
-    return TextSnapshot(text, signature)
+    return TextSnapshot(text, signature, len(data))
+
+
+@dataclass(frozen=True)
+class _ReloadResult:
+    """A disk snapshot compared with the saved buffer in the read worker."""
+
+    snapshot: TextSnapshot
+    previous: str | None
+    unchanged: bool
+    tail: str | None
+
+
+def _read_reload(path: str, previous: str | None) -> _ReloadResult:
+    snapshot = read_text_snapshot(path, for_reload=True)
+    text = snapshot.text
+    tail = None
+    # Both strings came from strict UTF-8 or a UTF-8 save. A text prefix
+    # therefore proves a byte prefix. Size or inode alone cannot prove it.
+    if previous is not None and len(text) > len(previous) and text.startswith(previous):
+        tail = text[len(previous):]
+    return _ReloadResult(snapshot, previous, text == previous, tail)
 
 
 def read_text_file(path: str) -> str:
@@ -236,27 +259,28 @@ def classify_monitor_event(
 
 
 class Debouncer:
+    """Read on the leading edge and coalesce changes during the interval."""
+
     def __init__(self, delay_ms: int, callback) -> None:
-        self._delay = delay_ms
+        self._interval = min(delay_ms, MAX_RELOAD_DELAY_MS) / 1000
         self._callback = callback
         self._source: int | None = None
-        self._deadline = 0.0
+        self._next_start = 0.0
 
     def trigger(self) -> None:
-        now = time.monotonic()
-        if self._source is None:
-            self._deadline = now + MAX_RELOAD_DELAY_MS / 1000
-        else:
-            GLib.source_remove(self._source)
-        remaining = max(0, int((self._deadline - now) * 1000))
-        self._source = GLib.timeout_add(min(self._delay, remaining), self._fire)
+        if self._source is not None:
+            return
+        remaining = max(0, math.ceil((self._next_start - time.monotonic()) * 1000))
+        self._source = GLib.timeout_add(min(remaining, MAX_RELOAD_DELAY_MS), self._fire)
 
     def _fire(self) -> bool:
         self._source = None
+        self._next_start = time.monotonic() + self._interval
         self._callback()
         return False
 
     def cancel(self) -> None:
+        self._next_start = 0.0
         if self._source is not None:
             try:
                 GLib.source_remove(self._source)
@@ -291,8 +315,7 @@ class ViewerTab:
     ) -> None:
         self.path = os.path.abspath(path)
         self._watch_path = os.path.realpath(self.path)
-        self._content = content
-        self._saved_text = content if content is not None else ""
+        self._saved_text = content
         size = None
         try:
             size = os.path.getsize(self.path)
@@ -323,7 +346,7 @@ class ViewerTab:
         self._on_save_requested = on_save_requested
         self._on_save_as_requested = on_save_as_requested
         self.reload_count = 0
-        self._read_future: Future[TextSnapshot] | None = None
+        self._read_future: Future[_ReloadResult] | None = None
         self._reload_queued = False
         self._monitor: Gio.FileMonitor | None = None
         self._monitor_handler: int | None = None
@@ -518,7 +541,7 @@ class ViewerTab:
             self._clear_history()
         self._refresh_disk_access()
 
-    def _apply_editability(self, text: str | None) -> None:
+    def _apply_editability(self, text: str | None, byte_size: int | None = None) -> None:
         """Decide from the content whether this buffer may be edited (D-14).
 
         The decision follows the encoded size of the text the viewer now holds,
@@ -529,7 +552,7 @@ class ViewerTab:
         if text is None:
             self._set_editable(False)
             return
-        size = len(text.encode("utf-8"))
+        size = len(text.encode("utf-8")) if byte_size is None else byte_size
         over = size > EDIT_CAP_BYTES
         self._set_editable(not over)
         if over:
@@ -557,7 +580,7 @@ class ViewerTab:
 
     def _snapshot_text(self) -> str:
         """Use the saved string itself as the clean snapshot marker."""
-        if not self.text_view.get_buffer().get_modified():
+        if self._saved_text is not None and not self.text_view.get_buffer().get_modified():
             return self._saved_text
         return self.text()
 
@@ -713,8 +736,9 @@ class ViewerTab:
                 "This viewer is read-only, so it will not write the file."
             )
         text = self.text()
-        if text == self._saved_text and not force:
-            self._mark_saved(self._saved_text)
+        saved = self._saved_text
+        if saved is not None and text == saved and not force:
+            self._mark_saved(saved)
             return
         if not os.path.exists(self.path):
             # Recreating it would silently undo the deletion; Save As is the
@@ -764,7 +788,6 @@ class ViewerTab:
         target = os.path.realpath(self.path) if os.path.islink(self.path) else self.path
         write_text_atomic(target, text, mode)
         self._cancel_reload()
-        self._content = text
         self._disk = disk_signature(self.path)
         self.conflict_pending = False
         self._mark_saved(text)
@@ -789,7 +812,6 @@ class ViewerTab:
         write_text_atomic(target, text, mode)
         self._cancel_reload()
         self._retarget(selected_path, target)
-        self._content = text
         self._disk = disk_signature(target)
         self.conflict_pending = False
         self._mark_saved(text)
@@ -845,12 +867,12 @@ class ViewerTab:
         self._start_monitor()
 
     def _on_monitor_changed(self, monitor, file, other, event) -> None:
-        action = classify_monitor_event(
-            self.path,
-            file.get_path() if file is not None else None,
-            other.get_path() if other is not None else None,
-            event.value_nick,
-        )
+        source = file.get_path() if file is not None else None
+        destination = other.get_path() if other is not None else None
+        watched_names = (self.path, self._watch_path)
+        action = None
+        if source in watched_names or destination in watched_names:
+            action = classify_monitor_event(self.path, source, destination, event.value_nick)
         if action == "reload":
             self._debouncer.trigger()
         elif action == "lost":
@@ -864,14 +886,14 @@ class ViewerTab:
         if self._read_future is not None:
             self._reload_queued = True
             return
-        path = self.path
-        future = submit_file_task(lambda: read_text_snapshot(path, for_reload=True))
+        path, previous = self.path, self._saved_text
+        future = submit_file_task(lambda: _read_reload(path, previous))
         self._read_future = future
         future.add_done_callback(
             lambda completed: GLib.idle_add(self._finish_reload, completed)
         )
 
-    def _finish_reload(self, completed: Future[TextSnapshot]) -> bool:
+    def _finish_reload(self, completed: Future[_ReloadResult]) -> bool:
         if completed is not self._read_future:
             return GLib.SOURCE_REMOVE
         self._read_future = None
@@ -879,22 +901,29 @@ class ViewerTab:
         self._reload_queued = False
         self._refresh_disk_access()
         try:
-            snapshot = completed.result()
+            result = completed.result()
         except ViewerError as exc:
             self._set_status(f"Could not read file: {exc}")
             self._discard_pending = False
         else:
-            if snapshot.text == self._content and not (self._discard_pending and self.is_dirty()):
+            snapshot = result.snapshot
+            if result.previous is not self._saved_text:
+                queued = True
+            elif result.unchanged and not (self._discard_pending and self.is_dirty()):
                 self._disk = snapshot.signature
                 self._discard_pending = False
-            elif self.apply_external_text(snapshot.text, signature=snapshot.signature):
-                self._content = snapshot.text
+            else:
+                self.apply_external_text(
+                    snapshot.text, signature=snapshot.signature,
+                    byte_size=snapshot.byte_size, tail=result.tail,
+                )
         if queued:
             self._reload()
         return GLib.SOURCE_REMOVE
 
     def apply_external_text(
-        self, text: str, *, signature: DiskSignature | None = None
+        self, text: str, *, signature: DiskSignature | None = None,
+        byte_size: int | None = None, tail: str | None = None,
     ) -> bool:
         """Apply content read from disk; False when pending edits were kept."""
         if self.is_dirty() and not self._discard_pending:
@@ -906,7 +935,9 @@ class ViewerTab:
         self._discard_pending = False
         self._disk = signature if signature is not None else disk_signature(self.path)
         self.conflict_pending = False
-        self._apply_text(text)
+        if self.text_view.get_buffer().get_modified():
+            tail = None
+        self._apply_text(text, byte_size=byte_size, tail=tail)
         return True
 
     def reload(self, discard_edits: bool = False) -> None:
@@ -919,7 +950,9 @@ class ViewerTab:
             self._discard_pending = True
         self._reload()
 
-    def _apply_text(self, text: str) -> None:
+    def _apply_text(
+        self, text: str, *, byte_size: int | None = None, tail: str | None = None,
+    ) -> None:
         adjustment = self.scrolled.get_vadjustment()
         value = adjustment.get_value()
         buffer = self.text_view.get_buffer()
@@ -927,13 +960,26 @@ class ViewerTab:
         line, column = cursor.get_line(), cursor.get_line_offset()
         self._applying = True
         try:
-            buffer.set_text(text)
-            cursor = buffer.get_iter_at_line(min(line, buffer.get_line_count() - 1))
-            line_end = cursor.copy()
-            if not line_end.ends_line():
-                line_end.forward_to_line_end()
-            cursor.set_line_offset(min(column, line_end.get_line_offset()))
-            buffer.place_cursor(cursor)
+            if tail is None:
+                buffer.set_text(text)
+                cursor = buffer.get_iter_at_line(min(line, buffer.get_line_count() - 1))
+                line_end = cursor.copy()
+                if not line_end.ends_line():
+                    line_end.forward_to_line_end()
+                cursor.set_line_offset(min(column, line_end.get_line_offset()))
+                buffer.place_cursor(cursor)
+            else:
+                # GTK moves marks at EOF when text is inserted there. Keep
+                # the old caret and selection on the text the user was reading.
+                offset = cursor.get_offset()
+                bound = buffer.get_iter_at_mark(buffer.get_selection_bound()).get_offset()
+                end = buffer.get_end_iter()
+                restore_selection = end.get_offset() in (offset, bound)
+                buffer.insert(end, tail)
+                if restore_selection:
+                    buffer.select_range(
+                        buffer.get_iter_at_offset(offset), buffer.get_iter_at_offset(bound)
+                    )
         finally:
             self._applying = False
         # A reload replaces the buffer with the disk's truth, so the history of
@@ -951,7 +997,7 @@ class ViewerTab:
         # The size of the document changed with the reload, so the cap has to be
         # re-evaluated; doing it after the reset lets a read-only banner stand
         # instead of being hidden by it (D-14).
-        self._apply_editability(text)
+        self._apply_editability(text, byte_size)
 
     def _set_status(self, message: str | None) -> None:
         if message:

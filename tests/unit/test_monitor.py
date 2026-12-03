@@ -1,6 +1,7 @@
 import os
 import time
 from concurrent.futures import Future
+from types import SimpleNamespace
 
 import gi
 
@@ -9,7 +10,7 @@ gi.require_version("Gtk", "3.0")
 import pytest
 
 from monitor_probe import REASON, host_delivers_monitor_events
-from gi.repository import GLib, Gtk
+from gi.repository import Gio, GLib, Gtk
 from tests.waiting import iterate_gtk, wait_until
 
 from aterm import viewer
@@ -100,6 +101,34 @@ def test_debouncer_cancel_prevents_the_call():
     assert calls == []
 
 
+def test_debouncer_starts_immediately_and_pending_changes_cannot_postpone_it(monkeypatch):
+    now = [10.0]
+    scheduled = []
+    calls = []
+    monkeypatch.setattr(viewer, "time", SimpleNamespace(monotonic=lambda: now[0]))
+
+    def schedule(delay, callback):
+        scheduled.append((delay, callback))
+        return len(scheduled)
+
+    monkeypatch.setattr(GLib, "timeout_add", schedule)
+    debouncer = Debouncer(1000, lambda: calls.append(now[0]))
+    debouncer.trigger()
+    assert scheduled[0][0] == 0
+    scheduled[0][1]()
+    assert calls == [10.0]
+    now[0] = 10.125
+    debouncer.trigger()
+    assert scheduled[1][0] == 375
+    for point in (10.25, 10.375):
+        now[0] = point
+        debouncer.trigger()
+    assert len(scheduled) == 2
+    now[0] = 10.5
+    scheduled[1][1]()
+    assert calls == [10.0, 10.5]
+
+
 pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
 
 # QLT-53: the reload tests need the host to deliver file-monitor events.
@@ -148,8 +177,8 @@ def test_continuous_writes_reload_during_the_burst_and_keep_the_cursor(tmp_path,
     timestamps = []
     apply_text = tab._apply_text
 
-    def record_reload(text):
-        apply_text(text)
+    def record_reload(text, **kwargs):
+        apply_text(text, **kwargs)
         timestamps.append(time.monotonic())
 
     monkeypatch.setattr(tab, "_apply_text", record_reload)
@@ -164,10 +193,11 @@ def test_continuous_writes_reload_during_the_burst_and_keep_the_cursor(tmp_path,
     started = time.monotonic()
     writer = GLib.timeout_add(50, write)
     try:
-        assert wait_until(lambda: len(timestamps) >= 2, timeout=1.3, iterate=iterate_gtk)
-        assert timestamps[0] - started <= 0.65
-        assert timestamps[1] - timestamps[0] <= 0.65
-        assert writes >= 12
+        assert wait_until(
+            lambda: writes >= 12 and len(timestamps) >= 2, timeout=1.3, iterate=iterate_gtk
+        )
+        assert timestamps[0] - started <= 0.35
+        assert max(end - start for start, end in zip(timestamps, timestamps[1:])) <= 0.5
         cursor = buffer.get_iter_at_mark(buffer.get_insert())
         assert (cursor.get_line(), cursor.get_line_offset()) == (1, 4)
     finally:
@@ -267,5 +297,116 @@ def test_reload_can_discard_edits_when_disk_bytes_are_unchanged(tmp_path):
         tab.reload(discard_edits=True)
         assert wait_until(lambda: not tab.is_dirty(), iterate=iterate_gtk)
         assert tab.text() == "one"
+    finally:
+        tab.destroy()
+
+
+def test_append_inserts_only_the_utf8_tail_and_keeps_the_viewport_and_selection(tmp_path):
+    content = "héllo world\n" * 200
+    path = tmp_path / "growing.txt"
+    path.write_text(content, encoding="utf-8")
+    tab = ViewerTab(str(path), content)
+    tab.disconnect_handlers()  # Exercise the normal read pipeline without host watch timing.
+    view = tab.text_view
+    buffer = view.get_buffer()
+    edits = []
+    buffer.connect("insert-text", lambda _buffer, _where, text, _size: edits.append(text))
+    buffer.connect("delete-range", lambda *_args: edits.append("delete"))
+    window = Gtk.Window(default_width=500, default_height=270)
+    window.add(tab.widget)
+    window.show_all()
+    scroll = tab.scrolled.get_vadjustment()
+    try:
+        buffer.select_range(buffer.get_end_iter(), buffer.get_iter_at_offset(len(content) - 9))
+        assert wait_until(
+            lambda: scroll.get_upper() - scroll.get_page_size() > 600, iterate=iterate_gtk
+        )
+        scroll.set_value(600)
+        _pump(40)
+        assert scroll.get_value() == 600
+        position = scroll.get_value()
+        tail = "新しい行 🚀\n"
+        with path.open("a", encoding="utf-8") as stream:
+            stream.write(tail)
+        tab.reload()
+        assert wait_until(lambda: tab.reload_count == 1, iterate=iterate_gtk)
+        _pump(40)
+        assert edits == [tail]
+        assert tab.text() == content + tail
+        assert scroll.get_value() == position
+        assert buffer.get_iter_at_mark(buffer.get_insert()).get_offset() == len(content)
+        assert buffer.get_iter_at_mark(buffer.get_selection_bound()).get_offset() == len(content) - 9
+        assert not tab.is_dirty()
+
+        # A same-inode file can grow after its beginning is rewritten.
+        edited = "replacement\n" + content + tail
+        path.write_text(edited, encoding="utf-8")
+        edits.clear()
+        tab.reload()
+        assert wait_until(lambda: tab.reload_count == 2, iterate=iterate_gtk)
+        assert edits == ["delete", edited]
+        assert tab.text() == edited
+    finally:
+        tab.destroy()
+        window.destroy()
+
+
+def test_verified_disk_append_keeps_unsaved_edits_until_discard(tmp_path):
+    path = tmp_path / "growing.txt"
+    path.write_text("one\n", encoding="utf-8")
+    tab = ViewerTab(str(path), "one\n")
+    tab.disconnect_handlers()
+    try:
+        buffer = tab.text_view.get_buffer()
+        buffer.insert(buffer.get_end_iter(), "my edit\n")
+        path.write_text("one\ntheir append\n", encoding="utf-8")
+        tab.reload()
+        assert wait_until(lambda: tab.conflict_pending, iterate=iterate_gtk)
+        assert tab.text() == "one\nmy edit\n"
+        assert tab._saved_text == "one\n"
+        tab.reload(discard_edits=True)
+        assert wait_until(lambda: not tab.is_dirty(), iterate=iterate_gtk)
+        assert tab.text() == "one\ntheir append\n"
+        assert not tab.conflict_pending
+    finally:
+        tab.destroy()
+
+
+def test_an_append_crosses_the_edit_limit_using_bytes_not_characters(tmp_path, monkeypatch):
+    monkeypatch.setattr(viewer, "EDIT_CAP_BYTES", 8)
+    path = tmp_path / "growing.txt"
+    path.write_text("éééé", encoding="utf-8")
+    tab = ViewerTab(str(path), "éééé")
+    tab.disconnect_handlers()
+    try:
+        assert tab.is_editable()
+        path.write_text("éééé🐍", encoding="utf-8")
+        tab.reload()
+        assert wait_until(lambda: tab.reload_count == 1, iterate=iterate_gtk)
+        assert tab.text() == "éééé🐍"
+        assert not tab.is_editable()
+        assert "12 bytes" in tab.status_label.get_text()
+    finally:
+        tab.destroy()
+
+
+def test_sibling_event_skips_path_resolution(tmp_path, monkeypatch):
+    path = tmp_path / "open.txt"
+    path.write_text("one", encoding="utf-8")
+    tab = ViewerTab(str(path), "one")
+    tab.disconnect_handlers()
+    classified = []
+    monkeypatch.setattr(viewer, "classify_monitor_event", lambda *args: classified.append(args))
+    try:
+        tab._on_monitor_changed(
+            None, Gio.File.new_for_path(str(tmp_path / "sibling.txt")),
+            None, Gio.FileMonitorEvent.CHANGED,
+        )
+        assert classified == []
+        tab._on_monitor_changed(
+            None, Gio.File.new_for_path(str(tmp_path / "replacement.txt")),
+            Gio.File.new_for_path(str(path)), Gio.FileMonitorEvent.RENAMED,
+        )
+        assert len(classified) == 1
     finally:
         tab.destroy()
