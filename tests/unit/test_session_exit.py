@@ -240,3 +240,56 @@ def test_bulk_quit_is_refused_while_a_terminal_is_being_created(tmp_path, monkey
 
     assert scheduled == [], "no work may be scheduled while a terminal is being created"
     assert errors, "the user must be told to wait"
+
+
+def test_about_resolves_git_description_once_on_a_worker(tmp_path, monkeypatch):
+    import threading
+    from functools import partial
+    from types import SimpleNamespace
+
+    from gi.repository import GLib
+
+    from aterm import app as app_module, version
+
+    (tmp_path / ".git").mkdir()
+    monkeypatch.setattr(app_module, "runtime_version", partial(version.runtime_version, tmp_path))
+    calls = []
+
+    def git(argv, **kwargs):
+        calls.append((argv, kwargs["cwd"], threading.get_ident()))
+        return SimpleNamespace(returncode=0, stdout="v0.2.2-7-g1234567-dirty\n")
+
+    monkeypatch.setattr(version.subprocess, "run", git)
+    app = create_application()
+    expected = "v0.2.2-7-g1234567-dirty"
+    descriptions = []
+
+    def close_about(require_version):
+        dialog, = [window for window in Gtk.Window.list_toplevels()
+                   if isinstance(window, Gtk.AboutDialog) and window.get_visible()]
+        if require_version and dialog.get_version() != expected:
+            return GLib.SOURCE_CONTINUE
+        descriptions.append(dialog.get_version())
+        dialog.response(Gtk.ResponseType.CLOSE)
+        return GLib.SOURCE_REMOVE
+
+    try:
+        for _ in range(2):
+            watcher = GLib.timeout_add(25, close_about, True)
+            deadline = GLib.timeout_add_seconds(4, close_about, False)
+            try:
+                app.on_about()
+            finally:
+                context = GLib.MainContext.default()
+                for source in (watcher, deadline):
+                    if context.find_source_by_id(source) is not None:
+                        GLib.source_remove(source)
+        assert descriptions == [expected, expected]
+        assert len(calls) == 1
+        argv, cwd, thread = calls[0]
+        assert argv[:2] == ["git", "describe"]
+        assert cwd == tmp_path
+        assert thread != threading.get_ident()
+    finally:
+        app.file_runner.close()
+        app.runner.close()
