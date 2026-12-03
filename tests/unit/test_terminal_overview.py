@@ -6,6 +6,7 @@ import pytest
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk
 
+from aterm import dialogs
 from aterm.app import create_application
 from aterm.model import AppState, Group, Project, Terminal
 from aterm.navigator import COL_STATUS_SUMMARY
@@ -86,7 +87,7 @@ def test_all_five_states_update_tab_grid_and_scope_labels_immediately(overview):
         assert app.workspace.visible_child_name() == "grid"
 
 
-def test_scope_counts_follow_selection_and_terminal_removal(overview):
+def test_scope_counts_follow_selection_and_terminal_removal(overview, monkeypatch):
     app, group, tabs = overview
     tabs["t_first"].show_detached(lambda: None)
     tabs["t_second"].show_ended("Session ended")
@@ -96,7 +97,8 @@ def test_scope_counts_follow_selection_and_terminal_removal(overview):
     checks = group.projects[1]
     app.navigator.select_project(checks.id)
     assert app.window.get_title() == "Checks - ATerm · 1 Ended"
-    app._remove_terminal_and_persist(checks, checks.terminals[0])
+    monkeypatch.setattr(dialogs, "confirm_close", lambda *args, **kwargs: True)
+    app.close_terminal(checks, checks.terminals[0])
     assert app.navigator.store["0"][COL_STATUS_SUMMARY] == "1 Detached"
     assert app.navigator.store["0:1"][COL_STATUS_SUMMARY] is None
     assert app.window.get_title() == "Checks - ATerm"

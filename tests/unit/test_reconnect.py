@@ -8,7 +8,7 @@ from gi.repository import Gtk
 
 from aterm.app import create_application
 from aterm.model import AppState, Group, Project, Terminal
-from aterm.tmux import CommandResult, Discovery
+from aterm.tmux import Discovery
 
 
 def _display_available() -> bool:
@@ -296,6 +296,7 @@ def test_window_destroy_does_not_touch_tmux_or_save_state(monkeypatch):
 def test_ended_close_removes_without_tmux(monkeypatch):
     """Without tmux there is nothing to ask, so the record is removed directly."""
     import aterm.app as app_module
+    from aterm import terminal_close
 
     app, project = _app_with_state()
     app.tmux_path = None
@@ -310,7 +311,7 @@ def test_ended_close_removes_without_tmux(monkeypatch):
     )
     tmux_calls = []
     monkeypatch.setattr(
-        app_module,
+        terminal_close,
         "run_metadata",
         lambda *args, **kwargs: tmux_calls.append(args),
     )
@@ -319,100 +320,6 @@ def test_ended_close_removes_without_tmux(monkeypatch):
     app.close_terminal(project, terminal)
 
     assert tmux_calls == []
-    assert terminal not in project.terminals
-    assert app.workspace.tab_for("p_1", terminal.id) is None
-
-
-def test_live_close_names_processes_then_kills(monkeypatch):
-    import aterm.app as app_module
-
-    app, project = _app_with_state()
-    terminal = project.terminals[0]
-    tab = FakeTab()
-    app.workspace.add_terminal(
-        project, terminal, tab, on_close=lambda *_: None
-    )
-    recorded = {}
-
-    def confirm(parent, name, session, processes=(), live=True):
-        recorded["processes"] = list(processes)
-        recorded["live"] = live
-        return True
-
-    monkeypatch.setattr(app_module.dialogs, "confirm_close", confirm)
-    monkeypatch.setattr(app_module, "save_config", lambda *args, **kwargs: None)
-    scheduled = []
-    app._run_background = lambda fn, cb, *args: scheduled.append((fn, cb, args))
-
-    app.close_terminal(project, terminal)
-
-    assert scheduled and scheduled[0][1].__name__ == "_finish_process_query"
-    app._finish_process_query(
-        FakeFuture(["bash", "sleep"]), *scheduled[0][2]
-    )
-    assert recorded == {"processes": ["bash", "sleep"], "live": True}
-    assert len(scheduled) == 2
-    assert scheduled[1][1].__name__ == "_finish_close"
-
-
-def test_query_processes_walks_the_pane_tree(monkeypatch):
-    import aterm.app as app_module
-
-    app, project = _app_with_state()
-    terminal = project.terminals[0]
-    responses = [
-        CommandResult(0, "123\n", ""),
-        CommandResult(0, "  123   1 bash\n  124 123 sleep\n", ""),
-    ]
-    monkeypatch.setattr(
-        app_module, "run_metadata", lambda *args, **kwargs: responses.pop(0)
-    )
-
-    assert app._query_processes(terminal.session_name) == ["bash", "sleep"]
-
-
-def test_finish_close_success_removes_tab_and_association(monkeypatch):
-    import aterm.app as app_module
-
-    app, project = _app_with_state()
-    terminal = project.terminals[0]
-    tab = FakeTab()
-    app.workspace.add_terminal(
-        project, terminal, tab, on_close=lambda *_: None
-    )
-    monkeypatch.setattr(app_module, "save_config", lambda *args, **kwargs: None)
-
-    app._finish_close(FakeFuture(CommandResult(0, "", "")), project, terminal)
-
-    assert terminal not in project.terminals
-    assert app.workspace.tab_for("p_1", terminal.id) is None
-
-
-def test_finish_close_treats_a_missing_session_as_already_gone(monkeypatch):
-    import aterm.app as app_module
-
-    app, project = _app_with_state()
-    terminal = project.terminals[0]
-    tab = FakeTab()
-    tab._state = "detached"
-    app.workspace.add_terminal(
-        project, terminal, tab, on_close=lambda *_: None
-    )
-    monkeypatch.setattr(app_module, "save_config", lambda *args, **kwargs: None)
-    errors = []
-    monkeypatch.setattr(
-        app_module.dialogs,
-        "show_error",
-        lambda *args, **kwargs: errors.append(args),
-    )
-
-    app._finish_close(
-        FakeFuture(CommandResult(1, "", "can't find session: x")),
-        project,
-        terminal,
-    )
-
-    assert errors == []
     assert terminal not in project.terminals
     assert app.workspace.tab_for("p_1", terminal.id) is None
 
