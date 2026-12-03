@@ -43,8 +43,9 @@ def historical_source(root: Path, tag: str, commit: str) -> tuple[Path, str]:
         ["git", "rev-parse", "--verify", "--quiet", f"refs/tags/{tag}^{{commit}}"],
         cwd=REPO, capture_output=True, text=True, timeout=15,
     )
-    if tag == "v0.3.0" and ref.returncode == 1:
-        # Until 0.3.0 ships, the pinned exact candidate provides schema v3.
+    allow_candidate = tag == "v0.3.0" and os.environ.get("GITHUB_REF_TYPE") != "tag"
+    if ref.returncode == 1 and allow_candidate:
+        # The pinned candidate supplies schema v3 until the release tag is available.
         label = "0.3.0 candidate"
     elif ref.returncode == 0 and ref.stdout.strip() == commit:
         label = tag
