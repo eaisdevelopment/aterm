@@ -47,13 +47,23 @@ your default tmux server is never used or modified.
 
 ## Desktop entry
 
+Choose an existing local release tag to pin the app menu to that release.
+
 ```sh
-bin/install-desktop
+bin/install-desktop --tag v0.2.2
 ```
 
-Renders `packaging/aterm.desktop.in` with this checkout's path, installs it under
-`$XDG_DATA_HOME/applications` (default `~/.local/share/applications`), validates it with
-`desktop-file-validate`, and refreshes the desktop database.
+The installer exports the tagged files under `$XDG_DATA_HOME/aterm/v0.2.2`
+(default `~/.local/share/aterm/v0.2.2`). Edits in the development checkout
+do not affect this launcher. To switch to a different release, run the command
+again with its tag. Use **Quit (sessions keep running)** before starting the
+selected release if ATerm is already open.
+
+For a launcher that follows the development checkout, run `bin/install-desktop`.
+**Help → About ATerm** shows the release version in a tagged export and the
+Git revision description when launched from the checkout. Both install modes
+write the desktop entry to `$XDG_DATA_HOME/applications`
+(default `~/.local/share/applications`) and refresh the desktop database.
 
 The entry is installed as `io.github.aterm.Aterm.desktop` — Wayland resolves a window to a
 desktop entry by application id, so the filename must be the app id, not `aterm`. The same run
