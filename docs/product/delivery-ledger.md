@@ -214,8 +214,8 @@ respectively. Both archives were byte-identical over two builds and reopened
 the same pane after GUI SIGKILL. The updated bundle restored both rehearsal
 branches into an empty repository.
 
-Draft #139 points to the exact 0.4.0 rehearsal and is based on the pinned
-0.3.0 candidate. Draft #140 is stacked on that exact #139 head. Its
+Draft #139 was based on the pinned 0.3.0 candidate and initially pointed
+to the exact 0.4.0 scope rehearsal. Draft #140 is stacked on #139. Its
 documentation follow-up `4183627` distinguishes the 64-character persisted
 terminal ID from the 94-character discovery suffix and shows how to clone
 the Git checkout needed for a pinned desktop install. The 1.0 application
@@ -223,12 +223,8 @@ tree matches the rehearsal. The schema boundary checks passed for visible
 and outside-layout records. The documented clone and installer worked
 against a private tag, and its checksummed archive included all three
 guides linked from the packaged release notes.
-The official releases still require the published predecessor pins and
-their own acceptance and owner sign-offs.
-[0.4.0 draft](https://github.com/eaisdevelopment/aterm/pull/139)
-[0.4.0 hosted checks](https://github.com/eaisdevelopment/aterm/actions/runs/47084634128)
-[1.0.0 draft](https://github.com/eaisdevelopment/aterm/pull/140)
-[1.0.0 hosted checks](https://github.com/eaisdevelopment/aterm/actions/runs/47086877227)
+[0.4.0 scope rehearsal checks](https://github.com/eaisdevelopment/aterm/actions/runs/47084634128)
+[1.0.0 guide follow-up checks](https://github.com/eaisdevelopment/aterm/actions/runs/47086877227)
 
 ### Hosted tag workflow on the 0.4.0 and 1.0 drafts
 
@@ -247,6 +243,20 @@ the exact tag, commit, event and workflow path. It waited through empty
 and unrelated results in the local release simulation. The same query
 found both real private tag runs and returned no match for a wrong
 commit. [Release workflow follow-up](https://github.com/eaisdevelopment/aterm/pull/145)
+
+The reviewed follow-up is now in both drafts. The 0.4.0 head is `1e64b0b`;
+the 1.0 head `aa40a9a` pins that exact 0.4.0 commit for schema-4
+compatibility. The application files match the earlier hosted rehearsals.
+Both exact revisions produced source archives with valid checksums.
+Private tag-mode compatibility passed six cases on each display for
+0.4.0 and seven for 1.0, including schema-4 writes in both directions
+and reattachment to the original panes.
+The official releases still require the published predecessor pins and
+their own acceptance and owner sign-offs.
+[0.4.0 draft](https://github.com/eaisdevelopment/aterm/pull/139)
+[0.4.0 hosted checks](https://github.com/eaisdevelopment/aterm/actions/runs/47089439276)
+[1.0.0 draft](https://github.com/eaisdevelopment/aterm/pull/140)
+[1.0.0 hosted checks](https://github.com/eaisdevelopment/aterm/actions/runs/47089439520)
 
 ## Owner decisions
 
