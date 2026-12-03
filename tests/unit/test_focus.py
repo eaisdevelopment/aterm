@@ -23,6 +23,7 @@ from tests.waiting import iterate_gtk, wait_until
 from aterm.app import create_application
 from aterm.config import save_config
 from aterm.model import AppState, Group, Project, Terminal
+from aterm.navigator import KIND_PROJECT
 from aterm.terminal import TerminalTab
 
 
@@ -163,7 +164,7 @@ def test_a_background_reattach_does_not_move_the_focused_widget(tmp_path):
     assert app.workspace.visible_project_id() == p1.id
 
 
-def test_type_ahead_never_focuses_a_terminal(tmp_path):
+def test_type_ahead_never_focuses_a_terminal(tmp_path, monkeypatch):
     """Typing a letter jumps to a matching project; it must not take the keyboard.
 
     GTK's interactive search resolves a typed prefix to a row and selects it,
@@ -181,7 +182,8 @@ def test_type_ahead_never_focuses_a_terminal(tmp_path):
     tab1.calls = tab2.calls = 0
 
     # A pointer press marks the next selection change as a choice...
-    app._on_navigator_button(view, type("Click", (), {"button": 1})())
+    monkeypatch.setattr(app.navigator, "node_at", lambda *_: (KIND_PROJECT, p2.id))
+    app._on_navigator_button(view, type("Click", (), {"button": 1, "x": 1, "y": 1})())
     # ...then the user types instead: the key press clears that mark.
     event = Gdk.Event.new(Gdk.EventType.KEY_PRESS)
     event.window = view.get_window()
