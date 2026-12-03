@@ -15,15 +15,20 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, Gtk
 
+from display_marker import needs_display
+
 from aterm.clipboard import clipboard
 from aterm.model import Project, Terminal
 from aterm.terminal import TerminalTab, Vte
 from tests.waiting import iterate_gtk, wait_until
 
-pytestmark = pytest.mark.skipif(
-    not os.environ.get("ATERM_TEST_CLIPBOARD_KEYS"),
-    reason="needs the isolated CI clipboard and keyboard fixtures",
-)
+pytestmark = [
+    needs_display,
+    pytest.mark.skipif(
+        not os.environ.get("ATERM_TEST_CLIPBOARD_KEYS"),
+        reason="needs the isolated CI clipboard and keyboard fixtures",
+    ),
+]
 
 _RECORDER = """
 import os, sys, tty

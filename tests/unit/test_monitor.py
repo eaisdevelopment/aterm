@@ -9,7 +9,7 @@ gi.require_version("Gtk", "3.0")
 import pytest
 
 from monitor_probe import REASON, host_delivers_monitor_events
-from gi.repository import GLib, Gtk
+from gi.repository import GLib
 
 from display_marker import needs_display
 from tests.waiting import iterate_gtk, wait_until

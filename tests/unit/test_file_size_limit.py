@@ -8,7 +8,6 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Vte", "2.91")
 
 import pytest
-from gi.repository import Gtk
 
 from display_marker import needs_display
 from tests.waiting import iterate_gtk, wait_until

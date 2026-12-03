@@ -1,5 +1,7 @@
 import pytest
 
+from display_marker import needs_display
+
 from aterm.dialogs import close_confirmation_text, validate_display_name
 
 
@@ -101,15 +103,13 @@ def test_load_dialog_names_the_plain_action_when_saving_first_is_offered():
     assert load_layout_labels(False) == ("Load Layout", None)
 
 
+@needs_display
 def test_dialog_buttons_have_distinct_mnemonics_and_destructive_styles(monkeypatch):
     from gi.repository import Gdk, Gtk
 
     from aterm import dialogs
     from aterm.activity_dashboard import ActivityDashboard
     from aterm.recovery import RecoveryDialog
-
-    if not Gtk.init_check()[0]:
-        pytest.skip("no display available")
 
     seen = []
 
@@ -170,13 +170,11 @@ def test_dialog_buttons_have_distinct_mnemonics_and_destructive_styles(monkeypat
             dialog.destroy()
 
 
+@needs_display
 def test_rename_updates_validation_before_submission(monkeypatch):
     from gi.repository import Gtk
 
     from aterm import dialogs
-
-    if not Gtk.init_check()[0]:
-        pytest.skip("no display available")
 
     def edit_name(dialog):
         children = dialog.get_content_area().get_children()

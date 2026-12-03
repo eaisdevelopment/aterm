@@ -2,6 +2,7 @@ import os
 from concurrent.futures import Future
 
 import gi
+import pytest
 
 gi.require_version("Gtk", "3.0")
 
