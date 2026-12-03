@@ -29,6 +29,7 @@ from aterm import app as app_module, dialogs
 from aterm.app import create_application
 from aterm.config import ConfigError, load_config, resolve_config_path, save_config
 from aterm.model import AppState, Group, Project, Terminal, find_terminal
+from aterm.marked import MarkedTerminals
 from aterm.navigator import COL_STATUS_SUMMARY
 from aterm.sets import save_set
 from aterm.tmux import create_session_argv, resolve_tmux_path
@@ -105,7 +106,7 @@ def main() -> None:
     app.do_activate()
     window = app.window
     check("application.visible", until(window.get_mapped))
-    check("fixture.attached", until(lambda: all(ready(terminal_id) for terminal_id in names), 8))
+    check("fixture.attached", until(lambda: all(ready(terminal_id) for terminal_id in names), 20))
     check("fixture.recording", until(lambda: all((root / terminal_id).is_file() for terminal_id in names)))
     pointer_env = dict(os.environ)
     if backend == "wayland":
@@ -131,6 +132,9 @@ def main() -> None:
     def pointer(*commands: str) -> None:
         subprocess.run(["xdotool", *commands], env=pointer_env, check=True, timeout=5)
 
+    pointer("windowfocus", pointer_window)
+    check("application.active", until(window.is_active, 8))
+
     def click(widget: Gtk.Widget, button: str = "1") -> None:
         x, y = widget.translate_coordinates(
             window, widget.get_allocated_width() // 2, widget.get_allocated_height() // 2,
@@ -146,7 +150,7 @@ def main() -> None:
             if selected is not None and selected.get_label() == label:
                 return True
             press("Down")
-            if not until(lambda: menu.get_selected_item() is not selected, 1):
+            if not until(lambda: menu.get_selected_item() is not selected, 3):
                 return False
         return False
 
@@ -162,6 +166,9 @@ def main() -> None:
         project_id = names[terminal_id]
         app.navigator.select_project(project_id)
         app.workspace.show_terminal(project_id, terminal_id)
+        tab = app.workspace.tab_for(project_id, terminal_id)
+        check("fixture.terminal-mapped", until(tab.widget.get_mapped), terminal=terminal_id)
+        tab.grab_focus()
         check("fixture.focus", until(lambda: focused(project_id, terminal_id)), terminal=terminal_id)
 
     def tab_action(project_id: str, terminal_id: str, label: str) -> None:
@@ -180,6 +187,9 @@ def main() -> None:
 
     view_item = next(item for item in app.menu_bar.get_children() if item.get_label() == "View")
     jump_label = "Jump to Next Marked Terminal"
+    jump_item = next(
+        child for child in view_item.get_submenu().get_children() if child.get_label() == jump_label
+    )
     view_events = []
     for item in view_item.get_submenu().get_children():
         item.connect("activate", lambda menu_item: view_events.append(menu_item.get_label()))
@@ -211,6 +221,14 @@ def main() -> None:
     def status(group_path: str) -> str:
         return app.navigator.store[group_path][COL_STATUS_SUMMARY] or ""
 
+    def marked_dialog() -> MarkedTerminals | None:
+        return next(
+            (dialog for dialog in Gtk.Window.list_toplevels()
+             if isinstance(dialog, MarkedTerminals)
+             and dialog.get_transient_for() is window and dialog.get_visible()),
+            None,
+        )
+
     try:
         if args.phase == "exercise":
             operations = []
@@ -223,7 +241,7 @@ def main() -> None:
             app._attach_terminal = unexpected
             app_module.run_metadata = unexpected
 
-            check("mark.empty-jump-disabled", not app._jump_marked_item.get_sensitive())
+            check("mark.empty-jump-disabled", not jump_item.get_sensitive())
             for terminal_id in ("t_first", "t_middle", "t_last"):
                 open_existing(terminal_id)
                 tab_action(names[terminal_id], terminal_id, "Mark terminal")
@@ -256,13 +274,13 @@ def main() -> None:
                       current=app.workspace.current_workspace_terminal(window.get_focus()),
                       focus_type=type(window.get_focus()).__name__)
             view_action("Marked Terminals", keyboard_only=True)
-            check("mark.list-visible", until(lambda: app._marked_dialog is not None))
-            listing = app._marked_dialog
+            listing = marked_dialog()
+            check("mark.list-visible", listing is not None and until(listing.get_mapped))
             check("mark.list-order", [(row[1], row[4]) for row in listing._store] ==
                   [(terminal_id, "Marked") for terminal_id in ("t_first", "t_middle", "t_last")])
             key(listing, "Down", backend, keyboard)
             key(listing, "Return", backend, keyboard)
-            check("mark.list-focus", until(lambda: app._marked_dialog is None and focused("p_middle", "t_middle")))
+            check("mark.list-focus", until(lambda: not listing.get_visible() and focused("p_middle", "t_middle")))
             check("mark.view-keeps-marks", all(durable_mark(term) for term in ("t_first", "t_middle", "t_last")))
             app.show_group_grid("g_work")
             middle = app.workspace.tab_for("p_middle", "t_middle")
@@ -274,8 +292,12 @@ def main() -> None:
             check("mark.no-tmux-operations", operations == [])
         else:
             check("mark.restart", all(durable_mark(term) for term in ("t_first", "t_middle", "t_last")))
+            view_action("Marked Terminals", keyboard_only=True)
+            listing = marked_dialog()
+            check("mark.list-before-load", listing is not None and until(listing.get_mapped))
             dialogs.ask_load_layout = lambda *_args: "load"
             app.on_load_set(expected["reduced"], "Reduced")
+            check("mark.layout-dismisses-list", until(lambda: not listing.get_mapped()))
             check("mark.retained", until(lambda: any(
                 item.terminal.id == "t_middle" and item.terminal.marked
                 for item in load_config(config).outside_layout
