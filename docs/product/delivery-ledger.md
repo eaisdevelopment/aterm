@@ -275,6 +275,30 @@ Both drafts now contain the focus correction tested for REL-03. The 0.4.0 draft 
 | [0.4.0 #139](https://github.com/eaisdevelopment/aterm/pull/139) | `c534c27` | 813 tests and six compatibility cases on X11 and native Weston, plus launch and exact-head QA. The isolated application passed 131 ownership and mark checks on X11 and 140 on native Wayland. Recovery returned to the original panes and viewing or jumping left marks in place. [Hosted checks](https://github.com/eaisdevelopment/aterm/actions/runs/47101487087) |
 | [1.0.0 #140](https://github.com/eaisdevelopment/aterm/pull/140) | `254c7a4` | 834 tests and seven compatibility cases on each display, plus launch and exact-head QA. Both schema-4 versions reopened the profile after saving and retained the same visible and outside-layout panes. The first integration run caught direct calls to private GTK application handlers in two tests. The corrected tests exercise the connected signals or navigator methods and the interface guard passes. [Hosted checks](https://github.com/eaisdevelopment/aterm/actions/runs/47101552096) |
 
+### Full technical acceptance on the refreshed 0.4.0 draft
+
+Draft `c534c27` passed 130 of 138 results on X11 and native Wayland.
+This includes the inherited A–F rows, live application and agent keys,
+the Activity Dashboard, and all 20 results for specs 007 and 010. The
+first Wayland run missed one Claude F10 delivery and the scrollback entry
+check. Both passed in isolated reruns on the same application revision.
+Six compatibility cases per display passed with the strict tag checks
+using a private annotated 0.3.0 tag at `6c28a64`. Eight owner observations
+remain for the official candidate.
+
+The private release archive built twice with SHA-256
+`d95be9c0ef50811da713535cbe0f130a233a619537c84908962865cfec7b7d8a`. The installed desktop entry opened 0.4.0 and the extracted
+application reattached to the original pane after GUI SIGKILL on both displays.
+
+Orca 46.1 passed eight control-specific utterance checks and 23 technical
+checks on each display, including keyboard Reattach to the original
+pane. Native GTK Wayland ran in nested GNOME. Orca uses a per-user
+process check, so running the two private probes simultaneously stopped
+both before speech initialization. The verified runs were sequential
+and used private Speech Dispatcher with ALSA null output. Audible playback,
+full keyboard-only operator acceptance and the separate D-08 decision
+for G-04 remain open.
+
 ### QLT-08 and packaging on the refreshed 1.0 draft
 
 On `254c7a4`, private X11 and native Weston each completed 200 forced
