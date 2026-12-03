@@ -266,6 +266,15 @@ their own acceptance and owner sign-offs.
 [1.0.0 draft](https://github.com/eaisdevelopment/aterm/pull/140)
 [1.0.0 hosted checks](https://github.com/eaisdevelopment/aterm/actions/runs/47089439520)
 
+### H2 and H3 drafts after the 0.3.0 navigator fix
+
+Both drafts now contain the focus correction tested for REL-03. The 0.4.0 draft pins schema 3 to `6c28a64`. Its pull request checks can use that candidate before publication. The tag-triggered checks reject an absent or mismatched `v0.3.0`. The stacked 1.0 draft uses `c534c27` for the schema-4 rehearsal. Its tag-triggered checks require both matching predecessor tags. Private clones confirmed rejection of missing and wrong tags and acceptance of the correct annotated tags. The official 0.4.0 merge still needs to be pinned before the 1.0 tag.
+
+| Draft | Exact draft head | Hosted verification |
+| --- | --- | --- |
+| [0.4.0 #139](https://github.com/eaisdevelopment/aterm/pull/139) | `c534c27` | 813 tests and six compatibility cases on X11 and native Weston, plus launch and exact-head QA. The isolated application passed 131 ownership and mark checks on X11 and 140 on native Wayland. Recovery returned to the original panes and viewing or jumping left marks in place. [Hosted checks](https://github.com/eaisdevelopment/aterm/actions/runs/47101487087) |
+| [1.0.0 #140](https://github.com/eaisdevelopment/aterm/pull/140) | `254c7a4` | 834 tests and seven compatibility cases on each display, plus launch and exact-head QA. Both schema-4 versions reopened the profile after saving and retained the same visible and outside-layout panes. The first integration run caught direct calls to private GTK application handlers in two tests. The corrected tests exercise the connected signals or navigator methods and the interface guard passes. [Hosted checks](https://github.com/eaisdevelopment/aterm/actions/runs/47101552096) |
+
 ## Owner decisions
 
 | Decision | Recorded state or next action |
