@@ -30,6 +30,7 @@ from aterm.activity import (  # noqa: E402
     IDLE_PROMPT, ActivityBadge, ActivityRow, ActivityStatus, Observation,
 )
 from aterm.activity_dashboard import ActivityDashboard  # noqa: E402
+from aterm.bulk_session_close import BulkSessionClose  # noqa: E402
 from aterm.config import (  # noqa: E402
     ConfigError,
     load_config,
@@ -66,8 +67,6 @@ from aterm.session_reconciliation import SessionReconciliation, ended_session_me
 from aterm.sessions import (  # noqa: E402
     SessionService,
     kill_exact,
-    owned_terminals,
-    session_names,
 )
 from aterm.sets import SetError, saved_terminal_hints  # noqa: E402
 from aterm.state import StateStore, TerminalState  # noqa: E402
@@ -158,6 +157,20 @@ class AtermApplication(Gtk.Application):
             show_unknown=lambda *live: self._show_unknown_terminal(*live),
             refresh_layout=self._refresh_after_creation,
             sync_control=self._sync_add_terminal_button,
+        )
+        self.bulk_session_close = BulkSessionClose(
+            self._store,
+            self.sessions,
+            persist=lambda state: save_config(self.config_path, state),
+            window=lambda: self.window,
+            tmux_path=lambda: self.tmux_path,
+            creation_busy=lambda: self.terminal_creation.busy,
+            closing=lambda: self._closing,
+            begin=self._begin_lifecycle,
+            confirm_dirty=lambda: self.viewers.confirm_dirty(),
+            quit=lambda: self.on_quit(),
+            destroy=self._destroy_after_session_close,
+            submit=lambda *args: self._run_background(*args),
         )
         self.reconciliation = SessionReconciliation(
             self._store,
@@ -1401,144 +1414,13 @@ class AtermApplication(Gtk.Application):
             dialog_open = False
             dialog.destroy()
 
-    def _owned_terminals(self):
-        return owned_terminals(self.state)
-
     def on_quit_and_close_sessions(self) -> None:
-        """End every ATerm session, then quit. Nothing else is touched."""
-        if self.terminal_creation.busy or self._closing:
-            # A creation worker would otherwise create a session after the
-            # entries were wiped, leaving an unrecorded session behind.
-            dialogs.show_error(
-                self.window,
-                "Cannot quit yet",
-                "Wait for the current terminal operation to finish.",
-            )
-            return
-        if not self._begin_lifecycle("closing every terminal session"):
-            return
-        names = session_names(self._owned_terminals())
-        if not names:
-            self._end_lifecycle("closing every terminal session")
-            self.on_quit()
-            return
-        if not self.tmux_path:
-            dialogs.show_error(
-                self.window,
-                "tmux unavailable",
-                "ATerm cannot end its sessions without a working tmux.",
-            )
-            return
-        # Hold admission from before the process query until the dialog has
-        # closed: a load, a creation or a single close in that window would
-        # change the very set being confirmed (STB-14).
-        self._run_background(
-            lambda: self._collect_session_processes(names),
-            self._finish_close_all_sessions,
-            names,
-        )
+        self.bulk_session_close.start()
 
-    def _collect_session_processes(self, terminals) -> dict:
-        return self.sessions.collect_session_processes(
-            self.tmux_path, session_names(terminals), run=run_metadata,
-        )
-
-    def _finish_close_all_sessions(self, future, terminals, generation: int | None = None) -> bool:
-        if self._closing:
-            self._end_lifecycle("closing every terminal session")
-            return False
-        try:
-            processes = future.result()
-        except Exception:  # noqa: BLE001
-            processes = {}
-        names = session_names(terminals)
-        targets = set(names)
-        rows = [
-            (
-                group.name,
-                project.name,
-                terminal.name,
-                processes.get(terminal.session_name),
-            )
-            for group in self.state.groups
-            for project in group.projects
-            for terminal in project.terminals
-            if terminal.session_name in targets
-        ]
-        title, detail = dialogs.close_all_sessions_text(rows)
-        if not dialogs.confirm(
-            self.window, title, detail, "Close _Sessions and Quit"
-        ):
-            self._end_lifecycle("closing every terminal session")
-            return False
-        # Unsaved edits must be answered for before anything is destroyed.
-        if not self.viewers.confirm_dirty():
-            self._end_lifecycle("closing every terminal session")
-            return False
-        # The set the user confirmed must still be the set that dies: a load, a
-        # creation or a close during the dialog changes it, and killing the
-        # difference silently is exactly what this item exists to stop.
-        confirmed = sorted(names)
-        current = sorted(t.session_name for t in self._owned_terminals())
-        if current != confirmed:
-            dialogs.show_error(
-                self.window,
-                "Nothing was closed",
-                "The terminal list changed while the dialog was open, so ATerm "
-                "did not close anything. Try again.",
-            )
-            self._end_lifecycle("closing every terminal session")
-            return False
-        if not self.tmux_path:
-            self._end_lifecycle("closing every terminal session")
-            return False
-        # The kills are subprocesses: run them off the GTK main thread.
-        self._run_background(
-            lambda: self._kill_sessions(names), self._after_kill_sessions, generation
-        )
-        return False
-
-    def _kill_sessions(self, terminals) -> tuple[set, list]:
-        return self.sessions.kill_sessions(
-            self.tmux_path, session_names(terminals), run=run_metadata,
-        )
-
-    def _after_kill_sessions(self, future, generation: int | None = None) -> bool:
-        self._end_lifecycle("closing every terminal session")
-        if self._closing:
-            return False
-        if generation is not None and generation != self._lifecycle_generation:
-            return False
-        try:
-            closed, failures = future.result()
-        except Exception as exc:  # noqa: BLE001 - report, then leave the app up
-            dialogs.show_error(
-                self.window, "Could not close the sessions", str(exc)
-            )
-            return False
-        # Only sessions that actually ended lose their entry; a session that
-        # refused to die keeps one, so it is still reachable next launch.
-        for group in self.state.groups:
-            for project in group.projects:
-                project.terminals = [
-                    terminal
-                    for terminal in project.terminals
-                    if terminal.session_name not in closed
-                ]
-        self._store.index_layout()
-        try:
-            save_config(self.config_path, self.state)
-        except ConfigError as exc:
-            dialogs.show_error(self.window, "Cannot save configuration", str(exc))
-        if failures:
-            dialogs.show_error(
-                self.window,
-                "Some sessions could not be closed",
-                "\n".join(failures),
-            )
+    def _destroy_after_session_close(self) -> None:
         self._closing = True
-        self.window.destroy()
-        return False
+        if self.window is not None:
+            self.window.destroy()
 
     # ---- add terminal -------------------------------------------------
 
