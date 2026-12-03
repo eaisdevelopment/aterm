@@ -40,7 +40,11 @@ def main() -> None:
     parser.add_argument("root", type=Path)
     parser.add_argument("--keys", required=True)
     parser.add_argument("--without-saving", action="store_true")
+    parser.add_argument("--recover-omitted", action="store_true",
+                        help="recover each retained pane through spec 010 after plain load")
     args = parser.parse_args()
+    if args.recover_omitted and not args.without_saving:
+        parser.error("--recover-omitted requires --without-saving")
 
     from isolation import require_isolated_environment
 
@@ -152,6 +156,54 @@ def main() -> None:
     def report(name, passed, **details):
         print(json.dumps({"check": name, "pass": passed, **details}), flush=True)
 
+    def recover_omitted(menu_item):
+        omitted = [(project, terminal) for project in projects[2:] for terminal in project.terminals]
+        retained = {item.terminal.id for item in load_config(config).outside_layout}
+        check("layout.omitted-records-retained", retained == {terminal.id for _, terminal in omitted})
+        for index, (project, terminal) in enumerate(omitted, start=1):
+            menu_item.activate()
+            dialog = app._recovery_dialog
+            check("recovery.dialog-ready", dialog is not None and until(
+                lambda: dialog.get_mapped() and not dialog._busy))
+            dialog._pages.set_current_page(0)
+            view = dialog._views[0]
+            rows = [row.path for row in view.get_model() if row[0] == terminal.session_name]
+            check("recovery.retained-row", len(rows) == 1, terminal=terminal.id)
+            view.get_selection().select_path(rows[0])
+            destination = projects[0] if project is projects[2] else projects[1]
+            check("recovery.destination-needed", not dialog._action.get_sensitive())
+            dialog._destination.set_active_id(destination.id)
+            check("recovery.show-here-ready", dialog._action.get_sensitive()
+                  and dialog._action.get_child().get_text() == "Show here")
+            dialog._action.grab_focus()
+            key(dialog, "Return", backend, keyboard)
+            attached = until(lambda: tab(destination, terminal) is not None
+                             and tab(destination, terminal).state() == "terminal", 15)
+            check("recovery.attached", attached, terminal=terminal.id, destination=destination.id,
+                  dialog_mapped=dialog.get_mapped())
+            auto_focus = focus_is_terminal(destination) and active_tab(destination) is tab(destination, terminal)
+            if not auto_focus:
+                app.navigator.select_project(destination.id)
+                app.workspace.show_terminal(destination.id, terminal.id)
+            check("recovery.live-and-focused", until(
+                lambda: focus_is_terminal(destination)
+                and active_tab(destination) is tab(destination, terminal)
+                and f"{project.name} {terminal.name} heartbeat" in current_text(destination), 12),
+                terminal=terminal.id, destination=destination.id, auto_focus=auto_focus)
+            marker = str(index)
+            offsets = {term_id: path.stat().st_size for term_id, path in traces.items()}
+            press(marker)
+            arrived = until(lambda: traces[terminal.id].stat().st_size > offsets[terminal.id])
+            received = {term_id: path.read_bytes()[offsets[term_id]:].hex()
+                        for term_id, path in traces.items() if path.stat().st_size > offsets[term_id]}
+            check("recovery.key-routed", arrived and received == {terminal.id: marker.encode().hex()},
+                  terminal=terminal.id, marker=marker, received=received)
+            check("recovery.same-pane", identities() == before, terminal=terminal.id)
+        persisted = load_config(config)
+        check("layout.omissions-resolved", not persisted.outside_layout and
+              {terminal.id for group in persisted.groups for project in group.projects
+               for terminal in project.terminals} == set(traces))
+        check("layout.every-pane-reachable-in-aterm", identities() == before)
 
     def load(name: str, save_first: bool) -> None:
         file_item = app.menu_bar.get_children()[0]
@@ -172,7 +224,7 @@ def main() -> None:
                 text = dialog.get_property("text")
                 detail = dialog.get_property("secondary-text")
                 prompt = dialog.get_widget_for_response(Gtk.ResponseType.APPLY)
-                responses.append((text, detail, prompt.get_label() if prompt else None))
+                responses.append((text, detail, prompt.get_child().get_text() if prompt else None))
                 dialog.response(Gtk.ResponseType.APPLY if save_first and prompt else Gtk.ResponseType.OK)
                 complete = not (save_first and prompt)
                 return not complete
@@ -265,9 +317,12 @@ def main() -> None:
                 tab(project, term) is None for project in projects[2:] for term in project.terminals
             ))
             view_menu = next(item for item in app.menu_bar.get_children() if item.get_label() == "View")
-            recovery = any(item.get_label() == "Recover Terminals"
-                           for item in view_menu.get_submenu().get_children())
-            if recovery:
+            recovery = next((item for item in view_menu.get_submenu().get_children()
+                             if item.get_label() == "Recover Terminals"), None)
+            if args.recover_omitted:
+                check("recovery.menu-present", recovery is not None)
+                recover_omitted(recovery)
+            elif recovery is not None:
                 print(json.dumps({"check": "layout.every-pane-reachable-in-aterm",
                                   "result": "not-run", "reason": "exercise spec 010 recovery"}), flush=True)
             else:

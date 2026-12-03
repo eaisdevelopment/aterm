@@ -11,7 +11,7 @@ proposal about platform-capability checks remains open.
 
 | Proposed ID | Test | Pass condition | Recommended first release |
 | --- | --- | --- | --- |
-| G-01 | Work in at least ten terminals across four projects. While they continue producing output, return to every terminal and send a distinct test input. | Each pane still displays its own output and only the intended pane receives the input. Pane and process identities stay the same. Record external-agent coverage separately under B4. | Add for 0.3.0. The current candidate already demonstrated this with twelve interactive fixtures on both displays. |
+| G-01 | Work in at least ten terminals across four projects. While they continue producing output, return to every terminal and send a distinct test input. | Each pane still displays its own output and only the intended pane receives the input. Pane and process identities stay the same. Record external-agent coverage separately under B4. | Add from 0.4.0. Keep the exact 0.3.0 rerun as evidence for the decision. |
 | G-02 | Load a layout that omits live terminals. Exercise both the save-first and plain-load choices, then return to every omitted terminal. | The warning identifies the omitted terminals. Both choices preserve the processes and let the operator reach the same panes again from within ATerm. | Add from 0.4.0 with [spec 010](../../specs/010-terminal-ownership/spec.md). The 0.3.0 candidate demonstrated recovery after save-first. Plain load left six panes alive with no saved layout through which to return. |
 | G-03 | Start with the keyboard in a live terminal. Using the approved keyboard route, switch to a different project and terminal, type in it, then switch back. | Focus and input reach each intended terminal. The previous terminals and processes stay live. Keys reserved for terminal programs still reach those programs. | Adopt when the approved keyboard route ships. [D-05(1)](https://github.com/eaisdevelopment/aterm/pull/77) is the separate switcher decision. |
 | G-04 | With Orca enabled, navigate the project list and terminal controls. Identify the current project, the launch target and the distinction between a live detached session and an ended one. | Orca announces the relevant names and states, and the operator can reach the appropriate action with the keyboard. Record the Orca version, backend and utterances. | Add from 0.4.0 with [UX-16](https://github.com/eaisdevelopment/aterm/pull/104). Rehearse on both backends before sign-off. |
@@ -66,6 +66,37 @@ stalled during Orca startup before speech. This records speech from the
 mixed test setup. Full G-04 acceptance, including a supported Wayland
 operator session, remains open.
 
+## Exact candidate follow-up
+
+- **G-01.** Revision `3ba5662181f87862a80c0a36ffc5b16dcac7f9e4`, the current
+  0.3.0 candidate, passed on X11 and native Wayland under nested Sway. Both
+  visits to each of twelve interactive panes showed streaming output. All 24
+  unique keys reached the intended pane and all pane identities stayed the
+  same. No external agents ran in this workload.
+- **G-02 on 0.3.0.** On both displays, save-first restored all twelve original
+  panes. Plain load kept all twelve processes alive, with six reachable from
+  the remaining layout. The omitted terminals had no recovery route inside
+  this release.
+- **G-02 on 0.4.0.** The draft `193e8095b5f1bd32818ca0188dbc6db4971b91ae`
+  names all six omitted terminals in the warning. In plain load the test used
+  **Recover Terminals → Show here** for each omission, confirmed the same pane
+  and process, and read the next distinct input from that pane alone. The
+  recovery trace isolates the bytes received after each test key. An earlier
+  Wayland attempt timed out while waiting for attachment, focus and visible
+  output together. The updated probe records those steps separately.
+- **G-03.** The tested Tab chords stayed in the VTE on the 0.3.0 and 0.4.0
+  candidates. Once the probe explicitly focused the project list, Down and
+  Return moved to the intended terminal and only that terminal received the
+  input. The end-to-end keyboard-only route still awaits D-05(1).
+- **G-04.** On 0.4.0 revision `193e8095b5f1bd32818ca0188dbc6db4971b91ae`,
+  Orca 46.1 spoke the launch targets, the Ended and Detached page tabs, and
+  the Reattach button on X11. Return reattached to the original pane. With GTK
+  running natively in nested GNOME Wayland and Orca's keyboard integration
+  using the outer Xvfb display, the tab state announcements and same-pane
+  Reattach also passed. Orca missed the initial frame and two River Workspace
+  announcements in the nested setup. Speech Dispatcher used ALSA null, and
+  playback and a full keyboard-only operator run remain open.
+
 ## Reproduce the daily-loop rehearsal
 
 Use a fresh private display and the
@@ -80,6 +111,11 @@ PYTHONPATH="$PWD" /usr/bin/python3 tests/acceptance/daily_loop_live.py "$run_roo
 ```
 
 Use `--without-saving` in a second fresh run for the plain-load case.
+Add `--recover-omitted` on a candidate with spec 010. The probe opens
+**View → Recover Terminals**, selects each retained session, chooses a
+destination and presses Return on **Show here**. It verifies the original
+pane and that only the recovered pane receives the next input. Each run
+keeps its own private tmux server and configuration.
 The probe activates real GTK layout menu items and submits the dialogs
 through GTK. It uses the display's keyboard injector for the focus and
 terminal-input checks. A failed proposed row is recorded in the JSON
