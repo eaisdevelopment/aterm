@@ -15,6 +15,9 @@ All notable changes to ATerm are recorded here. The format follows
   release. **Help → About ATerm** shows the version or checkout revision.
 - Document the supported Ubuntu setup, schema 4 configuration, terminal input
   behavior and same-socket upgrade and rollback procedure.
+  [User guide](https://github.com/eaisdevelopment/aterm/blob/v1.0.0/docs/user-guide.md),
+  [compatibility contract](https://github.com/eaisdevelopment/aterm/blob/v1.0.0/docs/stability.md),
+  [recovery guide](https://github.com/eaisdevelopment/aterm/blob/v1.0.0/docs/troubleshooting.md).
 
 ### Changed
 

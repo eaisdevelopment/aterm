@@ -41,10 +41,13 @@ case ${XDG_CONFIG_HOME:-} in
   /*) aterm_profile="$XDG_CONFIG_HOME/aterm" ;;
   *) aterm_profile="$HOME/.config/aterm" ;;
 esac
-aterm_backup=$(mktemp -d "$HOME/aterm-profile.XXXXXX")
-cp -a -- "$aterm_profile" "$aterm_backup/"
-printf '%s\n' "$aterm_backup/aterm"
+aterm_backup=$(mktemp -d "$HOME/aterm-profile.XXXXXX") &&
+  cp -a -- "$aterm_profile/." "$aterm_backup/aterm" &&
+  printf '%s\n' "$aterm_backup/aterm"
 ```
+
+The command prints the backup path after the copy succeeds. If your profile links to files
+outside it, include those files in your backup as well.
 
 Install or launch the newer release on the same socket and check that your terminals reattach.
 The [compatibility contract](stability.md#upgrade-and-rollback) maps source versions to the
