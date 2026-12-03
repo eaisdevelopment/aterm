@@ -92,13 +92,24 @@ operator session, remains open.
   Return moved to the intended terminal and only that terminal received the
   input. The end-to-end keyboard-only route still awaits D-05(1).
 - **G-04.** On 0.4.0 revision `193e8095b5f1bd32818ca0188dbc6db4971b91ae`,
-  Orca 46.1 spoke the launch targets, the Ended and Detached page tabs, and
-  the Reattach button on X11. Return reattached to the original pane. With GTK
-  running natively in nested GNOME Wayland and Orca's keyboard integration
-  using the outer Xvfb display, the tab state announcements and same-pane
-  Reattach also passed. Orca missed the initial frame and two River Workspace
-  announcements in the nested setup. Speech Dispatcher used ALSA null, and
-  playback and a full keyboard-only operator run remain open.
+  Orca 46.1 spoke the initial ATerm frame, both project rows, both launch
+  buttons, the Ended and Detached page tabs, and the Reattach control on
+  X11 and native GTK Wayland. All eight speech checks and 23 technical checks
+  passed on each display. Return on Reattach restored the original pane and
+  process. The probe focused the list explicitly and used the Down key to
+  select the second project.
+
+  The earlier project-name matcher could credit a frame or terminal tab
+  utterance to the project list or launch button. The follow-up ran ATerm's
+  GTK loop in a separate process, waited for the first project's terminal
+  focus to settle, and matched speech to the focused control. For example,
+  “Harbor Workspace 1 Ended” was the list row and “+ in Harbor Workspace push
+  button” was the launch control.
+
+  The native Wayland run used nested GNOME and Orca's keyboard integration
+  used the outer Xvfb display. Speech Dispatcher used ALSA null. Audible
+  playback, the full keyboard-only operator run, and the G-04 decision
+  remain open.
 
 ## Reproduce the daily-loop rehearsal
 
