@@ -366,7 +366,6 @@ class ViewerTab:
         self.scrolled.add(self.text_view)
 
         self.gutter: LineNumberGutter | None = None
-        self.gutter_scroller: Gtk.ScrolledWindow | None = None
         # A persistent line, separate from the transient status label: if the
         # monitor cannot attach, the viewer must say so and keep saying so,
         # because nothing will ever update it (QLT-53).
@@ -378,15 +377,12 @@ class ViewerTab:
         self.watch_warning.set_margin_bottom(6)
         self.watch_warning.hide()
 
-        self.view_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
-        self.view_box.pack_start(self.scrolled, True, True, 0)
-
         # Pack the toolbar even when the initial content is over the edit cap.
         self.widget.pack_start(self.toolbar, False, False, 0)
         self.widget.pack_start(self.warning_label, False, False, 0)
         self.widget.pack_start(self.status_label, False, False, 0)
         self.widget.pack_start(self.watch_warning, False, False, 0)
-        self.widget.pack_start(self.view_box, True, True, 0)
+        self.widget.pack_start(self.scrolled, True, True, 0)
         self.widget.show_all()
         if not self._editable:
             self.toolbar.hide()
@@ -412,30 +408,14 @@ class ViewerTab:
         return self._editable
 
     def show_line_numbers(self) -> bool:
-        return (
-            self.gutter_scroller is not None
-            and self.gutter_scroller.get_visible()
-        )
+        return self.gutter is not None and self.gutter.get_visible()
 
     def set_show_line_numbers(self, show: bool) -> None:
         """Show or hide the number gutter, creating it on first use."""
         if show and self.gutter is None:
-            self.gutter = LineNumberGutter(self.text_view)
-            # A bare TextView demands the height of its whole buffer, which
-            # would stretch the window to the file. A scroller clips it to the
-            # space the layout gives it; the gutter follows the viewer's scroll.
-            self.gutter_scroller = Gtk.ScrolledWindow()
-            self.gutter_scroller.set_policy(
-                Gtk.PolicyType.NEVER, Gtk.PolicyType.EXTERNAL
-            )
-            self.gutter_scroller.add(self.gutter)
-            self.view_box.pack_start(self.gutter_scroller, False, False, 0)
-            self.view_box.reorder_child(self.gutter_scroller, 0)
-            self.gutter_scroller.show_all()
-            self.gutter_scroller.set_no_show_all(True)
-            return
-        if self.gutter_scroller is not None:
-            self.gutter_scroller.set_visible(bool(show))
+            self.gutter = LineNumberGutter(self.text_view, self.scrolled.get_vadjustment())
+        if self.gutter is not None:
+            self.gutter.set_visible(show)
 
     def warning_text(self) -> str:
         return self.warning_label.get_text()
