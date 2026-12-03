@@ -541,7 +541,12 @@ def test_reconnect_announces_once_after_attachment_finishes(tmp_path, monkeypatc
     window = build_test_window(app)
     app.window = window
     messages = []
-    monkeypatch.setattr("aterm.app.announce", lambda _widget, message: messages.append(message))
+
+    def record_announcement(widget, message):
+        if widget is window:
+            messages.append(message)
+
+    monkeypatch.setattr("aterm.app.announce", record_announcement)
     monkeypatch.setattr("aterm.terminal_attachment.TerminalTab.attach", lambda self: None)
     try:
         app.reconciliation.reconcile(Discovery(True, {"aterm_t_a": False}))
