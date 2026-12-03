@@ -9,18 +9,15 @@ import gi
 gi.require_version("Gtk", "3.0")
 
 import pytest
-from gi.repository import GLib, Gtk
+from gi.repository import GLib
+
+from display_marker import needs_display
 
 from aterm import dialogs, layout_editor
 from aterm.config import load_config, save_config
 from aterm.model import AppState, Group, Project, project_path_context
 from aterm.navigator import COL_NAME, Navigator
 from aterm.state import StateStore
-
-
-_initialized = Gtk.init_check()
-_display_available = _initialized[0] if isinstance(_initialized, tuple) else _initialized
-requires_display = pytest.mark.skipif(not _display_available, reason="no display available")
 
 
 @pytest.fixture
@@ -158,7 +155,7 @@ def navigator():
         widget.destroy()
 
 
-@requires_display
+@needs_display
 def test_same_name_rows_show_distinct_parent_directories(tmp_path, project_layout, navigator):
     _, store, _, _, _, _ = project_layout
     other = Project(id="p_2", name="api", path=str(tmp_path / "gateway" / "api"))
@@ -173,7 +170,7 @@ def test_same_name_rows_show_distinct_parent_directories(tmp_path, project_layou
     assert contexts == {"p_1": store.layout.groups[0].projects[0].path, "p_2": other.path}
 
 
-@requires_display
+@needs_display
 def test_tooltip_escapes_the_absolute_project_path(project_layout, navigator):
     _, store, _, _, _, _ = project_layout
     project = store.layout.groups[0].projects[0]

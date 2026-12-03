@@ -8,6 +8,8 @@ from gi.repository import Gtk
 
 from gui_helpers import make_viewer_controller
 
+from display_marker import needs_display
+
 from aterm import dialogs
 from aterm.config import ConfigError, load_config, save_config
 from aterm.layout_editor import LayoutEditor
@@ -15,12 +17,7 @@ from aterm.model import AppState, Group, Project, Terminal, find_project
 from aterm.state import StateStore
 
 
-def _display_available() -> bool:
-    result = Gtk.init_check()
-    return bool(result[0]) if isinstance(result, tuple) else bool(result)
-
-
-pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
+pytestmark = needs_display
 
 
 @pytest.fixture

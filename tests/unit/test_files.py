@@ -7,14 +7,11 @@ gi.require_version("Gtk", "3.0")
 import pytest
 from gi.repository import Gtk
 
+from display_marker import needs_display
+
 from aterm import files
 from aterm.files import FileEntry, FileTree, FileScanError, scan_directory
 from tests.waiting import iterate_gtk, wait_until
-
-
-def _display_available() -> bool:
-    result = Gtk.init_check()
-    return bool(result[0]) if isinstance(result, tuple) else bool(result)
 
 
 class ImmediateFuture:
@@ -86,9 +83,7 @@ def test_scan_missing_directory_raises_a_readable_error(tmp_path):
     assert "missing" in str(excinfo.value)
 
 
-pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
-
-
+@needs_display
 def test_tree_loads_root_entries_on_demand(tmp_path):
     (tmp_path / "dir").mkdir()
     (tmp_path / "file.txt").write_text("x", encoding="utf-8")
@@ -100,6 +95,7 @@ def test_tree_loads_root_entries_on_demand(tmp_path):
     assert _child_names(tree) == ["dir", "file.txt"]
 
 
+@needs_display
 def test_expanding_a_directory_rereads_it_every_time(tmp_path):
     target = tmp_path / "dir"
     target.mkdir()
@@ -120,6 +116,7 @@ def test_expanding_a_directory_rereads_it_every_time(tmp_path):
     assert _child_names(tree, model_iter) == ["first.txt", "second.txt"]
 
 
+@needs_display
 def test_symlinked_directory_is_not_expandable(tmp_path):
     real = tmp_path / "real"
     real.mkdir()
@@ -133,6 +130,7 @@ def test_symlinked_directory_is_not_expandable(tmp_path):
     assert tree.store.iter_has_child(model_iter) is False
 
 
+@needs_display
 def test_activating_a_file_calls_the_opener(tmp_path):
     file_path = tmp_path / "file.txt"
     file_path.write_text("x", encoding="utf-8")
@@ -148,6 +146,7 @@ def test_activating_a_file_calls_the_opener(tmp_path):
     assert opened == [str(file_path)]
 
 
+@needs_display
 def test_root_load_does_not_scan_nested_directories(tmp_path, monkeypatch):
     import aterm.files as files_module
 
@@ -169,6 +168,7 @@ def test_root_load_does_not_scan_nested_directories(tmp_path, monkeypatch):
     assert calls == [str(tmp_path)]
 
 
+@needs_display
 def test_refresh_restores_open_folders_and_selection_without_scanning_siblings(
     tmp_path, monkeypatch
 ):
@@ -226,6 +226,7 @@ def test_refresh_restores_open_folders_and_selection_without_scanning_siblings(
     assert tree.view.get_selection().count_selected_rows() == 0
 
 
+@needs_display
 def test_refresh_restores_the_same_scroll_anchor_after_rows_are_inserted(tmp_path):
     for number in range(80):
         (tmp_path / f"file-{number:02}.txt").touch()
@@ -263,6 +264,7 @@ def test_refresh_restores_the_same_scroll_anchor_after_rows_are_inserted(tmp_pat
         window.destroy()
 
 
+@needs_display
 def test_missing_root_shows_an_error_row(tmp_path):
     tree = FileTree(lambda path: None, submit=_submit)
     tree.set_root(str(tmp_path / "missing"))
@@ -273,6 +275,7 @@ def test_missing_root_shows_an_error_row(tmp_path):
     assert "missing" in names[0]
 
 
+@needs_display
 def test_activating_a_directory_expands_and_never_collapses(tmp_path):
     (tmp_path / "sub").mkdir()
     (tmp_path / "sub" / "file.txt").write_text("x", encoding="utf-8")
@@ -305,6 +308,7 @@ def file_tree_idle_queue(monkeypatch):
     return callbacks
 
 
+@needs_display
 def test_file_tree_caps_large_directories_and_batches_show_all(
     tmp_path, monkeypatch, file_tree_idle_queue
 ):
@@ -339,6 +343,7 @@ def test_file_tree_caps_large_directories_and_batches_show_all(
     assert _child_names(tree) == [entry.name for entry in entries]
 
 
+@needs_display
 def test_batched_file_tree_fill_stops_when_root_changes(
     tmp_path, monkeypatch, file_tree_idle_queue
 ):
@@ -363,6 +368,7 @@ def test_batched_file_tree_fill_stops_when_root_changes(
     assert not file_tree_idle_queue
 
 
+@needs_display
 def test_switching_during_restore_preserves_unloaded_expansions(
     tmp_path, file_tree_idle_queue
 ):

@@ -12,6 +12,8 @@ from gi.repository import Gtk
 
 from gui_helpers import make_viewer_controller
 
+from display_marker import needs_display
+
 from aterm import dialogs
 from aterm.config import ConfigError, load_config, save_config
 from aterm.layout_editor import LayoutEditor
@@ -20,11 +22,7 @@ from aterm.state import StateStore
 from aterm.terminal_close import TerminalClose
 
 
-_display = Gtk.init_check()
-pytestmark = pytest.mark.skipif(
-    not (_display[0] if isinstance(_display, tuple) else _display),
-    reason="no display available",
-)
+pytestmark = needs_display
 
 
 class FakeTab:

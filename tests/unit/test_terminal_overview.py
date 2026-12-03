@@ -9,6 +9,8 @@ import pytest
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk
 
+from display_marker import needs_display
+
 from aterm import dialogs
 from aterm.config import ConfigError, load_config, save_config
 from aterm.marked import MarksController
@@ -21,11 +23,7 @@ from aterm.terminal_overview import TerminalOverview
 from aterm.workspace import Workspace
 
 
-_display = Gtk.init_check()
-pytestmark = pytest.mark.skipif(
-    not (_display[0] if isinstance(_display, tuple) else _display),
-    reason="no display available",
-)
+pytestmark = needs_display
 
 
 @pytest.fixture

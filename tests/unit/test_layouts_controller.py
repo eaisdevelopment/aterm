@@ -11,6 +11,8 @@ gi.require_version("Gtk", "3.0")
 import pytest
 from gi.repository import Gtk
 
+from display_marker import needs_display
+
 from aterm import dialogs, layouts_controller as layouts_module
 from aterm.config import ConfigError, load_config, save_config
 from aterm.layouts_controller import LayoutsController
@@ -24,9 +26,6 @@ from aterm.tmux import Discovery
 
 @pytest.fixture
 def workspace():
-    result = Gtk.init_check()
-    if not (result[0] if isinstance(result, tuple) else result):
-        pytest.skip("no display available")
     widget = Workspace()
     try:
         yield widget
@@ -131,6 +130,7 @@ def test_save_current_set_writes_a_named_set(tmp_path):
     assert [item.name for item in list_sets(fixture.config_path)] == ["Work"]
 
 
+@needs_display
 def test_load_named_set_replaces_metadata_and_resets_tabs(tmp_path, monkeypatch, workspace):
     fixture = LayoutFixture(tmp_path, workspace=workspace)
     project = fixture.state.groups[0].projects[0]
@@ -234,6 +234,7 @@ def test_a_stale_load_discovery_cannot_replace_the_current_layout(tmp_path, monk
     assert fixture.store.operation is None
 
 
+@needs_display
 def test_layout_load_over_capacity_keeps_current_tabs_and_disk_state(tmp_path, monkeypatch, workspace):
     state = _state()
     project = state.groups[0].projects[0]
@@ -280,6 +281,7 @@ def test_saved_layout_is_only_a_hint_for_sessions_without_ownership(tmp_path, mo
     assert notices and "Recover Terminals" in notices[0]
 
 
+@needs_display
 def test_load_failure_leaves_the_current_layout_untouched(
     tmp_path, monkeypatch, workspace
 ):
@@ -362,6 +364,7 @@ def _layouts_with_dirty_editors(tmp_path, workspace):
     return fixture, tabs
 
 
+@needs_display
 def test_loading_a_set_prompts_for_every_unsaved_edit(tmp_path, monkeypatch, workspace):
     fixture, tabs = _layouts_with_dirty_editors(tmp_path, workspace)
     saved = save_set(fixture.config_path, "Other", _state("New", "p_9", "/tmp/nine"))
@@ -392,6 +395,7 @@ def test_loading_a_set_prompts_for_every_unsaved_edit(tmp_path, monkeypatch, wor
     ] == ["One", "Two"]
 
 
+@needs_display
 def test_discarding_every_edit_lets_the_set_load(tmp_path, monkeypatch, workspace):
     fixture, tabs = _layouts_with_dirty_editors(tmp_path, workspace)
     saved = save_set(fixture.config_path, "Other", _state("New", "p_9", "/tmp/nine"))
@@ -416,6 +420,7 @@ def test_discarding_every_edit_lets_the_set_load(tmp_path, monkeypatch, workspac
             assert handle.read() == "saved\n"
 
 
+@needs_display
 def test_a_failed_save_keeps_the_current_layout(tmp_path, monkeypatch, workspace):
     fixture, tabs = _layouts_with_dirty_editors(tmp_path, workspace)
     saved = save_set(fixture.config_path, "Other", _state("New", "p_9", "/tmp/nine"))

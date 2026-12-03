@@ -5,10 +5,11 @@ import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Vte", "2.91")
 
-import pytest
 from gi.repository import Gtk
 
 from gui_helpers import build_test_window
+from display_marker import needs_display
+
 from tests.waiting import iterate_gtk, visible_dialog, wait_until
 
 from aterm import dialogs
@@ -18,12 +19,7 @@ from aterm.dialogs import about_details, close_all_sessions_text
 from aterm.model import AppState, Group, Project, Terminal
 
 
-def _display_available() -> bool:
-    result = Gtk.init_check()
-    return isinstance(result, tuple) and bool(result[0]) or bool(result)
-
-
-pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
+pytestmark = needs_display
 
 
 def _app(tmp_path):

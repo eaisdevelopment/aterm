@@ -3,6 +3,8 @@ from unittest.mock import Mock
 
 import pytest
 
+from display_marker import needs_display
+
 from tests.waiting import iterate_gtk, wait_until
 
 from aterm.windowstate import (
@@ -72,10 +74,6 @@ def window_factory():
     gi.require_version("Gtk", "3.0")
     from gi.repository import Gtk
 
-    result = Gtk.init_check()
-    available = bool(result[0]) if isinstance(result, tuple) else bool(result)
-    if not available:
-        pytest.skip("no display available")
 
     windows = []
 
@@ -90,6 +88,7 @@ def window_factory():
         window.destroy()
 
 
+@needs_display
 def test_immediate_close_saves_the_resize_before_the_debounce(
     tmp_path, monkeypatch, window_factory,
 ):
@@ -122,6 +121,7 @@ def test_immediate_close_saves_the_resize_before_the_debounce(
     assert reopened.get_size() == (saved.width, saved.height)
 
 
+@needs_display
 def test_configured_size_is_saved_while_the_window_is_open(tmp_path, window_factory):
     from aterm.window_geometry import WindowGeometryTracker
 

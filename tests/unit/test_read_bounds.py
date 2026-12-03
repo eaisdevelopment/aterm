@@ -12,6 +12,8 @@ gi.require_version("Vte", "2.91")
 
 import pytest
 
+from display_marker import needs_display
+
 from aterm import viewer
 
 
@@ -36,6 +38,7 @@ def test_no_read_requests_more_than_the_cap_plus_one(tmp_path, monkeypatch):
     assert max(asked) <= 65, f"asked for {max(asked)} bytes, cap + 1 is 65"
 
 
+@needs_display
 def test_undo_keeps_nothing_when_one_snapshot_exceeds_the_budget(tmp_path, monkeypatch):
     path = tmp_path / "notes.txt"
     text = "0123456789abcdef\n"  # 17 bytes, above the 8-byte budget below
@@ -103,6 +106,7 @@ def test_a_file_that_grows_past_the_cap_is_refused_even_with_short_reads(
     assert "too large" in str(info.value)
 
 
+@needs_display
 def test_undo_and_redo_together_stay_within_the_budget(tmp_path, monkeypatch):
     """The byte budget covers undo AND redo; redo used to keep unbounded text."""
     path = tmp_path / "notes.txt"
@@ -164,6 +168,7 @@ def test_a_4_mib_file_survives_short_reads_with_every_request_within_budget(
         read_so_far += returned
 
 
+@needs_display
 def test_a_reload_clears_the_byte_counts_with_the_entries(tmp_path, monkeypatch):
     """Stale counts from before a reload must not evict the first new snapshot."""
     monkeypatch.setattr(viewer, "UNDO_BYTES_LIMIT", 14)
@@ -183,6 +188,7 @@ def test_a_reload_clears_the_byte_counts_with_the_entries(tmp_path, monkeypatch)
         tab.destroy()
 
 
+@needs_display
 def test_redo_pruning_drops_the_farthest_future_not_the_next_state(
     tmp_path, monkeypatch
 ):

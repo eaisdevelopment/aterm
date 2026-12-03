@@ -11,6 +11,8 @@ import pytest
 from gi.repository import Gio, GLib, Gtk
 
 from gui_helpers import build_test_window, wait_for_listed_file
+from display_marker import needs_display
+
 from tests.waiting import iterate_gtk, wait_until
 
 from aterm import dialogs
@@ -25,13 +27,7 @@ from aterm.sets import save_set
 from aterm.viewer import ViewerTab
 
 
-def _display_available() -> bool:
-    # PyGObject 3.48 binds Gtk.init_check() as (initialized, argv).
-    result = Gtk.init_check()
-    return bool(result[0]) if isinstance(result, tuple) else bool(result)
-
-
-pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
+pytestmark = needs_display
 
 
 def test_application_id_is_valid_and_handles_command_line():

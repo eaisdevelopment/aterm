@@ -19,6 +19,8 @@ import pytest
 from gi.repository import Gtk
 
 from gui_helpers import build_test_window
+from display_marker import needs_display
+
 from tests.waiting import iterate_gtk, visible_dialog, wait_until
 
 from aterm import app as app_module
@@ -31,12 +33,7 @@ from aterm.sets import SetError
 from aterm.tmux import CommandResult, Discovery, SessionIdentity
 
 
-def _display_available() -> bool:
-    result = Gtk.init_check()
-    return bool(result[0]) if isinstance(result, tuple) else bool(result)
-
-
-pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
+pytestmark = needs_display
 
 
 class _UnknownTab:

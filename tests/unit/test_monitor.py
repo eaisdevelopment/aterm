@@ -12,6 +12,8 @@ import pytest
 
 from monitor_probe import REASON, host_delivers_monitor_events
 from gi.repository import Gdk, Gio, GLib, Gtk
+from display_marker import needs_display
+
 from tests.waiting import iterate_gtk, wait_until
 
 from aterm import viewer
@@ -24,11 +26,6 @@ from aterm.viewer import (
     read_text_file,
     read_text_snapshot,
 )
-
-
-def _display_available() -> bool:
-    result = Gtk.init_check()
-    return bool(result[0]) if isinstance(result, tuple) else bool(result)
 
 
 def _pump(milliseconds=300):
@@ -130,8 +127,6 @@ def test_debouncer_starts_immediately_and_pending_changes_cannot_postpone_it(mon
     assert calls == [10.0, 10.5]
 
 
-pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
-
 # QLT-53: the reload tests need the host to deliver file-monitor events.
 monitor_gate = pytest.mark.skipif(
     not host_delivers_monitor_events(), reason=REASON
@@ -139,6 +134,7 @@ monitor_gate = pytest.mark.skipif(
 
 
 @monitor_gate
+@needs_display
 def test_viewer_reloads_an_in_place_change(tmp_path):
     path = tmp_path / "file.txt"
     path.write_text("one", encoding="utf-8")
@@ -152,6 +148,7 @@ def test_viewer_reloads_an_in_place_change(tmp_path):
         tab.destroy()
 
 
+@needs_display
 def test_reload_completion_runs_while_background_layout_is_pending(tmp_path):
     path = tmp_path / "file.txt"
     path.write_text("first\n", encoding="utf-8")
@@ -170,6 +167,7 @@ def test_reload_completion_runs_while_background_layout_is_pending(tmp_path):
 
 
 @monitor_gate
+@needs_display
 def test_viewer_reloads_after_atomic_replacement(tmp_path):
     path = tmp_path / "file.txt"
     path.write_text("one", encoding="utf-8")
@@ -185,6 +183,7 @@ def test_viewer_reloads_after_atomic_replacement(tmp_path):
 
 
 @monitor_gate
+@needs_display
 def test_continuous_writes_reload_during_the_burst_and_keep_the_cursor(tmp_path, monkeypatch):
     path = tmp_path / "file.txt"
     body = "first\nsecond line\n"
@@ -224,6 +223,7 @@ def test_continuous_writes_reload_during_the_burst_and_keep_the_cursor(tmp_path,
 
 
 @monitor_gate
+@needs_display
 def test_failed_viewer_promotes_when_the_file_becomes_empty_text(tmp_path):
     path = tmp_path / "file.txt"
     path.write_bytes(b"\x00")
@@ -238,6 +238,7 @@ def test_failed_viewer_promotes_when_the_file_becomes_empty_text(tmp_path):
         tab.destroy()
 
 
+@needs_display
 def test_identical_bytes_do_not_replace_the_buffer(tmp_path):
     path = tmp_path / "file.txt"
     path.write_text("same", encoding="utf-8")
@@ -253,6 +254,7 @@ def test_identical_bytes_do_not_replace_the_buffer(tmp_path):
         tab.destroy()
 
 
+@needs_display
 def test_closing_the_viewer_stops_monitoring(tmp_path):
     path = tmp_path / "file.txt"
     path.write_text("one", encoding="utf-8")
@@ -264,6 +266,7 @@ def test_closing_the_viewer_stops_monitoring(tmp_path):
     assert tab.reload_count == initial
 
 
+@needs_display
 def test_cancelled_reload_ignores_a_late_result(tmp_path, monkeypatch):
     path = tmp_path / "file.txt"
     path.write_text("one", encoding="utf-8")
@@ -284,6 +287,7 @@ def test_cancelled_reload_ignores_a_late_result(tmp_path, monkeypatch):
         tab.destroy()
 
 
+@needs_display
 def test_reload_refuses_a_fifo_and_recovers_after_it_is_replaced(tmp_path):
     path = tmp_path / "file.txt"
     path.write_text("one", encoding="utf-8")
@@ -304,6 +308,7 @@ def test_reload_refuses_a_fifo_and_recovers_after_it_is_replaced(tmp_path):
         tab.destroy()
 
 
+@needs_display
 def test_reload_can_discard_edits_when_disk_bytes_are_unchanged(tmp_path):
     path = tmp_path / "file.txt"
     path.write_text("one", encoding="utf-8")
@@ -319,6 +324,7 @@ def test_reload_can_discard_edits_when_disk_bytes_are_unchanged(tmp_path):
         tab.destroy()
 
 
+@needs_display
 def test_append_inserts_only_the_utf8_tail_and_keeps_the_viewport_and_selection(tmp_path):
     content = "héllo world\n" * 200
     path = tmp_path / "growing.txt"
@@ -369,6 +375,7 @@ def test_append_inserts_only_the_utf8_tail_and_keeps_the_viewport_and_selection(
         window.destroy()
 
 
+@needs_display
 def test_verified_disk_append_keeps_unsaved_edits_until_discard(tmp_path):
     path = tmp_path / "growing.txt"
     path.write_text("one\n", encoding="utf-8")
@@ -390,6 +397,7 @@ def test_verified_disk_append_keeps_unsaved_edits_until_discard(tmp_path):
         tab.destroy()
 
 
+@needs_display
 def test_an_append_crosses_the_edit_limit_using_bytes_not_characters(tmp_path, monkeypatch):
     monkeypatch.setattr(viewer, "EDIT_CAP_BYTES", 8)
     path = tmp_path / "growing.txt"
@@ -408,6 +416,7 @@ def test_an_append_crosses_the_edit_limit_using_bytes_not_characters(tmp_path, m
         tab.destroy()
 
 
+@needs_display
 def test_sibling_event_skips_path_resolution(tmp_path, monkeypatch):
     path = tmp_path / "open.txt"
     path.write_text("one", encoding="utf-8")
@@ -431,6 +440,7 @@ def test_sibling_event_skips_path_resolution(tmp_path, monkeypatch):
 
 
 @monitor_gate
+@needs_display
 def test_reload_updates_the_watch_when_a_link_points_at_a_different_file(tmp_path):
     old = tmp_path / "old.txt"
     new = tmp_path / "new.txt"
