@@ -84,7 +84,6 @@ from aterm.tmux import (  # noqa: E402
     discover_recovery_sessions,
     discover_sessions,
     ensure_server_options,
-    classify_session_probe,
     has_session_argv,
     pane_mode_argv,
     is_no_server,
