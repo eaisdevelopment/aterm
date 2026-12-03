@@ -369,10 +369,12 @@ def main() -> None:
                     def program_value(fmt: str) -> str:
                         return pane_value(fmt, fixture)
 
+                    # htop can enable mouse reporting before its first process table
+                    # is drawn. Wait for the visible marker before testing wheel input.
                     rendered = until(lambda: (
                         trace.is_file() and program_value("#{mouse_any_flag}") == "1"
                         and marker in (program_tab._vte.get_text_format(Vte.Format.TEXT) or "")
-                    ))
+                    ), duration=12.0)
                     check(f"wheel.{name}-ready", rendered,
                           mouse=program_value("#{mouse_any_flag}"),
                           screen=(program_tab._vte.get_text_format(Vte.Format.TEXT) or "")[-250:]
