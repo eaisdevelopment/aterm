@@ -106,6 +106,7 @@ from aterm.tmux import (  # noqa: E402
     session_gone,
     verify_recovery_session,
 )
+from aterm.version import runtime_version  # noqa: E402
 from aterm.viewer_controller import ViewerController  # noqa: E402
 from aterm.workspace import Workspace  # noqa: E402
 
@@ -169,6 +170,7 @@ class AtermApplication(Gtk.Application):
         # a slow file read (STB-06, the rest of SESS-03).
         self.sessions = SessionService()
         self.file_runner = AsyncRunner(max_workers=2)
+        self._about_version: Future | None = None
         self.navigator = Navigator(
             self.on_project_selected, on_show_grid=self.show_group_grid
         )
@@ -1705,8 +1707,24 @@ class AtermApplication(Gtk.Application):
         dialog.set_website(details["website"])
         dialog.set_license(details["license"])
         dialog.set_authors(["Essential AI Solutions LTD"])
-        dialog.run()
-        dialog.destroy()
+        if self._about_version is None:
+            self._about_version = self.file_runner.submit_callable(runtime_version)
+
+        dialog_open = True
+
+        def show_version(result: Future) -> bool:
+            if dialog_open and not result.cancelled():
+                dialog.set_version(result.result())
+            return GLib.SOURCE_REMOVE
+
+        self._about_version.add_done_callback(
+            lambda completed: GLib.idle_add(show_version, completed)
+        )
+        try:
+            dialog.run()
+        finally:
+            dialog_open = False
+            dialog.destroy()
 
     def _owned_terminals(self):
         return owned_terminals(self.state)

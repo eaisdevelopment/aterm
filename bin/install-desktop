@@ -1,16 +1,20 @@
 #!/usr/bin/python3
 """Install the ATerm desktop entry for the current user.
 
-Renders ``packaging/aterm.desktop.in`` with this checkout's path, installs it
+Renders ``packaging/aterm.desktop.in`` with a checkout or released tag path, installs it
 under ``$XDG_DATA_HOME/applications`` (default ``~/.local/share/applications``),
 validates it when ``desktop-file-validate`` is available, and refreshes the
 desktop database when ``update-desktop-database`` is available.
 """
 
+import argparse
+import errno
 import os
+import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 from pathlib import Path
 
@@ -19,6 +23,8 @@ TEMPLATE_NAME = "aterm.desktop.in"
 # must be named after the GtkApplication id, not after the program.
 ENTRY_NAME = "io.github.aterm.Aterm.desktop"
 ICON_NAME = "aterm.png"
+VERSION_MARKER = "_version.txt"
+RELEASE_TAG = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
 ICON_SIZES = (16, 24, 32, 48, 64, 128, 256, 512)
 
 
@@ -28,7 +34,7 @@ def repo_root() -> Path:
 
 def data_home() -> Path:
     value = os.environ.get("XDG_DATA_HOME")
-    return Path(value) if value else Path.home() / ".local" / "share"
+    return Path(value).absolute() if value else Path.home() / ".local" / "share"
 
 
 def applications_dir() -> Path:
@@ -40,30 +46,101 @@ def theme_dir() -> Path:
 
 
 def render(template: str, root: Path) -> str:
-    return template.replace("@REPO@", str(root))
+    """Render the launcher's path as one desktop Exec argument."""
+    program = str(root / "bin" / "aterm")
+    argument = program.replace("%", "%%")
+    if not re.fullmatch(r"[a-zA-Z0-9_./%+-]+", argument):
+        quoted = re.sub(r'(["`$\\])', r'\\\1', argument)
+        value = quoted.replace("\\", "\\\\")
+        value = value.replace("\n", "\\n").replace("\t", "\\t").replace("\r", "\\r")
+        argument = f'"{value}"'
+    # Exec forbids equals signs in the program name. GIO also resolves
+    # the program before expanding percent escapes. Use the shell script
+    # as an argument in both cases.
+    command = f"/bin/sh {argument}" if any(char in program for char in "=%") else argument
+    return template.replace("@REPO@/bin/aterm", command)
 
 
 def install(text: str, target_dir: Path) -> Path:
+    """Validate a staged entry before replacing the current launcher."""
     target_dir.mkdir(parents=True, exist_ok=True)
     target = target_dir / ENTRY_NAME
-    fd, temporary = tempfile.mkstemp(
-        prefix=".aterm.desktop.", suffix=".tmp", dir=str(target_dir)
-    )
-    tmp_path = Path(temporary)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+    with tempfile.TemporaryDirectory(prefix=".aterm-desktop-", dir=target_dir) as directory:
+        staged = Path(directory) / ENTRY_NAME
+        with staged.open("w", encoding="utf-8") as handle:
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
-        os.chmod(tmp_path, 0o644)
-        os.replace(tmp_path, target)
-    except Exception:
-        try:
-            tmp_path.unlink()
-        except OSError:
-            pass
-        raise
+        staged.chmod(0o644)
+        validator = shutil.which("desktop-file-validate")
+        if validator is None:
+            print("desktop-file-validate not found; skipped validation", file=sys.stderr)
+        else:
+            result = subprocess.run([validator, str(staged)], capture_output=True, text=True)
+            if result.returncode:
+                details = (result.stderr or result.stdout).strip()
+                raise ValueError(f"desktop entry failed validation: {details}")
+        staged.replace(target)
     return target
+
+
+def _git(root: Path, *args: str) -> str:
+    """Run Git against this checkout, including when launched from a Git hook."""
+    environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    result = subprocess.run(
+        ["git", "-C", str(root), *args], capture_output=True, text=True, timeout=60,
+        env=environment,
+    )
+    if result.returncode:
+        raise ValueError(result.stderr.strip() or "git exited unsuccessfully")
+    return result.stdout.strip()
+
+
+def _verify_export(root: Path, marker: str) -> None:
+    if root.is_symlink() or (root / VERSION_MARKER).is_symlink():
+        raise ValueError(f"release location contains a symbolic link: {root}")
+    if (root / VERSION_MARKER).read_text(encoding="ascii") != marker:
+        raise ValueError(f"the existing export belongs to a different tagged commit: {root}")
+    launcher = root / "bin" / "aterm"
+    if not launcher.is_file() or not os.access(launcher, os.X_OK):
+        raise ValueError(f"the release export is missing an executable launcher: {root}")
+    if not (root / "packaging" / TEMPLATE_NAME).is_file():
+        raise ValueError(f"the release export is missing the desktop template: {root}")
+
+
+def release_export(checkout: Path, tag: str) -> Path:
+    """Publish a complete tag export beside any other installed releases."""
+    if not RELEASE_TAG.fullmatch(tag):
+        raise ValueError("use an exact release tag such as v0.2.2")
+    try:
+        revision = _git(checkout, "rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}")
+    except ValueError as exc:
+        raise ValueError(f"release tag {tag} was not found in this checkout") from exc
+    marker = f"{tag[1:]}\n{revision}\n"
+    destination = data_home() / "aterm" / tag
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if destination.exists() or destination.is_symlink():
+        _verify_export(destination, marker)
+        return destination
+
+    with tempfile.TemporaryDirectory(prefix=".aterm-export-", dir=destination.parent) as directory:
+        stage = Path(directory)
+        source = stage / "release.tar"
+        _git(checkout, "archive", "--format=tar", "-o", str(source), revision)
+        payload = stage / "release"
+        payload.mkdir()
+        with tarfile.open(source, "r:") as archive:
+            archive.extractall(payload, filter="data")
+        with (payload / VERSION_MARKER).open("x", encoding="ascii") as handle:
+            handle.write(marker)
+        _verify_export(payload, marker)
+        try:
+            payload.rename(destination)
+        except OSError as exc:
+            if exc.errno not in (errno.EEXIST, errno.ENOTEMPTY):
+                raise
+            _verify_export(destination, marker)
+    return destination
 
 
 def install_icons(icons_source: Path) -> list[Path]:
@@ -96,7 +173,17 @@ def install_icons(icons_source: Path) -> list[Path]:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--tag", help="Install a pinned copy of a local release tag (vX.Y.Z)")
+    args = parser.parse_args()
     root = repo_root()
+    if args.tag is not None:
+        try:
+            root = release_export(root, args.tag)
+        except (OSError, ValueError, tarfile.TarError, subprocess.TimeoutExpired) as exc:
+            print(f"cannot install release {args.tag}: {exc}", file=sys.stderr)
+            return 1
+
     template_path = root / "packaging" / TEMPLATE_NAME
     try:
         template = template_path.read_text(encoding="utf-8")
@@ -105,31 +192,6 @@ def main() -> int:
         return 1
 
     target_dir = applications_dir()
-    try:
-        target = install(render(template, root), target_dir)
-    except OSError as exc:
-        print(f"cannot install desktop entry in {target_dir}: {exc}", file=sys.stderr)
-        return 1
-
-    validator = shutil.which("desktop-file-validate")
-    if validator is None:
-        print("desktop-file-validate not found; skipped validation", file=sys.stderr)
-    else:
-        result = subprocess.run(
-            [validator, str(target)], capture_output=True, text=True
-        )
-        if result.returncode != 0:
-            try:
-                target.unlink()
-            except OSError:
-                pass
-            details = (result.stderr or result.stdout).strip()
-            print(
-                f"desktop entry failed validation and was not installed: {details}",
-                file=sys.stderr,
-            )
-            return 1
-
     icons_source = root / "packaging" / "icons"
     try:
         installed_icons = install_icons(icons_source)
@@ -138,6 +200,12 @@ def main() -> int:
         return 1
     if not installed_icons:
         print(f"warning: no icons found in {icons_source}", file=sys.stderr)
+
+    try:
+        target = install(render(template, root), target_dir)
+    except (OSError, ValueError) as exc:
+        print(f"cannot install desktop entry in {target_dir}: {exc}", file=sys.stderr)
+        return 1
 
     updater = shutil.which("update-desktop-database")
     if updater is None:

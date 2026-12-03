@@ -1,7 +1,13 @@
+import os
 import re
+import shutil
 import stat
 import subprocess
 from pathlib import Path
+
+import pytest
+
+from tests.waiting import wait_until
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "bin" / "install-desktop"
@@ -84,8 +90,12 @@ def test_installer_renders_repo_path_and_runs_desktop_tools(tmp_path):
     assert "@REPO@" not in entry
     assert "Exec=%s/bin/aterm" % REPO in entry
     calls = log.read_text(encoding="utf-8").splitlines()
-    assert str(_installed(tmp_path)) in calls
-    assert str(_installed(tmp_path).parent) in calls
+    validated = Path(calls[0])
+    target = _installed(tmp_path)
+    assert validated.name == target.name
+    assert validated.parent.parent == target.parent
+    assert validated != target
+    assert str(target.parent) in calls
 
 
 def test_entry_and_installed_icons_share_one_icon_name(tmp_path):
@@ -154,3 +164,116 @@ def test_reinstall_replaces_the_entry(tmp_path):
 
     assert result.returncode == 0, result.stderr
     assert "stale" not in target.read_text(encoding="utf-8")
+
+
+def test_validation_failure_preserves_previous_desktop_entry(tmp_path):
+    fakebin = tmp_path / "bin"
+    fakebin.mkdir()
+    _tool(fakebin, "desktop-file-validate", tmp_path / "calls.log", exit_code=1)
+    target = _installed(tmp_path)
+    target.parent.mkdir(parents=True)
+    target.write_text("previous desktop launcher", encoding="utf-8")
+
+    result = _run(tmp_path, fakebin)
+
+    assert result.returncode != 0
+    assert target.read_text(encoding="utf-8") == "previous desktop launcher"
+
+
+@pytest.fixture
+def tagged_checkout(tmp_path):
+    """Create a real local tag with an executable desktop launcher."""
+    git = shutil.which("git")
+    if not git:
+        pytest.skip("git is needed to export a tag")
+    checkout = tmp_path / "working checkout"
+    (checkout / "bin").mkdir(parents=True)
+    (checkout / "packaging").mkdir()
+    shutil.copy2(SCRIPT, checkout / "bin" / SCRIPT.name)
+    shutil.copy2(REPO / "packaging" / "aterm.desktop.in", checkout / "packaging")
+    launcher = checkout / "bin" / "aterm"
+    launcher.write_text('#!/bin/sh\ncat "$(dirname -- "$0")/../payload" > "$RECORD"\n')
+    launcher.chmod(0o755)
+    (checkout / "payload").write_text("release payload")
+
+    def in_repo(*args):
+        return subprocess.check_output(
+            [git, "-C", str(checkout), *args], text=True, timeout=20
+        ).strip()
+
+    in_repo("init", "--quiet")
+    in_repo("config", "user.name", "ATerm installer test")
+    in_repo("config", "user.email", "aterm@example.invalid")
+    in_repo("add", ".")
+    in_repo("commit", "-qm", "Release")
+    in_repo("tag", "v0.2.2")
+    return checkout, in_repo
+
+
+def _install_tag(checkout: Path, environment: dict, tag: str):
+    return subprocess.run(
+        [str(checkout / "bin" / SCRIPT.name), "--tag", tag],
+        env=environment, text=True, capture_output=True, timeout=20,
+    )
+
+
+def test_tagged_desktop_launch_stays_pinned_after_checkout_edit(tmp_path, tagged_checkout):
+    checkout, git = tagged_checkout
+    data_home = tmp_path / "installed copy % ready"
+    record = tmp_path / "launched"
+    environment = _env(tmp_path, Path(os.defpath)) | {
+        "XDG_DATA_HOME": str(data_home), "RECORD": str(record),
+    }
+    result = _install_tag(checkout, environment, "v0.2.2")
+    assert result.returncode == 0, result.stderr
+    export = data_home / "aterm" / "v0.2.2"
+    assert (export / "_version.txt").read_text() == f"0.2.2\n{git('rev-parse', 'HEAD')}\n"
+    assert not (checkout / "_version.txt").exists()
+    assert not (export / ".git").exists()
+
+    (checkout / "payload").write_text("working copy was edited")
+    result = _install_tag(checkout, environment, "v0.2.2")
+    assert result.returncode == 0, result.stderr
+    assert (export / "payload").read_text() == "release payload"
+    desktop = data_home / "applications" / "io.github.aterm.Aterm.desktop"
+    gio = shutil.which("gio")
+    if not gio:
+        pytest.skip("gio is needed to launch the desktop entry")
+    result = subprocess.run([gio, "launch", str(desktop)], env=environment,
+                            text=True, capture_output=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    assert wait_until(
+        lambda: record.exists() and record.read_text() == "release payload", timeout=5
+    )
+
+
+def test_installing_a_moved_tag_preserves_its_previous_export(tmp_path, tagged_checkout):
+    checkout, git = tagged_checkout
+    environment = _env(tmp_path, Path(os.defpath))
+    result = _install_tag(checkout, environment, "v0.2.2")
+    assert result.returncode == 0, result.stderr
+    desktop = _installed(tmp_path)
+    previous = desktop.read_bytes()
+
+    (checkout / "payload").write_text("replacement payload")
+    git("commit", "-qam", "Different release")
+    git("tag", "--force", "v0.2.2")
+    result = _install_tag(checkout, environment, "v0.2.2")
+    assert result.returncode == 1
+    assert "different tagged commit" in result.stderr
+    assert desktop.read_bytes() == previous
+    assert (tmp_path / "data" / "aterm" / "v0.2.2" / "payload").read_text() == "release payload"
+
+
+def test_bad_tags_leave_the_current_launcher_intact(tmp_path, tagged_checkout):
+    checkout, _git = tagged_checkout
+    environment = _env(tmp_path, Path(os.defpath))
+    result = _install_tag(checkout, environment, "v0.2.2")
+    assert result.returncode == 0, result.stderr
+    previous = _installed(tmp_path).read_bytes()
+
+    for tag in ("v99.1.2", "../v0.2.2"):
+        result = _install_tag(checkout, environment, tag)
+        assert result.returncode == 1, result.stderr
+        assert _installed(tmp_path).read_bytes() == previous
+    assert [path.name for path in (tmp_path / "data" / "aterm").iterdir()] == ["v0.2.2"]
