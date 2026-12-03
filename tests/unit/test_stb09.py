@@ -6,6 +6,8 @@ import json
 
 import pytest
 
+from display_marker import needs_display
+
 from aterm.sets import SetError, list_sets, save_set
 from aterm.tabmenu import SAVE_AS, actions_for
 from aterm.model import AppState, Group, Project
@@ -107,6 +109,7 @@ def test_a_config_nested_too_deeply_is_a_config_error_not_a_crash(tmp_path):
         load_config(path)
 
 
+@needs_display
 def test_save_as_after_a_deletion_writes_the_new_file_and_follows_it(tmp_path):
     """The real path, not the menu text: save refuses, save_as rescues (STB-09)."""
     from aterm.viewer import SaveError, ViewerTab
