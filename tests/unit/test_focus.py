@@ -23,7 +23,6 @@ from tests.waiting import iterate_gtk, wait_until
 from aterm.app import create_application
 from aterm.config import save_config
 from aterm.model import AppState, Group, Project, Terminal
-from aterm.terminal import TerminalTab
 
 
 def _display_available() -> bool:
@@ -158,7 +157,7 @@ def test_a_background_reattach_does_not_move_the_focused_widget(tmp_path):
 
     # Retrying a tab in that background project is a choice inside its own
     # project, not a move of the visible one.
-    app._show_unknown_terminal(p2, p2.terminals[0]) if p2.terminals else None
+    app.attachment.show_unknown(p2, p2.terminals[0]) if p2.terminals else None
     _pump()
     assert app.workspace.visible_project_id() == p1.id
 
@@ -216,9 +215,9 @@ def test_attaching_while_the_grid_is_open_focuses_the_grid(tmp_path, monkeypatch
     monkeypatch.setattr(
         app.workspace, "focus_grid_available", lambda tab=None: focused.append(tab)
     )
-    monkeypatch.setattr("aterm.app.TerminalTab", _FakeTerminalTab)
+    monkeypatch.setattr("aterm.terminal_attachment.TerminalTab", _FakeTerminalTab)
 
-    app._attach_terminal(project, terminal)
+    app.attachment.attach(project, terminal)
 
     assert focused and focused[0].terminal.id == "t_new"
 

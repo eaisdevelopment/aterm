@@ -207,3 +207,13 @@ def test_query_processes_walks_the_pane_tree(monkeypatch):
     monkeypatch.setattr(terminal_close, "run_metadata", lambda _argv: next(responses))
 
     assert query_terminal_processes("/usr/bin/true", "aterm_t_1") == ["bash", "sleep"]
+
+
+def test_ended_record_can_be_removed_without_a_tmux_command(close):
+    close.path = None
+    close.controller.start(close.terminal.id)
+
+    assert close.confirmations == [("Build", "aterm_t_1", [], False)]
+    assert close.jobs == []
+    assert not _record_in_config(close)
+    close.workspace.remove_terminal.assert_called_once_with("p_1", "t_1")
