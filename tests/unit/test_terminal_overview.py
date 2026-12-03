@@ -6,6 +6,8 @@ import pytest
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk
 
+from display_marker import needs_display
+
 from aterm.app import create_application
 from aterm.model import AppState, Group, Project, Terminal
 from aterm.navigator import COL_STATUS_SUMMARY
@@ -13,11 +15,7 @@ from aterm.state import TerminalState
 from aterm.terminal import TerminalTab
 
 
-_display = Gtk.init_check()
-pytestmark = pytest.mark.skipif(
-    not (_display[0] if isinstance(_display, tuple) else _display),
-    reason="no display available",
-)
+pytestmark = needs_display
 
 
 @pytest.fixture
