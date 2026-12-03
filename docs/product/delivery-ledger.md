@@ -198,3 +198,5 @@ writers and the same-build restart pass on both displays. [1.0 integration draft
 ## Follow-on workflow work
 
 After the ATerm 1.0 delivery goal, integrate [JevMCP](https://github.com/eaisdevelopment/jevmcp) into the PDLC and SDLC runbooks. Set project scope and adopt it in task review, spec drift, code audit and CI triage.
+
+After the ATerm 1.0 delivery goal, investigate the reported loss of **Terminal 2** in **Backstaff**. Determine when the terminal disappeared, whether its tmux session survived, and what affected its ATerm association. The owner reported the loss on 2026-12-03. The cause has yet to be verified.
