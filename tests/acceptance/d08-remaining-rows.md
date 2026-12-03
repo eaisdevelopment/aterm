@@ -111,6 +111,28 @@ operator session, remains open.
   playback, the full keyboard-only operator run, and the G-04 decision
   remain open.
 
+## Keyboard-only Orca rehearsal on the current drafts
+
+Orca 46.1 announced the ATerm frame, River and Harbor project rows, both
+launch buttons, Harbor's Ended tab, River's Detached tab, and Reattach.
+The driver used keyboard input to enter Projects, expand the group,
+select both rows, move through their controls, detach through tmux and
+reach Reattach. Return reopened the same pane and process. The ATerm
+worker only reported the visible focus and session state.
+
+| Draft | Exact revision | X11 | Native Wayland |
+| --- | --- | --- | --- |
+| 0.4.0 | `c534c273552584b257234cb8ad292bc066882141` | 8 utterances and 52 technical checks passed | 8 utterances and 53 technical checks passed |
+| 1.0.0 | `254c7a47193d9289c07e1bc0899bacd740138286` | 8 utterances and 52 technical checks passed | 8 utterances and 53 technical checks passed |
+
+Project-row matches excluded the window titles. For example, the Harbor
+row said “Harbor Workspace 1 Ended.” Orca ran with a private Speech
+Dispatcher and ALSA null. Native GTK Wayland used nested GNOME with
+XTEST input through the outer display. This is scripted evidence for
+G-04. Audible playback and formal adoption under D-08 remain pending.
+G-03 still needs a tested shortcut for leaving a focused, attached
+terminal without detaching.
+
 ## Reproduce the daily-loop rehearsal
 
 Use a fresh private display and the
