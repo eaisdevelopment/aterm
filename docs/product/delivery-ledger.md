@@ -93,7 +93,7 @@ work. Milestone criterion numbers below follow the roadmap's order.
 | H1.5 | Spec 009 history route | Both history routes pass on the exact candidate, including clipboard, Vim and htop, and the activity clock during rapid browsing. [#82](https://github.com/eaisdevelopment/aterm/pull/82), [#83](https://github.com/eaisdevelopment/aterm/pull/83), [#93](https://github.com/eaisdevelopment/aterm/pull/93) |
 | H1.6 | Spec 010 proposal | DOC-50 and Spec Kit coverage verified. The owner approved D-07(b) for 0.4.0 on 2026-12-02. [Spec 010 merged](https://github.com/eaisdevelopment/aterm/pull/75) at `2e36e20`. |
 | H1.7 | BEL check and D-04 decision | BEL research recorded. The owner deferred Bell and approved persistent manual marks. [Evidence](../../tests/acceptance/rsh02-bel.md) |
-| H1.8 | 0.3.0 release gates and measurements | Current candidate `6c28a64` passed 110 technical acceptance rows on X11 and native Wayland. C-01–C-04 await the owner's observations on both displays. The paired measurements compare `6c28a64` with v0.2.1 at 12, 24 and 48 attached sessions on both displays, with idle and streaming results reported separately. [Measurements](../../tests/acceptance/scale-results.md#merged-030-release-candidate) |
+| H1.8 | 0.3.0 release gates and measurements | Current candidate `6c28a64` passed 110 technical acceptance rows on X11 and native Wayland. Codex verified C-01–C-04 on both displays at the owner's direction. Acceptance of the recorded review and publication approval are pending. The paired measurements compare `6c28a64` with v0.2.1 at 12, 24 and 48 attached sessions on both displays, with idle and streaming results reported separately. [Measurements](../../tests/acceptance/scale-results.md#merged-030-release-candidate) |
 
 ### REL-03 recheck after the navigator focus fix
 
@@ -101,14 +101,21 @@ The first owner walkthrough showed a key reaching Cedar. Its setup had left a de
 
 On the merged candidate `6c28a64`, each isolated display passed 17 physical-key and pointer checks. With Cedar highlighted, no pane received the test key. Clicking the selected Cedar row or activating it with Enter sent the next key only to Cedar. The pull request passed 760 pytest tests per display and the merged candidate passed hosted CI. [Main CI](https://github.com/eaisdevelopment/aterm/actions/runs/47098920212)
 
-The 0.3.0 matrix verifies 110 of 118 results at `6c28a64`. The first lifecycle run accepted a tmux server PID with empty pane and process fields as a scope for SIGKILL. The corrected probe logged those incomplete identities and waited for the actual pane. Three runs on each display reattached to the same newly created pane after SIGKILL. The archive launched from the installed desktop entry, showed 0.3.0 in About and reattached to the same tmux pane after GUI SIGKILL on each display. The release verifier stops at C-01–C-04 on X11 and native Wayland. Owner observations and publication approval remain open.
+The 0.3.0 matrix verifies 110 of 118 results at `6c28a64`. The first lifecycle run accepted a tmux server PID with empty pane and process fields as a scope for SIGKILL. The corrected probe logged those incomplete identities and waited for the actual pane. Three runs on each display reattached to the same newly created pane after SIGKILL. The archive launched from the installed desktop entry, showed 0.3.0 in About and reattached to the same tmux pane after GUI SIGKILL on each display. The release verifier stops at the unsigned C-01–C-04 entries on X11 and native Wayland.
 
 A private run of the unmodified 0.3.0 publication command verified the
 successful main CI result for `6c28a64` and reached the release verifier.
 It stopped at the eight missing comprehension observations before the
 tag or publication steps. The private remote's refs were identical before
-and after the run. The screenshots for all four checks on both display
-backends are ready for owner review.
+and after the run.
+
+At the owner's direction, Codex reviewed ten screenshots and the associated
+key and tmux traces for C-01 through C-04. All four designs communicated the
+intended state on X11 and native Wayland. A second live run confirmed Quit
+on each private server. Only Atlas and Boreal ended, and Cedar retained its
+original pane and process. The release record has all eight reviewer
+findings. Owner acceptance of those findings and approval to publish are
+still pending.
 
 ### Verification before closing superseded 0.3.0 PRs
 
@@ -357,9 +364,17 @@ kept the processes running and left six associations outside the only saved
 layout. The upgrade guide records how to keep a layout that still lists them.
 The 0.4.0 draft `c534c27` retained all six omitted records, reattached each
 one to its original pane through Show Here, and routed one distinct key to
-each recovered terminal on both displays. The keyboard-only probe still
-found no route from the terminal to the navigator with its tested chords.
-G-03 remains open for the keyboard route decision.
+each recovered terminal on both displays.
+
+An additional keyboard-only run on `c534c27` opened and closed Recover
+Terminals through View without input reaching the terminal. On both
+displays it also expanded the project group, entered the terminal,
+detached through tmux and used Tab and Return to reattach to the original
+pane and process. With the terminal focused, Tab, Shift+Tab, Ctrl+Tab,
+Ctrl+Shift+Tab, F10, F6 and Alt+V all reached the terminal program and
+left focus there. This is partial G-03 evidence. Switching projects while
+the terminal stays attached still needs the D-05(1) decision and a
+verified keyboard route.
 
 ## Owner decisions
 
