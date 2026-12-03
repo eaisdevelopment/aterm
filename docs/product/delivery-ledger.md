@@ -151,6 +151,29 @@ work. Milestone criterion numbers below follow the roadmap's order.
 | H3.3 | Discovery decisions | Keep the discovery decisions open until their evidence is available or the owner parks them under D-09(b). RSH-03 depends on the switcher, RSH-04 on daily use of manual marks, and RSH-05 on the return-pattern study or the July 2027 backstop. |
 | H3.4 | 1.0 re-audit, release gates and sign-off | The re-audit baseline maps 33 high or medium findings, five earlier findings and four Codex reproductions to current evidence and final checks. The combined trial passed 190 targeted tests on each display. Rehearsal `04363d6` passed the 130 technical acceptance rows. Each display passed the four forced exit checkpoints, failed layout write and stopped tmux server with zero lost records or wrong targets. The first native Wayland F1 probe accepted a tmux server PID with empty pane fields and could kill the GUI before the new pane existed. The corrected probe required valid pane and process IDs before SIGKILL and passed on both displays. The first Wayland gutter probe scrolled only seven lines while GTK laid out the file. Repeating through the scrollbar adjustment reached line 65 with aligned labels. The updated audit maps all 33 original high and medium findings to the packaged rehearsal. It records 304 targeted X11 checks and 314 on native Weston, including the additional grid tests. The original nested Sway focus and short-read failures passed in focused reruns. Real GUI checks covered grid-to-file navigation, Save As after file deletion, a simulated different owner and image clipboard input. All seven guard mutations were caught. Zero high or medium findings open for over 30 days must be verified on the exact 1.0 release candidate, together with the complete acceptance matrix and written sign-off. [Audit draft #133](https://github.com/eaisdevelopment/aterm/pull/133) |
 
+### Releasing the next candidate after a predecessor publishes
+
+Private rehearsal `46ff4cb` passed seven tagged compatibility cases on X11 and
+native Weston. The extracted archive kept the same pane and process after GUI
+SIGKILL on both displays. Two builds produced SHA-256
+`140a70294e5a40bec28a054f4b587ddbf1d190dc49bc40cb5468a6fce04babaa`.
+The verifier refused a missing `v0.3.0` or `v0.4.0` tag and refused a simulated
+0.4.0 merge with the old commit pin. Updating the pin let both schema-4
+writers and the same-build restart pass on both displays. [1.0 integration draft](https://github.com/eaisdevelopment/aterm/pull/140)
+
+1. Fetch the published annotated tags and resolve each to its commit with
+   `git rev-parse 'refs/tags/vX.Y.Z^{commit}'`. The 0.4.0 verifier uses the
+   published `v0.3.0` commit. The 1.0.0 verifier uses both `v0.3.0` and `v0.4.0`.
+2. Update the matching entries in
+   [`tests/acceptance/schema_compatibility.py`](https://github.com/eaisdevelopment/aterm/blob/46ff4cb08cf49e80e2fbbc621dc1863c6df3c7db/tests/acceptance/schema_compatibility.py)
+   to the published commits before merging the next release. GitHub's merge
+   can keep the tested file tree and still assign a different commit to the
+   release. The tag-triggered compatibility check requires the published
+   commit for each predecessor.
+3. After the update, run compatibility on X11 and native Wayland against the
+   final candidate and record the source and target commits. Finish the
+   candidate's release checklist and owner walkthrough before publishing.
+
 ## Owner decisions
 
 | Decision | Recorded state or next action |
