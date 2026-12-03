@@ -199,6 +199,27 @@ def test_ended_check_from_a_replaced_layout_neither_reattaches_nor_removes(close
     assert close.store.operation is None
 
 
+def test_kill_completion_cannot_prune_the_same_id_in_a_replacement_layout(close):
+    close.workspace.tab_for.return_value.state.return_value = "terminal"
+    close.controller.start(close.terminal.id)
+    _deliver(close.jobs.pop(), [])
+    kill = close.jobs.pop()
+
+    replacement = deepcopy(close.store.layout)
+    record = replacement.groups[0].projects[0].terminals[0]
+    record.rename("Replacement")
+    close.store.bump_generation()
+    close.store.replace_layout(replacement)
+    save_config(close.config_path, replacement)
+
+    _deliver(kill, CommandResult(0, "", ""))
+
+    assert close.store.terminal(record.id)[1] is record
+    assert _record_in_config(close) == [record]
+    close.workspace.remove_terminal.assert_not_called()
+    assert close.store.operation is None
+
+
 def test_query_processes_walks_the_pane_tree(monkeypatch):
     responses = iter([
         CommandResult(0, "123\n", ""),
