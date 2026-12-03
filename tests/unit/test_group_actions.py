@@ -6,10 +6,13 @@ gi.require_version("Vte", "2.91")
 import pytest
 from gi.repository import Gtk
 
-import aterm.app as app_module
-from aterm.app import create_application
+from gui_helpers import make_viewer_controller
+
+from aterm import dialogs
 from aterm.config import ConfigError, load_config, save_config
+from aterm.layout_editor import LayoutEditor
 from aterm.model import AppState, Group, Project, Terminal, find_project
+from aterm.state import StateStore
 
 
 def _display_available() -> bool:
@@ -20,10 +23,10 @@ def _display_available() -> bool:
 pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
 
 
-def _app(tmp_path):
-    app = create_application()
-    app.config_path = tmp_path / "aterm" / "config.json"
-    app.state = AppState(
+@pytest.fixture
+def layout(tmp_path):
+    config_path = tmp_path / "aterm" / "config.json"
+    state = AppState(
         groups=[
             Group(
                 id="g_1",
@@ -45,69 +48,82 @@ def _app(tmp_path):
             ),
         ]
     )
-    save_config(app.config_path, app.state)
-    app.navigator.load(app.state)
-    return app
+    save_config(config_path, state)
+    viewers = make_viewer_controller(state)
+    editor = LayoutEditor(
+        StateStore(state),
+        viewers.workspace,
+        viewers,
+        persist=lambda layout: save_config(config_path, layout),
+        window=lambda: None,
+        closing=lambda: False,
+        submit=lambda *_args: pytest.fail("unexpected file work"),
+    )
+    try:
+        yield editor, state, config_path, viewers.workspace
+    finally:
+        viewers.workspace.reset()
+        viewers.workspace.destroy()
 
 
-def test_add_group_persists_and_selects_it(tmp_path):
-    app = _app(tmp_path)
-    assert app.add_group("C") is True
-    assert [g.name for g in app.state.groups] == ["A", "B", "C"]
-    assert [g.name for g in load_config(app.config_path).groups] == ["A", "B", "C"]
+def test_add_group_persists_after_existing_groups(layout):
+    editor, state, config_path, _workspace = layout
+    assert editor.add_group("C") is True
+    assert [g.name for g in state.groups] == ["A", "B", "C"]
+    assert [g.name for g in load_config(config_path).groups] == ["A", "B", "C"]
 
 
-def test_rename_project_preserves_identity_and_path(tmp_path):
-    app = _app(tmp_path)
-    before = find_project(app.state, "p_1")
-    assert app.rename_project("p_1", "Renamed") is True
-    assert find_project(app.state, "p_1") is before
+def test_rename_project_preserves_identity_and_path(layout):
+    editor, state, config_path, _workspace = layout
+    before = find_project(state, "p_1")
+    assert editor.rename_project("p_1", "Renamed") is True
+    assert find_project(state, "p_1") is before
     assert before.path == "/tmp/one"
-    loaded = load_config(app.config_path)
+    loaded = load_config(config_path)
     assert find_project(loaded, "p_1").name == "Renamed"
 
 
-def test_move_project_reorders_within_its_group(tmp_path):
-    app = _app(tmp_path)
-    assert app.move_project("p_2", -1) is True
-    assert [p.id for p in app.state.groups[0].projects] == ["p_2", "p_1"]
-    loaded = load_config(app.config_path)
+def test_move_project_reorders_within_its_group(layout):
+    editor, state, config_path, _workspace = layout
+    assert editor.move_project("p_2", -1) is True
+    assert [p.id for p in state.groups[0].projects] == ["p_2", "p_1"]
+    loaded = load_config(config_path)
     assert [p.id for p in loaded.groups[0].projects] == ["p_2", "p_1"]
 
 
-def test_move_project_to_another_group_preserves_identity(tmp_path):
-    app = _app(tmp_path)
-    before = find_project(app.state, "p_1")
-    assert app.move_project_to_group("p_1", "g_2") is True
-    assert find_project(app.state, "p_1") is before
+def test_move_project_to_another_group_preserves_identity(layout):
+    editor, state, _config_path, _workspace = layout
+    before = find_project(state, "p_1")
+    assert editor.move_project_to_group("p_1", "g_2") is True
+    assert find_project(state, "p_1") is before
     assert before.path == "/tmp/one"
-    assert [p.id for p in app.state.groups[1].projects] == ["p_3", "p_1"]
+    assert [p.id for p in state.groups[1].projects] == ["p_3", "p_1"]
 
 
-def test_move_group_reorders_display_only(tmp_path):
-    app = _app(tmp_path)
-    assert app.move_group("g_2", -1) is True
-    assert [g.id for g in app.state.groups] == ["g_2", "g_1"]
-    loaded = load_config(app.config_path)
+def test_move_group_reorders_display_only(layout):
+    editor, state, config_path, _workspace = layout
+    assert editor.move_group("g_2", -1) is True
+    assert [g.id for g in state.groups] == ["g_2", "g_1"]
+    loaded = load_config(config_path)
     assert [g.id for g in loaded.groups] == ["g_2", "g_1"]
 
 
-def test_remove_project_with_terminals_is_refused(tmp_path, monkeypatch):
-    app = _app(tmp_path)
+def test_remove_project_with_terminals_is_refused(layout, monkeypatch):
+    editor, state, _config_path, _workspace = layout
     errors = []
     monkeypatch.setattr(
-        app_module.dialogs, "show_error", lambda *a, **k: errors.append(a)
+        dialogs, "show_error", lambda *a, **k: errors.append(a)
     )
-    assert app.remove_project_entry("p_2") is False
-    assert find_project(app.state, "p_2") is not None
+    assert editor.remove_project_entry("p_2") is False
+    assert find_project(state, "p_2") is not None
     assert errors
 
 
-def test_remove_empty_project_removes_only_the_entry(tmp_path):
-    app = _app(tmp_path)
-    assert app.remove_project_entry("p_1") is True
-    assert find_project(app.state, "p_1") is None
-    loaded = load_config(app.config_path)
+def test_remove_empty_project_removes_only_the_entry(layout):
+    editor, state, config_path, _workspace = layout
+    assert editor.remove_project_entry("p_1") is True
+    assert find_project(state, "p_1") is None
+    loaded = load_config(config_path)
     assert find_project(loaded, "p_1") is None
     assert find_project(loaded, "p_2") is not None
 
@@ -127,48 +143,48 @@ class _FakeTab:
         return None
 
 
-def test_rename_terminal_persists_name_without_changing_identity(tmp_path):
-    app = _app(tmp_path)
-    project = app.state.groups[0].projects[1]
+def test_rename_terminal_persists_name_without_changing_identity(layout):
+    editor, state, config_path, workspace = layout
+    project = state.groups[0].projects[1]
     terminal = project.terminals[0]
-    app.workspace.add_terminal(
+    workspace.add_terminal(
         project, terminal, _FakeTab(), on_close=lambda *_: None
     )
 
-    assert app.rename_terminal(project, terminal, "Build") is True
+    assert editor.rename_terminal(terminal.id, "Build") is True
     assert terminal.name == "Build"
     assert terminal.session_name == "aterm_t_1"
     assert (
-        app.workspace.terminal_label_text(project.id, terminal.id) == "Build"
+        workspace.terminal_label_text(project.id, terminal.id) == "Build"
     )
-    loaded = load_config(app.config_path)
+    loaded = load_config(config_path)
     assert find_project(loaded, project.id).terminals[0].name == "Build"
 
 
-def test_remove_project_closes_its_viewers(tmp_path):
-    app = _app(tmp_path)
-    project = app.state.groups[0].projects[0]
+def test_remove_project_closes_its_viewers(layout):
+    editor, state, _config_path, workspace = layout
+    project = state.groups[0].projects[0]
     tab = _FakeTab()
-    app.workspace.add_viewer(
+    workspace.add_viewer(
         project, "/tmp/file", tab, "file", on_close=lambda *_: None
     )
 
-    assert app.remove_project_entry(project.id) is True
+    assert editor.remove_project_entry(project.id) is True
     assert tab.destroyed == 1
-    assert app.workspace.tab_for_viewer(project.id, "/tmp/file") is None
+    assert workspace.tab_for_viewer(project.id, "/tmp/file") is None
 
 
-def test_save_failure_rolls_back_metadata(tmp_path, monkeypatch):
-    app = _app(tmp_path)
+def test_save_failure_rolls_back_metadata(layout, monkeypatch):
+    editor, state, config_path, _workspace = layout
     errors = []
     monkeypatch.setattr(
-        app_module.dialogs, "show_error", lambda *a, **k: errors.append(a)
+        dialogs, "show_error", lambda *a, **k: errors.append(a)
     )
 
     def fail_save(*args, **kwargs):
-        raise ConfigError(app.config_path, "disk full")
+        raise ConfigError(config_path, "disk full")
 
-    monkeypatch.setattr(app_module, "save_config", fail_save)
-    assert app.rename_project("p_1", "Renamed") is False
-    assert find_project(app.state, "p_1").name == "One"
+    monkeypatch.setattr("test_group_actions.save_config", fail_save)
+    assert editor.rename_project("p_1", "Renamed") is False
+    assert find_project(state, "p_1").name == "One"
     assert errors
