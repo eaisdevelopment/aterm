@@ -142,7 +142,7 @@ def test_the_tab_retry_attaches_and_clears_a_bar_with_nothing_left_to_say(
                 return self._value
 
         monkeypatch.setattr(
-            app, "_run_background", lambda work, done, *args: done(_Done(work()), *args)
+            app.work, "submit_session", lambda work, done, *args: done(_Done(work()), *args)
         )
         monkeypatch.setattr(
             "aterm.terminal_attachment.discover_sessions", lambda path: Discovery(True, {"aterm_t_1": False})
@@ -175,7 +175,7 @@ def test_the_bar_retry_keeps_the_warning_until_the_tabs_recover(tmp_path, monkey
         # A retry whose upgrade cannot take effect: the tab stays Unknown.
         monkeypatch.setattr(tab, "reattach", lambda: None)
         monkeypatch.setattr(
-            app, "_run_background", lambda work, done, *args: done(_Done(work()), *args)
+            app.work, "submit_session", lambda work, done, *args: done(_Done(work()), *args)
         )
         monkeypatch.setattr(
             "aterm.session_reconciliation.ensure_server_options",
@@ -228,7 +228,7 @@ def test_failed_ownership_cleanup_can_retry(tmp_path, monkeypatch):
     discovery.set_result(Discovery(False, {}))
     app.tmux_path = "/usr/bin/true"
     monkeypatch.setattr(app.reconciliation, "reconcile", lambda _result: None)
-    monkeypatch.setattr(app, "_run_background", lambda _work, done, *args: done(discovery, *args))
+    monkeypatch.setattr(app.work, "submit_session", lambda _work, done, *args: done(discovery, *args))
     attempts = []
 
     def fail_first(path, proposed):
@@ -271,7 +271,7 @@ def test_recovery_lists_session_identity_when_saved_names_cannot_be_read(tmp_pat
 
     monkeypatch.setattr(RecoveryDialog, "show_listing", record_listing)
     monkeypatch.setattr(app.runner, "submit_callable", list_sessions)
-    monkeypatch.setattr(app.file_runner, "submit_callable", fail_read)
+    monkeypatch.setattr(app.work.file_runner, "submit_callable", fail_read)
     try:
         app.show_terminal_recovery()
 
@@ -294,7 +294,7 @@ def test_recovery_discards_stale_or_dismissed_verification(tmp_path, monkeypatch
     app.tmux_path = "/test/tmux"
     pending = []
     monkeypatch.setattr(
-        app, "_run_background", lambda worker, callback, *args: pending.append((callback, args))
+        app.work, "submit_session", lambda worker, callback, *args: pending.append((callback, args))
     )
     monkeypatch.setattr(app_module.dialogs, "show_info", lambda *_args: None)
     original = app.config_path.read_bytes()

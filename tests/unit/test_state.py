@@ -105,7 +105,8 @@ def test_marks_path_uses_metadata_without_terminal_text_or_tmux_commands():
     names.update(child.id for child in symbols if isinstance(child, ast.Name))
     assert not names.intersection({
         "_vte", "capture_pane", "get_text", "get_text_format", "get_text_range_format",
-        "_attach_terminal", "_run_background", "runner", "sessions",
+        "_attach_terminal", "_run_background", "runner", "sessions", "submit_session",
+        "submit_callable",
         "run_metadata", "feed_child", "send_idle_prompt", "_sync_activity",
     })
 

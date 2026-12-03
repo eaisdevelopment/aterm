@@ -24,6 +24,7 @@ from aterm import dialogs  # noqa: E402
 from aterm import icons  # noqa: E402
 from aterm.accessibility import announce  # noqa: E402
 from aterm.activity_controller import ActivityController  # noqa: E402
+from aterm.background_work import BackgroundWork  # noqa: E402
 from aterm.bulk_session_close import BulkSessionClose  # noqa: E402
 from aterm.config import (  # noqa: E402
     ConfigError,
@@ -101,10 +102,8 @@ class AtermApplication(Gtk.Application):
         )
         self.config_path = resolve_config_path()
         self.tmux_path = tmux_path
-        # Two pools with different jobs: tmux metadata must never wait behind
-        # a slow file read (STB-06, the rest of SESS-03).
         self.sessions = SessionService()
-        self.file_runner = AsyncRunner(max_workers=2)
+        self.work = BackgroundWork(self.sessions.runner)
         self._about_version: Future | None = None
         self.navigator = Navigator(
             self.on_project_selected, on_show_grid=self.show_group_grid
@@ -116,7 +115,7 @@ class AtermApplication(Gtk.Application):
             self.workspace,
             state=lambda: self.state,
             window=lambda: self.window,
-            submit=self._run_file_background,
+            submit=self.work.submit_file,
             open_terminal_at=self.open_terminal_at,
             is_closing=lambda: self._closing,
         )
@@ -127,7 +126,7 @@ class AtermApplication(Gtk.Application):
             persist=lambda state: save_config(self.config_path, state),
             window=lambda: self.window,
             closing=lambda: self._closing,
-            submit=lambda *args: self._run_file_background(*args),
+            submit=self.work.submit_file,
         )
         self.activity = ActivityController(
             self._store,
@@ -137,7 +136,7 @@ class AtermApplication(Gtk.Application):
             window=lambda: self.window,
             closing=lambda: self._closing,
             tmux_path=lambda: self.tmux_path,
-            submit=lambda *args: self._run_background(*args),
+            submit=lambda *args: self.work.submit_session(*args),
         )
         self.attachment = TerminalAttachment(
             self._store,
@@ -145,7 +144,7 @@ class AtermApplication(Gtk.Application):
             tmux_path=lambda: self.tmux_path,
             window=lambda: self.window,
             closing=lambda: self._closing,
-            submit=lambda *args: self._run_background(*args),
+            submit=lambda *args: self.work.submit_session(*args),
             add_tab=self._add_terminal_tab,
             attachment_ended=self.activity.attachment_ended,
             state_verified=self._after_attachment_check,
@@ -155,7 +154,7 @@ class AtermApplication(Gtk.Application):
             self.sessions,
             persist=lambda state: save_config(self.config_path, state),
             tmux_path=lambda: self.tmux_path,
-            submit=lambda *args: self._run_background(*args),
+            submit=lambda *args: self.work.submit_session(*args),
             closing=lambda: self._closing,
             begin=self._begin_lifecycle,
             error=lambda title, detail: dialogs.show_error(self.window, title, detail),
@@ -174,7 +173,7 @@ class AtermApplication(Gtk.Application):
             begin=self._begin_lifecycle,
             attach=lambda *live: self.attachment.attach(*live),
             refresh_overview=self._sync_terminal_overview,
-            submit=lambda *args: self._run_background(*args),
+            submit=lambda *args: self.work.submit_session(*args),
         )
         self.bulk_session_close = BulkSessionClose(
             self._store,
@@ -188,13 +187,13 @@ class AtermApplication(Gtk.Application):
             confirm_dirty=lambda: self.viewers.confirm_dirty(),
             quit=lambda: self.on_quit(),
             destroy=self._destroy_after_session_close,
-            submit=lambda *args: self._run_background(*args),
+            submit=lambda *args: self.work.submit_session(*args),
         )
         self.reconciliation = SessionReconciliation(
             self._store,
             self.workspace,
             tmux_path=lambda: self.tmux_path,
-            submit=lambda *args: self._run_background(*args),
+            submit=lambda *args: self.work.submit_session(*args),
             closing=lambda: self._closing,
             creation_pending=lambda terminal_id: self.terminal_creation.is_pending(terminal_id),
             warning=lambda message, retry: self.show_info_bar(message, on_retry=retry),
@@ -215,12 +214,12 @@ class AtermApplication(Gtk.Application):
             closing=lambda: self._closing,
             begin_lifecycle=self._begin_lifecycle,
             end_lifecycle=self._end_lifecycle,
-            submit=lambda *args: self._run_background(*args),
+            submit=lambda *args: self.work.submit_session(*args),
             tmux_path=lambda: self.tmux_path,
             install_layout=self._install_saved_layout,
         )
         self.file_tree = FileTree(
-            self.viewers.open_file, submit=self.file_runner.submit_callable
+            self.viewers.open_file, submit=self.work.file_runner.submit_callable
         )
         self.add_project_button: Gtk.Button | None = None
         self.add_group_button: Gtk.Button | None = None
@@ -312,7 +311,7 @@ class AtermApplication(Gtk.Application):
         for tab in self.workspace.tabs():
             tab.disconnect_handlers()
         self.window = None
-        self.runner.close()
+        self.work.close()
 
     def do_command_line(self, command_line) -> int:  # noqa: N802 - GTK vfunc name
         self.activate()
@@ -553,7 +552,7 @@ class AtermApplication(Gtk.Application):
             self._show_recovery_listing(dialog, Discovery(False, {}, "tmux is unavailable"))
             return
         dialog.set_busy(True)
-        self._run_background(
+        self.work.submit_session(
             lambda: discover_recovery_sessions(tmux_path),
             self._finish_recovery_listing, dialog, self._lifecycle_generation,
         )
@@ -571,7 +570,7 @@ class AtermApplication(Gtk.Application):
             if SESSION_PATTERN.fullmatch(name) and discovery.is_live(name)
         }
         if candidates:
-            self._run_file_background(
+            self.work.submit_file(
                 lambda: saved_terminal_hints(self.config_path, candidates),
                 self._finish_recovery_hints, dialog, discovery, generation,
             )
@@ -651,7 +650,7 @@ class AtermApplication(Gtk.Application):
         if not self._begin_lifecycle("recovering a terminal"):
             return
         dialog.set_busy(True)
-        self._run_background(
+        self.work.submit_session(
             lambda: verify_recovery_session(tmux_path, identity),
             self._finish_recovery, dialog, row, project_id, self._lifecycle_generation,
         )
@@ -1084,7 +1083,7 @@ class AtermApplication(Gtk.Application):
         dialog.set_license(details["license"])
         dialog.set_authors(["Essential AI Solutions LTD"])
         if self._about_version is None:
-            self._about_version = self.file_runner.submit_callable(runtime_version)
+            self._about_version = self.work.file_runner.submit_callable(runtime_version)
 
         dialog_open = True
 
@@ -1222,22 +1221,6 @@ class AtermApplication(Gtk.Application):
 
     def close_terminal(self, project: Project, terminal: Terminal) -> None:
         self.terminal_close.start(terminal.id)
-
-    # ---- background helper -------------------------------------------
-
-    def _run_background(self, function, on_done, *args) -> None:
-        self._submit(self.runner, function, on_done, *args)
-
-    def _run_file_background(self, function, on_done, *args) -> None:
-        """File reads and scans; never the pool tmux control work uses."""
-        self._submit(self.file_runner, function, on_done, *args)
-
-    @staticmethod
-    def _submit(runner, function, on_done, *args) -> None:
-        future = runner.submit_callable(function)
-        future.add_done_callback(
-            lambda completed: GLib.idle_add(on_done, completed, *args)
-        )
 
 
 def create_application(tmux_path: str | None = None) -> AtermApplication:

@@ -219,9 +219,10 @@ def main() -> None:
                 operations.append("tmux")
                 raise AssertionError("A mark operation attempted to use tmux")
 
-            app._run_background = unexpected
+            app.work.submit_session = unexpected
+            app.runner.submit = unexpected
+            app.runner.submit_callable = unexpected
             app.attachment.attach = unexpected
-            app_module.run_metadata = unexpected
 
             check("mark.empty-jump-disabled", not app._jump_marked_item.get_sensitive())
             for terminal_id in ("t_first", "t_middle", "t_last"):
