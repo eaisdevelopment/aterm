@@ -72,7 +72,9 @@ def window_factory():
     gi.require_version("Gtk", "3.0")
     from gi.repository import Gtk
 
-    if not Gtk.init_check()[0]:
+    result = Gtk.init_check()
+    available = bool(result[0]) if isinstance(result, tuple) else bool(result)
+    if not available:
         pytest.skip("no display available")
 
     windows = []

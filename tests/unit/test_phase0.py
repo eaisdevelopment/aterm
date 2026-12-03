@@ -18,7 +18,7 @@ from aterm.viewer import ViewerTab
 
 def _display_available() -> bool:
     result = Gtk.init_check()
-    return isinstance(result, tuple) and bool(result[0]) or bool(result)
+    return bool(result[0]) if isinstance(result, tuple) else bool(result)
 
 
 needs_display = pytest.mark.skipif(not _display_available(), reason="no display available")
