@@ -19,14 +19,22 @@ import tempfile
 import tty
 
 
+APPENDED_LINE = "appended from terminal é\n"
+
+
 def write_from_terminal(target: Path) -> None:
     tty.setraw(0)
     os.write(1, b"Press w to write the test file\r\n")
-    for text in ("from terminal\n", "after replacement\n"):
+    for mode, text in (
+        ("w", "from terminal\n"),
+        ("w", "after replacement\n"),
+        ("a", APPENDED_LINE),
+    ):
         while (data := os.read(0, 1)) != b"w":
             if not data:
                 return
-        target.write_text(text, encoding="utf-8")
+        with target.open(mode, encoding="utf-8") as stream:
+            stream.write(text)
     while os.read(0, 1):
         pass
 
@@ -177,6 +185,18 @@ def main() -> None:
                 finally:
                     root.chmod(original_mode)
                 check("save-safety.undo-edit", viewer.undo() and not viewer.is_dirty())
+
+                changes = []
+                buffer.connect(
+                    "insert-text", lambda _buffer, _where, text, _size: changes.append(text)
+                )
+                buffer.connect("delete-range", lambda *_args: changes.append("deleted text"))
+                write_in_pane()
+                check("append.live-monitor", until(
+                    lambda: viewer.text() == "after replacement\n" + APPENDED_LINE
+                ))
+                check("append.tail-only", changes == [APPENDED_LINE] and not viewer.is_dirty())
+                check("append.history-cleared", not viewer.undo() and not viewer.redo())
 
                 monitor = viewer._monitor
                 reloads = viewer.reload_count
