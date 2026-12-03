@@ -42,6 +42,7 @@ fi
 
 bus=(dbus-run-session --config-file=tests/acceptance/isolated-session.conf --)
 "${bus[@]}" python3 tests/acceptance/window_probe.py
+python3 tests/acceptance/schema_compatibility.py
 "${bus[@]}" python3 -m pytest -q --basetemp="$run/pytest" --junitxml="$run/pytest.xml"
 
 python3 - "$run/pytest.xml" <<'PY'
