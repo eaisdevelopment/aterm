@@ -41,6 +41,7 @@ from aterm.layouts_controller import LayoutsController  # noqa: E402
 from aterm.marked import MarkedTerminals  # noqa: E402
 from aterm.model import (  # noqa: E402
     AppState,
+    OutsideTerminal,
     Project,
     Terminal,
     find_group,
@@ -698,12 +699,12 @@ class AtermApplication(Gtk.Application):
                 row.session_name.removeprefix(SESSION_PREFIX), row.name, row.session_name,
             )
 
-        def recover():
+        def recover(project: Project, terminal: Terminal, entry: OutsideTerminal | None) -> None:
             project.terminals.append(terminal)
             if entry is not None:
                 self.state.outside_layout.remove(entry)
 
-        if not self.layout_editor.mutate_and_save(recover, project_id):
+        if not self.layout_editor.mutate_and_save(recover, project_id, project, terminal, entry):
             return
         dialog.destroy()
         self.attachment.attach(project, terminal)
