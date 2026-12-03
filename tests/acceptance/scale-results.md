@@ -165,3 +165,34 @@ observations report trends for D-09(c).
 
 Startup was faster in 4 of the 12 pairs.
 GUI memory changed by a median of +2.9 MiB across the pairs.
+
+## Merged 0.3.0 release candidate
+
+On 2026-12-03, the [scale runner](measure_scale.py) compared v0.2.1
+(`8e294a1`) with the 0.3.0 candidate (`6c28a64`) in private Xvfb
+and native GTK Wayland sessions under nested Sway. Each row shows
+one pair, with the baseline first in the table. Run order was baseline first
+for idle and candidate first for streaming. Both revisions attached
+all configured terminals in every sample.
+
+The 16-CPU shared host recorded one-minute load averages of
+46 to 51 at the start of the pairs. These single
+observations report trends for D-09(c).
+
+| Display | Attached | Output | Startup ms | Median switch ms | Max switch ms | GUI RSS MiB | tmux RSS MiB | GUI CPU % | tmux CPU % |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| X11 | 12 | Idle | 1325.6 → 1685.9 | 10.1 → 5.7 | 81.1 → 106.6 | 124.4 → 127.2 | 6.0 → 6.2 | 1.5 → 1.0 | 0.0 → 0.0 |
+| X11 | 12 | Streaming | 1030.4 → 1342.4 | 2.0 → 4.6 | 58.1 → 116.8 | 125.0 → 127.4 | 6.0 → 6.2 | 2.0 → 2.5 | 1.5 → 1.5 |
+| X11 | 24 | Idle | 1466.8 → 1295.9 | 3.4 → 6.1 | 88.4 → 70.6 | 126.3 → 128.8 | 7.8 → 7.7 | 1.0 → 1.0 | 0.5 → 0.5 |
+| X11 | 24 | Streaming | 1310.5 → 1366.6 | 5.6 → 4.2 | 104.9 → 82.9 | 127.1 → 129.3 | 7.8 → 7.8 | 3.5 → 3.0 | 5.0 → 5.0 |
+| X11 | 48 | Idle | 2231.9 → 2439.9 | 3.9 → 4.4 | 87.0 → 134.7 | 129.2 → 132.2 | 11.0 → 11.1 | 2.5 → 2.0 | 1.0 → 2.0 |
+| X11 | 48 | Streaming | 1622.3 → 2445.7 | 8.2 → 1.9 | 182.4 → 97.4 | 130.2 → 133.6 | 11.1 → 11.2 | 7.5 → 8.0 | 14.0 → 15.0 |
+| Wayland | 12 | Idle | 1357.6 → 718.0 | 10.7 → 5.0 | 80.6 → 131.6 | 76.0 → 78.9 | 6.1 → 6.1 | 4.5 → 4.0 | 0.0 → 0.0 |
+| Wayland | 12 | Streaming | 1609.0 → 1191.2 | 7.0 → 8.1 | 136.3 → 120.9 | 76.5 → 79.1 | 6.1 → 6.2 | 5.5 → 6.0 | 1.5 → 2.0 |
+| Wayland | 24 | Idle | 1252.8 → 1719.7 | 4.4 → 4.1 | 98.0 → 64.7 | 77.9 → 80.9 | 7.8 → 7.8 | 3.5 → 3.5 | 0.0 → 0.5 |
+| Wayland | 24 | Streaming | 1403.1 → 1660.1 | 6.8 → 2.6 | 63.3 → 319.5 | 78.1 → 81.1 | 7.8 → 7.9 | 6.5 → 5.5 | 4.5 → 5.5 |
+| Wayland | 48 | Idle | 1795.1 → 1970.5 | 4.1 → 2.7 | 127.6 → 84.7 | 81.2 → 84.0 | 11.0 → 11.1 | 4.5 → 5.0 | 1.0 → 2.5 |
+| Wayland | 48 | Streaming | 1891.5 → 1813.8 | 1.8 → 2.9 | 132.5 → 174.7 | 81.6 → 85.2 | 11.1 → 11.3 | 9.5 → 9.5 | 12.5 → 13.0 |
+
+Startup was faster in 4 of the 12 pairs.
+GUI memory changed by a median of +2.9 MiB across the pairs.
