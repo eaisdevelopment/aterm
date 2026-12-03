@@ -408,7 +408,7 @@ class AtermApplication(Gtk.Application):
             return
         project = find_project(self.state, project_id)
         if project is not None:
-            self.file_tree.set_root(project.path)
+            self.file_tree.set_root(project.path, project.id)
             self.workspace.ensure_project(project)
         else:
             self.file_tree.set_root(None)
@@ -419,7 +419,7 @@ class AtermApplication(Gtk.Application):
         project_id = self.state.selected_project_id
         project = find_project(self.state, project_id) if project_id else None
         if project is not None:
-            self.file_tree.set_root(project.path)
+            self.file_tree.set_root(project.path, project.id)
 
     # ---- activity dashboard -------------------------------------------
 
