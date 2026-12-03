@@ -10,7 +10,7 @@ gi.require_version("Vte", "2.91")
 import pytest
 from gi.repository import Gio, GLib, Gtk
 
-from gui_helpers import build_test_window
+from gui_helpers import build_test_window, wait_for_listed_file
 from tests.waiting import iterate_gtk, wait_until
 
 from aterm import dialogs
@@ -236,6 +236,51 @@ def test_selecting_a_project_shows_it_and_enables_new_terminal():
     assert app.workspace.visible_project_id() == "p_1"
 
     window.destroy()
+
+
+def test_project_selection_and_refresh_use_the_selected_file_root(tmp_path, monkeypatch):
+    app = create_application()
+    app.config_path = tmp_path / "config.json"
+    first_dir = tmp_path / "first"
+    second_dir = tmp_path / "second"
+    first_dir.mkdir()
+    second_dir.mkdir()
+    first = first_dir / "first.txt"
+    second = second_dir / "second.txt"
+    first.touch()
+    second.touch()
+    app.state = AppState([Group("g_files", "Work", [
+        Project("p_first", "First", str(first_dir)),
+        Project("p_second", "Second", str(second_dir)),
+    ])])
+    window = build_test_window(app)
+    app.window = window
+    app.navigator.load(app.state)
+    try:
+        assert not app.refresh_files_button.get_sensitive()
+        app.navigator.select_project("p_first")
+        assert wait_for_listed_file(app, str(first))
+        assert app.workspace.visible_project_id() == "p_first"
+        assert app.refresh_files_button.get_sensitive()
+
+        app.navigator.select_project("p_second")
+        assert wait_for_listed_file(app, str(second))
+        assert app.workspace.visible_project_id() == "p_second"
+
+        new_file = second_dir / "after-refresh.txt"
+        new_file.touch()
+        app.refresh_files_button.clicked()
+        assert wait_for_listed_file(app, str(new_file))
+        assert app.workspace.visible_project_id() == "p_second"
+
+        app.on_project_selected(None)
+        assert not app.refresh_files_button.get_sensitive()
+        roots = []
+        monkeypatch.setattr(app.file_tree, "set_root", roots.append)
+        app.refresh_file_tree()
+        assert roots == []
+    finally:
+        window.destroy()
 
 
 def test_add_project_button_checks_directory_and_selects_saved_project(tmp_path, monkeypatch):
