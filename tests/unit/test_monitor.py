@@ -428,3 +428,24 @@ def test_sibling_event_skips_path_resolution(tmp_path, monkeypatch):
         assert len(classified) == 1
     finally:
         tab.destroy()
+
+
+@monitor_gate
+def test_reload_updates_the_watch_when_a_link_points_at_a_different_file(tmp_path):
+    old = tmp_path / "old.txt"
+    new = tmp_path / "new.txt"
+    link = tmp_path / "open.txt"
+    old.write_text("earlier\n", encoding="utf-8")
+    new.write_text("current\n", encoding="utf-8")
+    link.symlink_to(old)
+    tab = ViewerTab(str(link), "earlier\n")
+    try:
+        replacement = tmp_path / "replacement"
+        replacement.symlink_to(new)
+        os.replace(replacement, link)
+        tab.reload()
+        assert wait_until(lambda: tab.text() == "current\n", iterate=iterate_gtk)
+        new.write_text("current\nnext line\n", encoding="utf-8")
+        assert wait_until(lambda: tab.text() == "current\nnext line\n", iterate=iterate_gtk)
+    finally:
+        tab.destroy()

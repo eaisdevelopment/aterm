@@ -914,14 +914,21 @@ class ViewerTab:
             snapshot = result.snapshot
             if result.previous is not self._saved_text:
                 queued = True
-            elif result.unchanged and not (self._discard_pending and self.is_dirty()):
-                self._disk = snapshot.signature
-                self._discard_pending = False
             else:
-                self.apply_external_text(
-                    snapshot.text, signature=snapshot.signature,
-                    byte_size=snapshot.byte_size, tail=result.tail,
-                )
+                if result.unchanged and not (self._discard_pending and self.is_dirty()):
+                    self._disk = snapshot.signature
+                    self._discard_pending = False
+                else:
+                    self.apply_external_text(
+                        snapshot.text, signature=snapshot.signature,
+                        byte_size=snapshot.byte_size, tail=result.tail,
+                    )
+                if self._monitor is not None:
+                    # A reload may have followed a link to a different path.
+                    # Update the cached name used to filter later events.
+                    target = os.path.realpath(self.path)
+                    if target != self._watch_path:
+                        self._retarget(self.path, target)
         if queued:
             self._reload()
         return GLib.SOURCE_REMOVE
