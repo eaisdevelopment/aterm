@@ -66,11 +66,11 @@ from aterm.recovery import RecoveryDialog, RecoveryRow  # noqa: E402
 from aterm.session_reconciliation import SessionReconciliation, ended_session_message  # noqa: E402
 from aterm.sessions import (  # noqa: E402
     SessionService,
-    kill_exact,
 )
 from aterm.sets import SetError, saved_terminal_hints  # noqa: E402
 from aterm.state import StateStore, TerminalState  # noqa: E402
 from aterm.terminal import TerminalTab  # noqa: E402
+from aterm.terminal_close import TerminalClose  # noqa: E402
 from aterm.terminal_creation import TerminalCreation  # noqa: E402
 from aterm.terminal_status import state_name, summary as terminal_status_summary  # noqa: E402
 from aterm.tmux import (  # noqa: E402
@@ -78,17 +78,10 @@ from aterm.tmux import (  # noqa: E402
     CommandResult,
     Discovery,
     TmuxError,
-    descendant_commands,
     discover_recovery_sessions,
     discover_sessions,
-    has_session_argv,
     pane_mode_argv,
-    list_panes_argv,
-    parse_pane_pids,
-    parse_process_table,
-    process_table_argv,
     run_metadata,
-    session_gone,
     verify_recovery_session,
 )
 from aterm.version import runtime_version  # noqa: E402
@@ -157,6 +150,18 @@ class AtermApplication(Gtk.Application):
             show_unknown=lambda *live: self._show_unknown_terminal(*live),
             refresh_layout=self._refresh_after_creation,
             sync_control=self._sync_add_terminal_button,
+        )
+        self.terminal_close = TerminalClose(
+            self._store,
+            self.workspace,
+            persist=lambda state: save_config(self.config_path, state),
+            window=lambda: self.window,
+            tmux_path=lambda: self.tmux_path,
+            closing=lambda: self._closing,
+            begin=self._begin_lifecycle,
+            attach=lambda *live: self._attach_terminal(*live),
+            refresh_overview=self._sync_terminal_overview,
+            submit=lambda *args: self._run_background(*args),
         )
         self.bulk_session_close = BulkSessionClose(
             self._store,
@@ -1680,243 +1685,7 @@ class AtermApplication(Gtk.Application):
         self.workspace.refresh_grid()
 
     def close_terminal(self, project: Project, terminal: Terminal) -> None:
-        if not self._begin_lifecycle("closing a terminal"):
-            return
-        generation = self._lifecycle_generation
-        live_terminal = self._live_terminal(terminal)
-        if live_terminal is None:
-            self._end_lifecycle("closing a terminal")
-            return
-        project, terminal = live_terminal
-        tab = self.workspace.tab_for(project.id, terminal.id)
-        session_name = terminal.session_name
-        if tab is not None and tab.state() == "ended" and self.tmux_path:
-            # The tab says End, which is a report, not proof: ask the server
-            # before deleting the record (STB-17).
-            self._run_background(
-                lambda: run_metadata(
-                    has_session_argv(self.tmux_path, session_name)
-                ),
-                self._finish_ended_close,
-                project,
-                terminal,
-                generation,
-            )
-            return
-        live = not (tab is not None and tab.state() == "ended")
-        if not live or not self.tmux_path:
-            self._confirm_and_close(project, terminal, live, [], tab, generation)
-            return
-        self._run_background(
-            lambda: self._query_processes(session_name),
-            self._finish_process_query,
-            project,
-            terminal,
-            live,
-            tab,
-            generation,
-        )
-
-    def _query_processes(self, session_name: str) -> list[str]:
-        """Return the pane shell and descendant process commands."""
-        if not self.tmux_path:
-            return []
-        panes = run_metadata(list_panes_argv(self.tmux_path, session_name))
-        if panes.returncode != 0:
-            return []
-        pids = parse_pane_pids(panes.stdout)
-        if not pids:
-            return []
-        table_result = run_metadata(process_table_argv())
-        if table_result.returncode != 0:
-            return []
-        table = parse_process_table(table_result.stdout)
-        commands: list[str] = []
-        for pid in pids:
-            commands.extend(descendant_commands(pid, table))
-        return sorted(set(commands))
-
-    def _finish_ended_close(
-        self, future, project, terminal, generation: int | None = None
-    ) -> bool:
-        """An Ended tab is re-checked: alive means attach, gone means remove."""
-        # close_terminal claimed the slot before the re-check. Every path that
-        # ends here releases it; only the hand-on to the confirmation keeps it,
-        # because the confirmation and the kill own it from there (ARC-50).
-        held = "closing a terminal"
-        if self._closing:
-            self._end_lifecycle(held)
-            return False
-        live_terminal = self._live_terminal(terminal)
-        if live_terminal is None:
-            self._end_lifecycle(held)
-            return False
-        project, terminal = live_terminal
-        try:
-            result = future.result()
-        except Exception:  # noqa: BLE001 - unresolved is not gone
-            # A timeout or an exec failure says nothing about whether the
-            # session exists. Deleting on that guess would claim an Ended
-            # session we never confirmed; keep the record and the tab and let
-            # the operator try again (STB-17).
-            dialogs.show_error(
-                self.window,
-                "Could not check the session",
-                "ATerm could not tell whether this session still exists, so the "
-                "terminal was kept. Try again.",
-            )
-            self._end_lifecycle(held)
-            return False
-        if result.returncode == 0:
-            self.workspace.remove_terminal(project.id, terminal.id)
-            self._attach_terminal(project, terminal)
-            self._end_lifecycle(held)
-            return False
-        tab = self.workspace.tab_for(project.id, terminal.id)
-        # The generation the close started under still governs the removal:
-        # a layout that was replaced in the meantime must not lose a record
-        # to a check that described the world before it (ARC-50).
-        if generation is not None and generation != self._lifecycle_generation:
-            self._end_lifecycle(held)
-            return False
-        self._confirm_and_close(project, terminal, False, [], tab, generation)
-        return False
-
-    def _finish_process_query(
-        self, future, project: Project, terminal: Terminal, live: bool, tab,
-        generation: int | None = None,
-    ) -> bool:
-        # The token is handed on to the confirmation, which holds it through
-        # the kill; only the paths that end here release it (ARC-50).
-        held = "closing a terminal"
-        if self._closing:
-            self._end_lifecycle(held)
-            return False
-        live_terminal = self._live_terminal(terminal)
-        if live_terminal is None:
-            self._end_lifecycle(held)
-            return False
-        project, terminal = live_terminal
-        if tab is not None and self.workspace.tab_for(
-            project.id, terminal.id
-        ) is not tab:
-            self._end_lifecycle(held)
-            return False
-        try:
-            processes = future.result()
-        except Exception:  # noqa: BLE001 - a process list is best effort
-            processes = []
-        self._confirm_and_close(project, terminal, live, processes, tab, generation)
-        return False
-
-    def _confirm_and_close(
-        self, project: Project, terminal: Terminal, live: bool, processes, tab,
-        generation: int | None = None,
-    ) -> None:
-        # The slot stays held through the confirmation and the kill, so a load
-        # or a creation cannot start while the session is being terminated.
-        # Every path that reaches no kill releases it here; the kill's
-        # completion releases it in _finish_close (ARC-50).
-        held = "closing a terminal"
-        if self._closing:
-            self._end_lifecycle(held)
-            return
-        live_terminal = self._live_terminal(terminal)
-        if live_terminal is None:
-            self._end_lifecycle(held)
-            return
-        project, terminal = live_terminal
-        if tab is not None and self.workspace.tab_for(
-            project.id, terminal.id
-        ) is not tab:
-            self._end_lifecycle(held)
-            return
-        if not dialogs.confirm_close(
-            self.window,
-            terminal.name,
-            terminal.session_name,
-            processes,
-            live=live,
-        ):
-            self._end_lifecycle(held)
-            return
-        if not live:
-            self._remove_terminal_and_persist(project, terminal)
-            self._end_lifecycle(held)
-            return
-        if not self.tmux_path:
-            dialogs.show_error(
-                self.window,
-                "tmux unavailable",
-                "ATerm cannot terminate this session without tmux.",
-            )
-            self._end_lifecycle(held)
-            return
-        session_name = terminal.session_name
-        tmux_path = self.tmux_path
-        self._run_background(
-            lambda: kill_exact(tmux_path, session_name, run=run_metadata),
-            self._finish_close,
-            project,
-            terminal,
-            generation,
-        )
-
-    def _finish_close(
-        self, future, project: Project, terminal: Terminal, generation: int | None = None
-    ) -> bool:
-        self._end_lifecycle("closing a terminal")
-        if self._closing:
-            return False
-        if generation is not None and generation != self._lifecycle_generation:
-            # The layout was replaced while this close was in flight; the
-            # terminal it names belongs to a world that no longer exists.
-            return False
-        live_terminal = self._live_terminal(terminal)
-        if live_terminal is None:
-            return False
-        project, terminal = live_terminal
-        try:
-            result = future.result()
-        except Exception as exc:  # noqa: BLE001
-            dialogs.show_error(self.window, "Could not close terminal", str(exc))
-            return False
-        if result.returncode != 0 and not session_gone(
-            result.returncode, result.stderr
-        ):
-            dialogs.show_error(
-                self.window,
-                "Could not close terminal",
-                (result.stderr or "").strip()
-                or "tmux did not terminate the session.",
-            )
-            return False
-
-        # A missing session is already gone; removing the tab is truthful.
-        self._remove_terminal_and_persist(project, terminal)
-        return False
-
-    def _remove_terminal_and_persist(
-        self, project: Project, terminal: Terminal
-    ) -> None:
-        self.workspace.remove_terminal(project.id, terminal.id)
-        self.refresh_grid()
-        live_terminal = self._live_terminal(terminal)
-        if live_terminal is not None:
-            project, terminal = live_terminal
-            if terminal in project.terminals:
-                project.terminals.remove(terminal)
-                self._store.index_layout()
-                self._store.terminal_states.pop(terminal.id, None)
-        self._sync_terminal_overview()
-        try:
-            save_config(self.config_path, self.state)
-        except ConfigError as exc:
-            dialogs.show_error(
-                self.window,
-                "Terminal removed, but configuration was not saved",
-                str(exc),
-            )
+        self.terminal_close.start(terminal.id)
 
     # ---- background helper -------------------------------------------
 
