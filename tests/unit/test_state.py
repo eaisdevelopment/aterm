@@ -124,7 +124,7 @@ def test_callbacks_use_ids_for_layout_records():
         for child in scope.get_children():
             check_scope(child, filename)
 
-    for filename in ("app.py", "workspace.py"):
+    for filename in ("app.py", "recovery_controller.py", "workspace.py"):
         source = (source_dir / filename).read_text(encoding="utf-8")
         check_scope(symtable.symtable(source, filename, "exec"), filename)
         for node in ast.walk(ast.parse(source, filename)):

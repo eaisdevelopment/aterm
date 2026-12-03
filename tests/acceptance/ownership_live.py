@@ -19,6 +19,7 @@ from aterm import dialogs
 from aterm.config import ConfigError, load_config, resolve_config_path, save_config
 from aterm.model import AppState, Group, OutsideTerminal, Project, Terminal, iter_projects
 from aterm.recovery import RecoveryDialog
+from aterm import recovery_controller
 from aterm.sets import save_set
 from aterm.tmux import create_session_argv, resolve_tmux_path
 from tests.waiting import visible_dialog
@@ -142,7 +143,7 @@ try:
               and adopt.session_name not in owned)
 
         trace = []
-        original_verify = app_module.verify_recovery_session
+        original_verify = recovery_controller.verify_recovery_session
         original_attach = app.attachment.attach
         blocked = set()
         def verify(path, identity):
@@ -161,7 +162,7 @@ try:
             assert record.session_name in {item.session_name for group in durable.groups for p in group.projects for item in p.terminals}
             trace.append(("attached", record.session_name))
             original_attach(destination, record)
-        app_module.verify_recovery_session = verify
+        recovery_controller.verify_recovery_session = verify
         app_module.save_config = record_write
         app.attachment.attach = attached_after_write
         dialogs.show_error = lambda *_args: None
