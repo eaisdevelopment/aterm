@@ -23,16 +23,6 @@ def _display_available() -> bool:
 
 pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
 
-class _Click:
-    """A left-button press event, as GTK would hand it to the handler."""
-
-    def __init__(self, button: int = 1):
-        self.button = button
-
-def _press_pointer(app):
-    """Drive the app's real button-1 path, which marks the selection as a click."""
-    app._on_navigator_button(app.navigator.view, _Click(1))
-
 def _pump_until(condition, milliseconds=600):
     """Run the main loop until ``condition`` holds, or the bound expires.
 
@@ -275,18 +265,24 @@ def test_browsing_the_tree_with_arrow_keys_keeps_focus_out_of_the_terminal(
 def test_clicking_a_project_hands_its_terminal_the_keyboard(tmp_path, monkeypatch):
     """C-01: a click chooses a project, so its terminal takes the keyboard.
 
-    The press reaches the app's own button-1 handler, which marks the selection
-    as a choice; the focus itself is taken from the idle queue so the tree's
-    class handler, which grabs focus back after selection-changed, cannot undo
-    it. The real pointer is proven separately by the xdotool run under X11.
+    A pointer press marks the selection as a choice. Focus is deferred until
+    the tree's selection handlers have finished.
     """
     app, project1, project2 = _app(tmp_path)
-    _view, _tab1, tab2 = _focus_counts(app, project1, project2)
-    # A click: the handler marks the next selection change as a choice.
-    _press_pointer(app)
+    view, _tab1, tab2 = _focus_counts(app, project1, project2)
+    press = Gdk.Event.new(Gdk.EventType.BUTTON_PRESS)
+    press.window = view.get_bin_window()
+    press.button = 1
+    pointer = view.get_display().get_default_seat().get_pointer()
+    if pointer is not None:
+        press.set_device(pointer)
+    # Let the application handle the press. Drive the row selection below.
+    selection_handled = view.connect("button-press-event", lambda *_args: True)
+    try:
+        view.emit("button-press-event", press)
+    finally:
+        view.disconnect(selection_handled)
 
-    # GTK selects the row on the press; the focus is taken from the idle queue
-    # so the tree's own handler, which grabs focus back, cannot undo it.
     _move_cursor_to(app, "p_2")
 
     assert app.state.selected_project_id == "p_2"
@@ -338,7 +334,7 @@ def test_a_click_outrun_by_another_switch_does_not_steal_focus(tmp_path, monkeyp
     """
     app, project1, project2 = _app(tmp_path)
     _view, _tab1, tab2 = _focus_counts(app, project1, project2)
-    _press_pointer(app)
+    app.navigator.note_pointer_selection()
 
     _move_cursor_to(app, "p_2")  # a click selects p_2; its focus is deferred
     app.workspace.show_project("p_1")  # the user moves on before the idle runs
@@ -349,7 +345,7 @@ def test_a_click_outrun_by_another_switch_does_not_steal_focus(tmp_path, monkeyp
 def test_a_click_outrun_by_the_grid_does_not_steal_focus(tmp_path, monkeypatch):
     app, project1, project2 = _app(tmp_path)
     _view, _tab1, tab2 = _focus_counts(app, project1, project2)
-    _press_pointer(app)
+    app.navigator.note_pointer_selection()
 
     _move_cursor_to(app, "p_2")
     app.show_group_grid("g_1")  # the grid takes over before the idle runs
@@ -384,11 +380,7 @@ def test_a_click_then_an_arrow_key_does_not_hand_focus_to_a_terminal(tmp_path):
     tab1.focus_count = 0
     tab2.focus_count = 0
 
-    class Click:
-        button = 1
-
-    view = app.navigator.view
-    app._on_navigator_button(view, Click())
+    app.navigator.note_pointer_selection()
     _move_cursor_to(app, "p_2")  # the click's selection change queues focus
     _move_cursor_to(app, "p_1")  # an arrow key moves away before the idle runs
 

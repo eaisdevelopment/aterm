@@ -17,6 +17,7 @@ require_isolated_environment(__file__)
 
 from aterm import activity_controller, activity_observer, app as app_module  # noqa: E402
 from aterm.activity_dashboard import ActivityDashboard  # noqa: E402
+from tests.waiting import visible_dialog  # noqa: E402
 from aterm.config import load_config, resolve_config_path, save_config  # noqa: E402
 from aterm.model import AppState, Group, Project, Terminal  # noqa: E402
 from aterm.navigator import COL_ACTIVITY_LABEL, COL_STATUS_SUMMARY  # noqa: E402
@@ -311,11 +312,8 @@ def main() -> None:
             if item.get_label() == "Activity Dashboard"
         )
         menu_item.activate()
-        dashboard = next(
-            window for window in Gtk.Window.list_toplevels()
-            if isinstance(window, ActivityDashboard) and window.get_transient_for() is app.window
-        )
-        check("dashboard.labels-and-order", dashboard._store[0][1] == "t_a"
+        dashboard = visible_dialog(app.window, ActivityDashboard)
+        check("dashboard.labels-and-order", dashboard is not None and dashboard._store[0][1] == "t_a"
               and "Quiet 10m+" in dashboard._store[0][4] and "First" in dashboard._store[0][2])
         key(dashboard, "Home", backend, keyboard)
         check("dashboard.row-selected", until(

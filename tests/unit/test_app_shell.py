@@ -226,7 +226,7 @@ def test_add_project_button_checks_directory_and_selects_saved_project(tmp_path,
         window.destroy()
 
 
-def test_window_destroy_disconnects_tabs_without_killing_sessions(monkeypatch):
+def test_window_destroy_disconnects_tabs_without_killing_sessions(tmp_path, monkeypatch):
     class FakeTab:
         def __init__(self):
             self.widget = Gtk.Label(label="terminal")
@@ -242,7 +242,12 @@ def test_window_destroy_disconnects_tabs_without_killing_sessions(monkeypatch):
             self.disconnected += 1
 
     app = create_application()
-    project = Project(id="p_1", name="One", path="/tmp/one")
+    app.config_path = tmp_path / "config.json"
+    window = Gtk.Window()
+    window.add(app.workspace)
+    monkeypatch.setattr("aterm.app.build_window", lambda _app: window)
+    app.do_activate()
+    project = Project(id="p_1", name="One", path=str(tmp_path))
     terminal = Terminal(id="t_1", name="Terminal 1")
     tab = FakeTab()
     app.workspace.add_terminal(
@@ -255,8 +260,9 @@ def test_window_destroy_disconnects_tabs_without_killing_sessions(monkeypatch):
     )
     monkeypatch.setattr("aterm.app.save_config", lambda *args: effects.append(("save", args)))
 
-    app._on_window_destroyed()
+    window.destroy()
 
+    assert app.window is None
     assert tab.disconnected == 1
     assert not effects
 

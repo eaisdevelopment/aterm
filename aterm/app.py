@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import os
 import sys
-from collections import Counter
 
 import gi
 
@@ -58,7 +57,7 @@ from aterm.terminal import TerminalTab  # noqa: E402
 from aterm.terminal_attachment import TerminalAttachment  # noqa: E402
 from aterm.terminal_close import TerminalClose  # noqa: E402
 from aterm.terminal_creation import TerminalCreation  # noqa: E402
-from aterm.terminal_status import summary as terminal_status_summary  # noqa: E402
+from aterm.terminal_overview import TerminalOverview  # noqa: E402
 from aterm.tmux import (  # noqa: E402
     AsyncRunner,
     Discovery,
@@ -93,6 +92,10 @@ class AtermApplication(Gtk.Application):
             self.on_project_selected, on_show_grid=self.show_group_grid
         )
         self.workspace = Workspace()
+        self.overview = TerminalOverview(
+            self._store, self.workspace, self.navigator,
+            window=lambda: self.window, window_title=WINDOW_TITLE,
+        )
         self.workspace.set_on_grid_exit(self._sync_add_terminal_button)
         self.workspace.set_on_reset(self._bump_generation)
         self.viewers = ViewerController(
@@ -156,7 +159,7 @@ class AtermApplication(Gtk.Application):
             closing=lambda: self._closing,
             begin=self._begin_lifecycle,
             attach=lambda *live: self.attachment.attach(*live),
-            refresh_overview=self._sync_terminal_overview,
+            refresh_overview=self.overview.refresh,
             submit=lambda *args: self.work.submit_session(*args),
         )
         self.bulk_session_close = BulkSessionClose(
@@ -328,7 +331,7 @@ class AtermApplication(Gtk.Application):
         # Showing a project leaves the grid on its own: the workspace restores
         # the terminals it was holding (UX-01).
         self.state.selected_project_id = project_id
-        self._sync_terminal_overview()
+        self.overview.refresh()
         self._sync_add_terminal_button()
         if self.refresh_files_button is not None:
             self.refresh_files_button.set_sensitive(project_id is not None)
@@ -520,7 +523,7 @@ class AtermApplication(Gtk.Application):
                     self.state.selected_project_id = None
                 self.navigator.load(self.state, preserve_selection=False)
                 self.workspace.enter_grid(grid_group)
-                self._sync_terminal_overview()
+                self.overview.refresh()
                 self.activity.refresh()
                 return
             self.workspace.exit_grid()
@@ -535,7 +538,7 @@ class AtermApplication(Gtk.Application):
         if target is None:
             self.on_project_selected(None)
         else:
-            self._sync_terminal_overview()
+            self.overview.refresh()
         self._sync_add_terminal_button()
         self.activity.refresh()
 
@@ -711,15 +714,12 @@ class AtermApplication(Gtk.Application):
 
     def _refresh_after_creation(self) -> None:
         self.navigator.load(self.state)
-        self._sync_terminal_overview()
+        self.overview.refresh()
 
     def _add_terminal_tab(
         self, project: Project, terminal: Terminal, tab: TerminalTab, *, reveal: bool
     ) -> None:
         terminal_id = terminal.id
-        tab.on_state_changed = lambda state: self._store.set_terminal_state(
-            terminal_id, state
-        )
         tab.history_submit = lambda argv: self.runner.submit(argv, timeout=0.75)
         self.workspace.add_terminal(
             project,
@@ -730,47 +730,12 @@ class AtermApplication(Gtk.Application):
             on_context_menu=lambda event: self._show_terminal_menu(terminal_id, event),
             reveal=reveal,
         )
-        tab_state = tab.state()
-        state = TerminalState.CONNECTING if tab_state == "terminal" else TerminalState(tab_state)
-        if self._store.terminal_states.get(terminal_id) == state:
-            self.workspace.set_terminal_state(project.id, terminal_id, state)
-        self._store.set_terminal_state(terminal_id, state)
+        self.overview.watch_tab(project.id, terminal_id, tab)
         self.activity.watch_tab(project, terminal, tab)
 
     def _on_terminal_state(self, terminal_id: str, state: TerminalState) -> None:
-        live = self._store.terminal(terminal_id)
-        if live is not None:
-            self.workspace.set_terminal_state(live[0].id, terminal_id, state)
-            self._sync_terminal_overview()
+        self.overview.state_changed(terminal_id, state)
         self.activity.attachment_changed(terminal_id)
-
-    def _sync_terminal_overview(self) -> None:
-        visible_states = self._store.terminal_states
-        summaries = {}
-        for group in self.state.groups:
-            group_counts = Counter()
-            for project in group.projects:
-                counts = Counter(
-                    state for terminal in project.terminals
-                    if (state := visible_states.get(terminal.id)) is not None
-                )
-                group_counts.update(counts)
-                if status := terminal_status_summary(counts):
-                    summaries[KIND_PROJECT, project.id] = status
-            if status := terminal_status_summary(group_counts):
-                summaries[KIND_GROUP, group.id] = status
-        self.navigator.set_terminal_summaries(summaries)
-        if not isinstance(self.window, Gtk.Window):
-            return
-        selected = self.state.selected_project_id
-        project = find_project(self.state, selected) if selected is not None else None
-        title = WINDOW_TITLE
-        if project is not None:
-            title = f"{project.name} - {title}"
-            if status := summaries.get((KIND_PROJECT, project.id)):
-                title += f" · {status}"
-        if title != self.window.get_title():
-            self.window.set_title(title)
 
     def _after_attachment_check(self, terminal_id: str) -> None:
         self.activity.attachment_changed(terminal_id)
