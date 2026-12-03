@@ -61,7 +61,7 @@ def _inline(app, monkeypatch):
             return
         done(_Future(value=value), *args)
 
-    monkeypatch.setattr(app, "_run_background", runner)
+    monkeypatch.setattr(app.work, "submit_session", runner)
 
 
 def test_create_close_load_create_all_succeed_in_sequence(tmp_path, monkeypatch):
@@ -136,7 +136,7 @@ def test_a_load_attempted_while_a_kill_is_in_flight_is_refused(tmp_path, monkeyp
     app, project, terminal = _app_with_live_terminal(tmp_path)
     pending = []
     monkeypatch.setattr(
-        app, "_run_background", lambda work, done, *args: pending.append((work, done, args))
+        app.work, "submit_session", lambda work, done, *args: pending.append((work, done, args))
     )
     monkeypatch.setattr(dialogs, "confirm_close", lambda *a, **k: True)
     errors = []

@@ -100,7 +100,7 @@ def _inline(app, monkeypatch):
             return
         done(_Future(value=value), *args)
 
-    monkeypatch.setattr(app, "_run_background", runner)
+    monkeypatch.setattr(app.work, "submit_session", runner)
 
 
 def test_closing_an_ended_tab_reattaches_when_the_session_is_alive(tmp_path, monkeypatch):
@@ -190,7 +190,7 @@ def test_a_creation_interleaved_with_reconciliation_ends_attached(tmp_path, monk
     attached = []
     monkeypatch.setattr(app.attachment, "attach", lambda p, t: attached.append(t.id))
     pending = []
-    monkeypatch.setattr(app, "_run_background", lambda *job: pending.append(job))
+    monkeypatch.setattr(app.work, "submit_session", lambda *job: pending.append(job))
     app.state.selected_project_id = project.id
     app.on_add_terminal()
     terminal_id = project.terminals[0].id

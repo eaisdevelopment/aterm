@@ -59,7 +59,7 @@ def test_a_discovery_from_a_replaced_layout_is_discarded(tmp_path, monkeypatch):
     shown = []
     monkeypatch.setattr(app.reconciliation, "reconcile", shown.append)
     pending = []
-    monkeypatch.setattr(app, "_run_background", lambda *job: pending.append(job))
+    monkeypatch.setattr(app.work, "submit_session", lambda *job: pending.append(job))
 
     # A discovery is started, then a layout replaces the world it describes.
     app.reconciliation.start()
@@ -89,7 +89,7 @@ def test_a_creation_finishing_after_a_layout_load_is_dropped_silently(
 
     app, project = _app(tmp_path)
     generated = []
-    monkeypatch.setattr(app, "_run_background", lambda *args, **kwargs: generated.append(args))
+    monkeypatch.setattr(app.work, "submit_session", lambda *args, **kwargs: generated.append(args))
     app.state.selected_project_id = project.id
     start_generation = app._lifecycle_generation
     app.on_add_terminal()
@@ -153,7 +153,7 @@ def test_a_close_finishing_after_a_layout_load_is_dropped(tmp_path, monkeypatch)
     terminal = project.terminals[0]
     pending = []
     monkeypatch.setattr(
-        app, "_run_background",
+        app.work, "submit_session",
         lambda work, done, *args: pending.append((done, args)),
     )
     monkeypatch.setattr("aterm.dialogs.confirm_close", lambda *args, **kwargs: True)
@@ -186,7 +186,7 @@ def test_a_bulk_kill_finishing_after_a_layout_load_is_dropped(tmp_path, monkeypa
     app, _project = _app(tmp_path)
     pending = []
     monkeypatch.setattr(
-        app, "_run_background",
+        app.work, "submit_session",
         lambda work, done, *args: pending.append((done, args)),
     )
     monkeypatch.setattr("aterm.dialogs.confirm", lambda *_args: True)

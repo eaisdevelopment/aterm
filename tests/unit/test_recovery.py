@@ -136,7 +136,7 @@ def test_the_tab_retry_attaches_and_clears_a_bar_with_nothing_left_to_say(
                 return self._value
 
         monkeypatch.setattr(
-            app, "_run_background", lambda work, done, *args: done(_Done(work()), *args)
+            app.work, "submit_session", lambda work, done, *args: done(_Done(work()), *args)
         )
         monkeypatch.setattr(
             "aterm.terminal_attachment.discover_sessions", lambda path: Discovery(True, {"aterm_t_1": False})
@@ -169,7 +169,7 @@ def test_the_bar_retry_keeps_the_warning_until_the_tabs_recover(tmp_path, monkey
         # A retry whose upgrade cannot take effect: the tab stays Unknown.
         monkeypatch.setattr(tab, "reattach", lambda: None)
         monkeypatch.setattr(
-            app, "_run_background", lambda work, done, *args: done(_Done(work()), *args)
+            app.work, "submit_session", lambda work, done, *args: done(_Done(work()), *args)
         )
         monkeypatch.setattr(
             "aterm.session_reconciliation.ensure_server_options",
