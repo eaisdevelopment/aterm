@@ -15,11 +15,14 @@ from activity_dashboard_live import check, key, until
 from isolation import require_isolated_environment
 import aterm.app as app_module
 from aterm.app import create_application
-from aterm import dialogs
+from aterm import dialogs, recovery_controller
 from aterm.config import ConfigError, load_config, resolve_config_path, save_config
 from aterm.model import AppState, Group, OutsideTerminal, Project, Terminal
+from aterm.recovery import RecoveryDialog
 from aterm.sets import save_set
+from aterm.state import StateStore
 from aterm.tmux import create_session_argv, resolve_tmux_path
+from gi.repository import Gtk
 
 require_isolated_environment(__file__)
 parser = argparse.ArgumentParser(description=__doc__)
@@ -85,7 +88,11 @@ dialogs.ask_load_layout = lambda *_args: "load"
 
 def opened():
     app.show_terminal_recovery()
-    dialog = app._recovery_dialog
+    dialog = next(
+        (item for item in Gtk.Window.list_toplevels()
+         if isinstance(item, RecoveryDialog) and item.get_transient_for() is window and item.get_visible()),
+        None,
+    )
     check("recovery.visible", dialog is not None and until(dialog.get_mapped))
     check("recovery.loaded", until(lambda: not dialog._busy))
     return dialog
@@ -126,7 +133,7 @@ try:
         app.on_add_project = add_project
         activate(dialog._add_project, dialog)
         check("recovery.add-project", until(lambda: app.state.groups and app.state.groups[0].projects)
-              and add_project_calls == [True] and app._recovery_dialog is None)
+              and add_project_calls == [True] and not dialog.get_mapped())
         # Saved metadata supplies no ownership for a live session.
         notices = []
         dialogs.show_info = lambda _parent, title, detail: notices.append((title, detail))
@@ -134,11 +141,11 @@ try:
         check("ownership.archive-loaded", until(lambda: app.state.groups[0].projects[0].id == "p_archive"))
         project = app.state.groups[0].projects[0]
         check("ownership.archive-not-adopted", notices and not project.terminals
-              and adopt.session_name not in app._store.owned_session_names())
+              and adopt.session_name not in StateStore(load_config(config)).owned_session_names())
 
         trace = []
-        original_verify = app_module.verify_recovery_session
-        original_attach = app._attach_terminal
+        original_verify = recovery_controller.verify_recovery_session
+        original_attach = app.recovery._attach
         blocked = set()
         def verify(path, identity):
             result = original_verify(path, identity)
@@ -156,9 +163,9 @@ try:
             assert record.session_name in {item.session_name for group in durable.groups for p in group.projects for item in p.terminals}
             trace.append(("attached", record.session_name))
             original_attach(destination, record)
-        app_module.verify_recovery_session = verify
+        recovery_controller.verify_recovery_session = verify
         app_module.save_config = record_write
-        app._attach_terminal = attached_after_write
+        app.recovery._attach = attached_after_write
         dialogs.show_error = lambda *_args: None
 
         for index, record in enumerate((terminal, adopt)):
@@ -180,7 +187,7 @@ try:
             trace.clear()
             activate(dialog._action, dialog)
             check("recovery.failed-write", until(lambda: len(trace) == 2 and not dialog._busy))
-            check("recovery.prior-association", config.read_bytes() == before and app._recovery_dialog is dialog
+            check("recovery.prior-association", config.read_bytes() == before and dialog.get_mapped()
                   and trace == [("verified", record.session_name, True), ("refused", [record.session_name])])
             blocked.clear()
             trace.clear()
@@ -195,7 +202,7 @@ try:
         confirmed = []
         dialogs.confirm = lambda parent, title, detail, button: confirmed.append(detail) or True
         app.on_quit_and_close_sessions()
-        check("bulk.confirmed", until(lambda: app._closing and not window.get_mapped(), 10))
+        check("bulk.confirmed", until(lambda: app.window is None and not window.get_mapped(), 10))
         check("bulk.scope", confirmed and kept.name not in confirmed[0] and decoy.name not in confirmed[0])
         for record in (terminal, adopt):
             check("bulk.visible-ended", query("has-session", "-t", f"={record.session_name}", must_succeed=False).returncode != 0)
