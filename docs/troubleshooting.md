@@ -20,7 +20,7 @@ exported release files. An unpinned entry follows the repository checkout.
 
 Check the terminal label and the scope of the currently loaded layout. A live terminal hidden by
 the layout can be shown from **View → Recover Terminals**. A **Detached** tab offers **Reattach**.
-An **Unverified** tab means ATerm could not reach or inspect the session. Keep the config in place
+An **Unknown** tab means ATerm could not verify the session. Keep the config in place
 and retry when the tmux server is responsive.
 
 If the problem started after switching launchers or desktop sessions, compare the value of

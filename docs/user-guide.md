@@ -28,8 +28,8 @@ use the full path to the checkout's `bin/aterm`. See
 
 1. Select **Add Project** and choose an existing directory. Use **Add Group** to organise projects
    or the project context menu to move a project between groups.
-2. Select the project. Click **+ in <project name>** to open a terminal in it. The label identifies
-   the destination. Selecting a group grid disables the button until you choose a project.
+2. Select the project. Click the **+ in** button, which shows the project's name, to open a terminal
+   there. Selecting a group grid disables the button until you choose a project.
 3. Use the grid icon on a group to display its terminals together. **Back to tabs** returns to
    single-project tabs. When the Projects heading says **Keyboard focus**, typing stays in the
    project list. Click a project row or press Enter on it to give its terminal the keyboard.
@@ -55,7 +55,7 @@ when you want to leave them running.
 ### Recover a terminal
 
 - **Detached** indicates a live session without a GUI attachment. Choose **Reattach** on the tab.
-- **Unverified** indicates that ATerm could not establish the session state. Once tmux responds,
+- **Unknown** indicates that ATerm could not verify the session state. Once tmux responds,
   use **Retry**.
 - **Ended** means ATerm could not find the recorded session on its current tmux server. If you
   switched launchers or desktop sessions, [check the tmux socket](troubleshooting.md#a-terminal-disappeared-or-cannot-reconnect)
@@ -69,7 +69,8 @@ adopting it.
 ## Monitor and mark terminals
 
 Right-click an agent terminal tab and enable **Monitor activity**. **View → Activity Dashboard**
-lists the watched terminals across projects. Select a row to jump to its terminal. The project
+lists the watched terminals across projects. Click a row or press Enter on it to jump to its terminal.
+The project
 badge shows the highest-priority watched terminal in that project. Hover over it to identify the
 terminal that supplied the status.
 
