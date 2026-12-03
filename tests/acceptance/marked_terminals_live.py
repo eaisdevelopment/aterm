@@ -132,6 +132,9 @@ def main() -> None:
     def pointer(*commands: str) -> None:
         subprocess.run(["xdotool", *commands], env=pointer_env, check=True, timeout=5)
 
+    pointer("windowfocus", pointer_window)
+    check("application.active", until(window.is_active, 8))
+
     def click(widget: Gtk.Widget, button: str = "1") -> None:
         x, y = widget.translate_coordinates(
             window, widget.get_allocated_width() // 2, widget.get_allocated_height() // 2,
@@ -147,7 +150,7 @@ def main() -> None:
             if selected is not None and selected.get_label() == label:
                 return True
             press("Down")
-            if not until(lambda: menu.get_selected_item() is not selected, 1):
+            if not until(lambda: menu.get_selected_item() is not selected, 3):
                 return False
         return False
 
