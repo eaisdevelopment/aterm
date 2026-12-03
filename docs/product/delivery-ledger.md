@@ -190,6 +190,20 @@ reproduced byte-for-byte and kept the same pane and process after GUI SIGKILL
 on both displays. The 1.0 archive checksum is
 `a987a18fc3ac0bcae39ed096743ba7c3b1547307df9164862f81f28a36e03430`.
 A Git bundle restored the complete rehearsal into an empty repository.
+The STB-15 test-only follow-up from [#138](https://github.com/eaisdevelopment/aterm/pull/138)
+is incorporated in the successor rehearsals, 0.4.0 `a5d335a` and 1.0.0
+`f06dfef`. The previous 1.0 test failed on a real user bus when it used the
+unscoped server's pane PID. The corrected tests checked the exact server PID
+with the real manager and with the fallback. Each version passed 23 X11 and
+25 native Wayland checks with the real systemd manager. A disposable GUI
+scope stopped and restarted without changing either live pane, its process,
+or the profile bytes. All twelve generated scopes were inactive after cleanup.
+The full suites passed 811 tests per display on 0.4.0 and 832 per display on
+1.0.0. Tagged compatibility passed six and seven cases per display
+respectively. Both archives were byte-identical over two builds and reopened
+the same pane after GUI SIGKILL. The updated bundle restored both rehearsal
+branches into an empty repository.
+
 The official releases still require the published predecessor pins and
 their own acceptance and owner sign-offs. [Integration draft](https://github.com/eaisdevelopment/aterm/pull/140)
 
