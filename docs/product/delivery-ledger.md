@@ -330,6 +330,22 @@ from a path containing spaces and a percent sign, even after changing the
 installer checkout. The invariant guards caught all seven seeded mutations
 in a separate archive copy.
 
+### Guide and support instructions in the 1.0 integration draft
+
+Draft `ae4d3bf` incorporates the restart, keyboard focus and tmux socket
+instructions from the guide review. Only the user guide and troubleshooting
+pages changed since `254c7a4`. Two archives built from the same private tag
+had SHA-256 `d4760922b1b7d610b1ab54810a2adfce323f24e45b0b6d58e9daecd5b5b746af`.
+All 17 relative links and anchors in the packaged documentation resolved.
+On X11 and native Wayland, the pinned desktop entry installed the exact
+guide, opened 1.0.0 from a path containing spaces and a percent sign, and
+used the tagged export after the checkout launcher was changed. The
+extracted archive reopened the same tmux server, pane and process after a
+forced GUI exit. Hosted CI tested an identical tree and passed 834 tests on
+each display and the launch job. Exact-head QA passed for the draft.
+[Integration PR](https://github.com/eaisdevelopment/aterm/pull/140)
+[Hosted checks](https://github.com/eaisdevelopment/aterm/actions/runs/47132100928)
+
 ### Full technical acceptance on the refreshed 1.0 draft
 
 Draft `254c7a4` passed 130 of 138 results across X11 and native Wayland.
