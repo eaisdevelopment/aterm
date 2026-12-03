@@ -1,8 +1,8 @@
 """Remember the main window's size, position and maximized state.
 
 Stored beside the configuration as ``window.json``, written atomically. On
-Wayland a client cannot place its own window, so the position is saved but only
-applied where the display supports moving windows; size works everywhere.
+Wayland a client cannot place its own window. Size works on both display
+systems, and position is recorded and restored on X11.
 """
 
 from __future__ import annotations
