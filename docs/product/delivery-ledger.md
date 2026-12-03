@@ -214,15 +214,21 @@ respectively. Both archives were byte-identical over two builds and reopened
 the same pane after GUI SIGKILL. The updated bundle restored both rehearsal
 branches into an empty repository.
 
-The integration drafts now point to those exact rehearsed revisions.
-Draft #139 is based on the pinned 0.3.0 candidate. Draft #140 is stacked
-on the exact #139 head. The hosted merge trees match the rehearsed trees.
+Draft #139 points to the exact 0.4.0 rehearsal and is based on the pinned
+0.3.0 candidate. Draft #140 is stacked on that exact #139 head. Its
+documentation follow-up `4183627` distinguishes the 64-character persisted
+terminal ID from the 94-character discovery suffix and shows how to clone
+the Git checkout needed for a pinned desktop install. The 1.0 application
+tree matches the rehearsal. The schema boundary checks passed for visible
+and outside-layout records. The documented clone and installer worked
+against a private tag, and its checksummed archive included all three
+guides linked from the packaged release notes.
 The official releases still require the published predecessor pins and
 their own acceptance and owner sign-offs.
 [0.4.0 draft](https://github.com/eaisdevelopment/aterm/pull/139)
 [0.4.0 hosted checks](https://github.com/eaisdevelopment/aterm/actions/runs/47084634128)
 [1.0.0 draft](https://github.com/eaisdevelopment/aterm/pull/140)
-[1.0.0 hosted checks](https://github.com/eaisdevelopment/aterm/actions/runs/47084634056)
+[1.0.0 hosted checks](https://github.com/eaisdevelopment/aterm/actions/runs/47086877227)
 
 ## Owner decisions
 
