@@ -4,6 +4,7 @@ from concurrent.futures import Future
 
 from aterm.config import load_config, save_config
 from aterm.model import AppState, Group, Project
+from aterm.sessions import SessionService
 from aterm.state import StateStore
 from aterm.terminal_creation import TerminalCreation
 
@@ -25,6 +26,7 @@ class CreationFixture:
         self.persist(self.store.layout)
         self.controller = TerminalCreation(
             self.store,
+            SessionService(),
             persist=lambda layout: self.persist(layout),
             tmux_path=lambda: tmux_path,
             submit=lambda *job: self.pending.append(job),

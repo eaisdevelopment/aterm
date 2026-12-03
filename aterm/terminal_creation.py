@@ -44,6 +44,7 @@ class TerminalCreation:
     def __init__(
         self,
         store: StateStore,
+        sessions: SessionService,
         *,
         persist: Callable[[AppState], None],
         tmux_path: Callable[[], str | None],
@@ -57,6 +58,7 @@ class TerminalCreation:
         sync_control: Callable[[], None],
     ) -> None:
         self._store = store
+        self._sessions = sessions
         self._persist = persist
         self._tmux_path = tmux_path
         self._submit = submit
@@ -122,7 +124,7 @@ class TerminalCreation:
         target_directory = directory or project.path
 
         def work() -> None:
-            SessionService.create(
+            self._sessions.create(
                 tmux_path,
                 session_name,
                 target_directory,
