@@ -54,15 +54,18 @@ automatic pre-migration copies.
 
 1. Quit ATerm with sessions running. Make a fresh copy of the current profile using the
    procedure above. This preserves terminal associations added since the upgrade.
-2. Restore the earlier profile from your pre-upgrade copy. If you only want to restore
-   `config.json`, copy the matching `config.json.pre-vN` to `config.json` within the active
-   profile after saving its current contents. Use the backup for the original schema listed in
-   the [compatibility table](stability.md#upgrade-and-rollback).
-3. Pin or launch the older release with the same socket environment. Confirm **Help → About ATerm**
-   and reattach to the expected live panes.
+2. For a return from ATerm 1.0 to 0.4.0, keep the active profile. Both releases use schema 4 and
+   can reopen its saved layouts, marks and terminal ownership records.
+   For a return to a release that uses an earlier schema, restore the earlier profile from your
+   pre-upgrade copy. To restore only `config.json`, copy the matching `config.json.pre-vN` to
+   `config.json` within the active profile after saving its current contents. Find the matching
+   backup in the [compatibility table](stability.md#upgrade-and-rollback).
+3. Pin or launch the older release with the same socket environment. For example, run
+   `bin/install-desktop --tag v0.4.0` from a checkout with the pinned installer and that tag.
+   Confirm **Help → About ATerm** and reattach to the expected live panes.
 
-A terminal added after your older profile was saved may still be live. Use the newer profile copy
-to recover its association when you return to the newer release.
+If you restored an earlier profile, a terminal added after that copy was saved may still be live.
+Use the newer profile copy to recover its association when you return to the newer release.
 
 ### Recover a damaged configuration
 
