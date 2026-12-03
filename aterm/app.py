@@ -62,12 +62,11 @@ from aterm.navigator import (  # noqa: E402
     Navigator,
 )
 from aterm.recovery import RecoveryDialog, RecoveryRow  # noqa: E402
+from aterm.session_reconciliation import SessionReconciliation, ended_session_message  # noqa: E402
 from aterm.sessions import (  # noqa: E402
-    ReconcileAction,
     SessionService,
     kill_exact,
     owned_terminals,
-    reconcile_action,
     session_names,
 )
 from aterm.sets import saved_terminal_hints  # noqa: E402
@@ -83,10 +82,8 @@ from aterm.tmux import (  # noqa: E402
     descendant_commands,
     discover_recovery_sessions,
     discover_sessions,
-    ensure_server_options,
     has_session_argv,
     pane_mode_argv,
-    is_no_server,
     list_panes_argv,
     parse_pane_pids,
     parse_process_table,
@@ -104,15 +101,6 @@ WINDOW_TITLE = "ATerm"
 DEFAULT_WIDTH = 1000
 DEFAULT_HEIGHT = 700
 CONFIG_RECOVERY_URL = "https://github.com/eaisdevelopment/aterm#recovering-a-damaged-configjson-by-hand"
-
-
-def _ended_session_message(discovery: Discovery, note: str | None = None) -> str:
-    detail = "Session ended. It was not recovered."
-    if note:
-        detail = f"{note}. The session has ended."
-    if not discovery.server_present:
-        detail = f"ATerm could not find its tmux server. {detail}"
-    return f"{detail} Use + in the project view to start a new terminal."
 
 
 class AtermApplication(Gtk.Application):
@@ -170,6 +158,21 @@ class AtermApplication(Gtk.Application):
             show_unknown=lambda *live: self._show_unknown_terminal(*live),
             refresh_layout=self._refresh_after_creation,
             sync_control=self._sync_add_terminal_button,
+        )
+        self.reconciliation = SessionReconciliation(
+            self._store,
+            self.workspace,
+            tmux_path=lambda: self.tmux_path,
+            submit=lambda *args: self._run_background(*args),
+            closing=lambda: self._closing,
+            creation_pending=lambda terminal_id: self.terminal_creation.is_pending(terminal_id),
+            warning=lambda message, retry: self.show_info_bar(message, on_retry=retry),
+            error=lambda title, detail: dialogs.show_error(self.window, title, detail),
+            attach=lambda *live: self._attach_terminal(*live),
+            show_unknown=lambda *live: self._show_unknown_terminal(*live),
+            show_ended=lambda *live: self._show_ended_terminal(*live),
+            completed=self._after_reconciliation,
+            verified=self._prune_outside_layout,
         )
         self.layouts = LayoutsController(
             self._store,
@@ -270,7 +273,7 @@ class AtermApplication(Gtk.Application):
             self._restore_window_geometry()
             self.navigator.load(self.state)
             self._sync_activity()
-            self._start_reconciliation()
+            self.reconciliation.start()
             self.window.show_all()
         self.window.present()
 
@@ -781,7 +784,7 @@ class AtermApplication(Gtk.Application):
         self.on_project_selected(None)
         # Reconciliation attaches live sessions and marks missing ones ended.
         # It never creates a replacement session.
-        self._start_reconciliation()
+        self.reconciliation.start()
 
     def _bump_generation(self) -> None:
         """Invalidate every completion that belongs to the previous world."""
@@ -1003,19 +1006,6 @@ class AtermApplication(Gtk.Application):
         """
         self._store.release_operation(what)
 
-    def _start_reconciliation(self) -> None:
-        if not self.tmux_path:
-            return
-        # The generation this discovery describes. Completions are matched to
-        # their start, oldest first, so a result that outlived its layout can
-        # be recognised even when several discoveries overlap (ARC-50).
-        generation = self._lifecycle_generation
-        self._run_background(
-            lambda: discover_sessions(self.tmux_path),
-            self._finish_discovery,
-            generation,
-        )
-
     def clear_info_bar(self) -> None:
         """Remove the degraded-state bar once the state is no longer degraded.
 
@@ -1068,49 +1058,6 @@ class AtermApplication(Gtk.Application):
         bar.show_all()
         self.info_bar = bar
 
-    def _finish_discovery(self, future, generation: int | None = None) -> bool:
-        if self._closing:
-            return False
-        if generation is None:
-            generation = self._lifecycle_generation
-        if generation != self._lifecycle_generation:
-            # The layout this discovery described has been replaced; acting on
-            # it would attach or mark ended terminals of a world that is gone.
-            return False
-        try:
-            discovery = future.result()
-        except Exception as exc:  # noqa: BLE001
-            self.show_info_bar(
-                f"Could not inspect tmux sessions: {exc}. "
-                "Terminals are shown unverified; Retry when tmux responds.",
-                on_retry=self._start_reconciliation,
-            )
-            # A timeout leaves the state unknown, not the terminals missing:
-            # each configured terminal still gets a tab with a Retry, so the
-            # project is not silently empty and a retry does not need a restart
-            # (CRIT-03).
-            self._reconcile(None)
-            return False
-        if discovery.error:
-            self.show_info_bar(
-                f"Could not inspect tmux sessions: {discovery.error}. "
-                "Terminals are shown unverified; Retry when tmux responds.",
-                on_retry=self._start_reconciliation,
-            )
-            self._reconcile(discovery)
-            return False
-        self._prune_outside_layout(discovery)
-        if discovery.server_present:
-            self._run_background(
-                lambda: ensure_server_options(self.tmux_path),
-                self._finish_safety,
-                discovery,
-                generation,
-            )
-        else:
-            self._reconcile(discovery)
-        return False
-
     def _prune_outside_layout(self, discovery: Discovery) -> None:
         if self._lifecycle_op is not None:
             return
@@ -1124,73 +1071,9 @@ class AtermApplication(Gtk.Application):
             return
         self.state.outside_layout = retained
 
-    def _finish_safety(self, future, discovery, generation: int) -> bool:
-        if self._closing or generation != self._lifecycle_generation:
-            return False
-        try:
-            result = future.result()
-        except Exception as exc:  # noqa: BLE001
-            dialogs.show_error(
-                self.window,
-                "Could not enforce tmux survival options",
-                str(exc),
-            )
-            self._reconcile(discovery)
-            return False
-        if result.returncode != 0 and not is_no_server(
-            result.returncode, result.stderr
-        ):
-            dialogs.show_error(
-                self.window,
-                "Could not enforce tmux survival options",
-                (result.stderr or "").strip()
-                or "tmux rejected the survival options.",
-            )
-        self._reconcile(discovery)
-        return False
-
-    def _reconcile(self, discovery) -> None:
-        """Build a tab per configured terminal; ``None`` means unverified."""
-        restored = set()
-        for project in iter_projects(self.state):
-            for terminal in project.terminals:
-                existing = self.workspace.tab_for(project.id, terminal.id)
-                tab_state = existing.state() if existing is not None else None
-                try:
-                    action = reconcile_action(
-                        discovery,
-                        terminal.session_name,
-                        tab_state,
-                        self.terminal_creation.is_pending(terminal.id),
-                    )
-                    if action is not None:
-                        restored.add(terminal.id)
-                    if action is ReconcileAction.UNKNOWN:
-                        self._show_unknown_terminal(project, terminal)
-                    elif action is ReconcileAction.ATTACH:
-                        self._attach_terminal(project, terminal)
-                    elif action is ReconcileAction.REATTACH:
-                        existing.reattach()
-                    elif action is ReconcileAction.ENDED:
-                        reason = _ended_session_message(discovery)
-                        if existing is None:
-                            self._show_ended_terminal(project, terminal, reason)
-                        else:
-                            existing.show_ended(reason)
-                except Exception as exc:  # noqa: BLE001 - one tab must not block the rest
-                    dialogs.show_error(
-                        self.window,
-                        "Could not restore terminal",
-                        f"{terminal.name} ({terminal.session_name}): {exc}",
-                    )
-        # Reconciliation builds every project's tabs; do not leave the last
-        # restored project visible when no project is selected.
+    def _after_reconciliation(self, discovery: Discovery | None, restored: set[str]) -> None:
+        # Restoring tabs across projects must leave the selected project visible.
         self.workspace.show_project(self.state.selected_project_id)
-        # The warning goes only after a discovery that verified every session
-        # and left nothing Unknown. Clearing it at the start of a successful
-        # discovery told the user they had recovered while their tabs still
-        # said Unknown (STB-04 audit, acodex's bar.log); a failed discovery has
-        # nothing to clear and keeps its own bar.
         if discovery is not None and not discovery.error:
             self._clear_bar_if_recovered()
         self._reconnect_summary.update(restored)
@@ -1895,7 +1778,7 @@ class AtermApplication(Gtk.Application):
                     message=message,
                 )
         else:
-            tab.show_ended(_ended_session_message(discovery, note))
+            tab.show_ended(ended_session_message(discovery, note))
         if terminal.id in self._observations:
             self._queue_activity_refresh()
         self._clear_bar_if_recovered()

@@ -228,7 +228,7 @@ def test_reconcile_attaches_live_and_marks_missing_ended():
     app._show_ended_terminal = lambda p, t, reason: calls.append(("ended", t.id))
 
     discovery = Discovery(True, {"aterm_t_1": False}, None)
-    app._reconcile(discovery)
+    app.reconciliation.reconcile(discovery)
 
     assert calls == [("attach", "t_1"), ("ended", "t_2")]
 
@@ -273,7 +273,7 @@ def test_reconcile_with_discovery_error_creates_unknown_tabs():
     app._attach_terminal = lambda p, t: calls.append(("attach", t.id))
     app._show_ended_terminal = lambda p, t, reason: calls.append(("ended", t.id))
 
-    app._reconcile(Discovery(False, {}, "Permission denied"))
+    app.reconciliation.reconcile(Discovery(False, {}, "Permission denied"))
 
     assert calls == [("unknown", "t_1"), ("unknown", "t_2")]
 
@@ -284,7 +284,7 @@ def test_reconcile_with_absent_server_marks_all_ended():
     app._attach_terminal = lambda p, t: calls.append(("attach", t.id))
     app._show_ended_terminal = lambda p, t, reason: calls.append((t.id, reason))
 
-    app._reconcile(Discovery(False, {}, None))
+    app.reconciliation.reconcile(Discovery(False, {}, None))
 
     assert [entry[0] for entry in calls] == ["t_1", "t_2"]
     assert all("could not find its tmux server" in reason for _, reason in calls)
@@ -470,6 +470,6 @@ def test_reconcile_skips_terminals_that_already_have_tabs():
     app._attach_terminal = lambda p, t: calls.append(("attach", t.id))
     app._show_ended_terminal = lambda p, t, reason: calls.append(("ended", t.id))
 
-    app._reconcile(Discovery(True, {"aterm_t_1": False, "aterm_t_2": False}, None))
+    app.reconciliation.reconcile(Discovery(True, {"aterm_t_1": False, "aterm_t_2": False}, None))
 
     assert calls == [("attach", "t_2")]

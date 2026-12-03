@@ -94,7 +94,7 @@ def _app(tmp_path):
 def test_a_successful_discovery_upgrades_an_unknown_tab(tmp_path):
     app, project, terminal, tab = _app(tmp_path)
     try:
-        app._reconcile(Discovery(True, {"aterm_t_1": False}))
+        app.reconciliation.reconcile(Discovery(True, {"aterm_t_1": False}))
 
         assert tab.reattached == 1, "the Unknown tab must be attached"
     finally:
@@ -104,7 +104,7 @@ def test_a_successful_discovery_upgrades_an_unknown_tab(tmp_path):
 def test_a_discovery_that_proves_the_session_gone_ends_the_unknown_tab(tmp_path):
     app, project, terminal, tab = _app(tmp_path)
     try:
-        app._reconcile(Discovery(True, {}))
+        app.reconciliation.reconcile(Discovery(True, {}))
 
         assert tab.state() == "ended"
         assert "not recovered" in tab.ended[0]
@@ -115,7 +115,7 @@ def test_a_discovery_that_proves_the_session_gone_ends_the_unknown_tab(tmp_path)
 def test_a_failed_discovery_leaves_the_unknown_tab_alone(tmp_path):
     app, project, terminal, tab = _app(tmp_path)
     try:
-        app._reconcile(Discovery(False, {}, error="timed out"))
+        app.reconciliation.reconcile(Discovery(False, {}, error="timed out"))
 
         assert tab.reattached == 0
         assert tab.state() == "unknown"
@@ -168,19 +168,23 @@ def test_the_bar_retry_keeps_the_warning_until_the_tabs_recover(tmp_path, monkey
     """acodex in the real app: bar Retry cleared the bar while both tabs stayed Unknown."""
     app, project, terminal, tab = _app(tmp_path)
     try:
-        app._reconcile(None)
-        app.show_info_bar("Could not inspect tmux sessions", on_retry=app._start_reconciliation)
+        app.reconciliation.reconcile(None)
+        app.show_info_bar("Could not inspect tmux sessions", on_retry=app.reconciliation.start)
         # A retry whose upgrade cannot take effect: the tab stays Unknown.
         monkeypatch.setattr(tab, "reattach", lambda: None)
         monkeypatch.setattr(
             app, "_run_background", lambda work, done, *args: done(_Done(work()), *args)
         )
         monkeypatch.setattr(
-            "aterm.app.ensure_server_options",
+            "aterm.session_reconciliation.ensure_server_options",
             lambda path: CommandResult(0, "", ""),
         )
 
-        app._finish_discovery(_Done(Discovery(True, {"aterm_t_1": False})))
+        monkeypatch.setattr(
+            "aterm.session_reconciliation.discover_sessions",
+            lambda _path: Discovery(True, {"aterm_t_1": False}),
+        )
+        app.info_bar.emit("response", Gtk.ResponseType.OK)
 
         assert tab.state() == "unknown"
         assert app.info_bar is not None, "the bar must not clear while a tab is Unknown"
@@ -191,10 +195,10 @@ def test_the_bar_retry_keeps_the_warning_until_the_tabs_recover(tmp_path, monkey
 def test_the_bar_clears_once_every_tab_has_recovered(tmp_path):
     app, project, terminal, tab = _app(tmp_path)
     try:
-        app._reconcile(None)
-        app.show_info_bar("Could not inspect tmux sessions", on_retry=app._start_reconciliation)
+        app.reconciliation.reconcile(None)
+        app.show_info_bar("Could not inspect tmux sessions", on_retry=app.reconciliation.start)
 
-        app._reconcile(Discovery(True, {"aterm_t_1": False}))
+        app.reconciliation.reconcile(Discovery(True, {"aterm_t_1": False}))
 
         assert tab.state() == "terminal"
         assert app.info_bar is None
@@ -220,7 +224,9 @@ def test_failed_ownership_cleanup_can_retry(tmp_path, monkeypatch):
     original = app.config_path.read_bytes()
     discovery = Future()
     discovery.set_result(Discovery(False, {}))
-    monkeypatch.setattr(app, "_reconcile", lambda result: None)
+    app.tmux_path = "/usr/bin/true"
+    monkeypatch.setattr(app.reconciliation, "reconcile", lambda _result: None)
+    monkeypatch.setattr(app, "_run_background", lambda _work, done, *args: done(discovery, *args))
     attempts = []
 
     def fail_first(path, proposed):
@@ -230,10 +236,10 @@ def test_failed_ownership_cleanup_can_retry(tmp_path, monkeypatch):
         save_config(path, proposed)
 
     monkeypatch.setattr(app_module, "save_config", fail_first)
-    app._finish_discovery(discovery, app._lifecycle_generation)
+    app.reconciliation.start()
     assert len(app.state.outside_layout) == 1
     assert app.config_path.read_bytes() == original
-    app._finish_discovery(discovery, app._lifecycle_generation)
+    app.reconciliation.start()
     assert app.state.outside_layout == []
     assert load_config(app.config_path).outside_layout == []
 

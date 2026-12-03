@@ -57,13 +57,13 @@ def test_a_discovery_from_a_replaced_layout_is_discarded(tmp_path, monkeypatch):
     """Acceptance 1: the completion must not act on a layout that is gone."""
     app, _project = _app(tmp_path)
     shown = []
-    monkeypatch.setattr(
-        app, "_reconcile", lambda discovery: shown.append(discovery)
-    )
-    monkeypatch.setattr(app, "_run_background", lambda *args, **kwargs: None)
+    monkeypatch.setattr(app.reconciliation, "reconcile", shown.append)
+    pending = []
+    monkeypatch.setattr(app, "_run_background", lambda *job: pending.append(job))
 
     # A discovery is started, then a layout replaces the world it describes.
-    app._start_reconciliation()
+    app.reconciliation.start()
+    _work, done, *args = pending.pop(0)
     stale = app._lifecycle_generation
     other = save_set(
         app.config_path,
@@ -75,9 +75,7 @@ def test_a_discovery_from_a_replaced_layout_is_discarded(tmp_path, monkeypatch):
     assert app.layouts.load(other.id) is True
 
     # The old discovery now completes, still carrying the layout it described.
-    app._finish_discovery(
-        _Future(value=Discovery(True, {"aterm_t_1": True})), stale
-    )
+    done(_Future(value=Discovery(False, {})), *args)
 
     assert shown == [], "a result from the old layout must be dropped"
     assert app._lifecycle_generation > stale

@@ -64,7 +64,7 @@ def test_reconciliation_skips_a_terminal_whose_creation_is_in_flight(tmp_path, m
     monkeypatch.setattr(app, "_show_unknown_terminal", lambda p, t: shown.append(t.id))
     monkeypatch.setattr(app.terminal_creation, "is_pending", lambda _terminal_id: True)
 
-    app._reconcile(Discovery(True, {}))
+    app.reconciliation.reconcile(Discovery(True, {}))
 
     assert shown == [], "an in-flight creation must not be reported as ended"
 
@@ -74,7 +74,7 @@ def test_a_terminal_in_flight_is_shown_once_its_creation_finishes(tmp_path, monk
     shown = []
     monkeypatch.setattr(app, "_show_ended_terminal", lambda p, t, reason: shown.append(t.id))
 
-    app._reconcile(Discovery(True, {}))
+    app.reconciliation.reconcile(Discovery(True, {}))
 
     assert shown == ["t_1"]
 
@@ -196,7 +196,7 @@ def test_a_creation_interleaved_with_reconciliation_ends_attached(tmp_path, monk
     terminal_id = project.terminals[0].id
     _work, done, *args = pending.pop(0)
 
-    app._reconcile(Discovery(True, {}))
+    app.reconciliation.reconcile(Discovery(True, {}))
     done(_Future(), *args)
 
     assert ended == []
