@@ -1467,6 +1467,9 @@ class AtermApplication(Gtk.Application):
 
     # ---- add project --------------------------------------------------
 
+    def add_project_path(self, path: str, group_id: str | None = None) -> bool:
+        return self.layout_editor.add_project_path(path, group_id)
+
     def on_add_project(self, group_id: str | None = None) -> None:
         if self.window is None:
             return
@@ -1481,7 +1484,7 @@ class AtermApplication(Gtk.Application):
         path = chooser.get_filename() if response == Gtk.ResponseType.ACCEPT else None
         chooser.destroy()
         if path:
-            self.layout_editor.add_project_path(path, group_id)
+            self.add_project_path(path, group_id)
 
     # ---- exit, about --------------------------------------------------
 
