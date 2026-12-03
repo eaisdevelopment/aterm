@@ -9,7 +9,7 @@ import pytest
 from gi.repository import Gtk
 
 from gui_helpers import build_test_window
-from tests.waiting import iterate_gtk, wait_until
+from tests.waiting import iterate_gtk, visible_dialog, wait_until
 
 from aterm import dialogs
 from aterm.app import create_application
@@ -229,12 +229,17 @@ def test_about_resolves_git_description_once_on_a_worker(tmp_path, monkeypatch):
 
     monkeypatch.setattr(version.subprocess, "run", git)
     app = create_application()
+    window = build_test_window(app)
+    app.window = window
+    window.show_all()
+    assert wait_until(window.get_mapped, iterate=iterate_gtk)
     expected = "v0.2.2-7-g1234567-dirty"
     descriptions = []
 
     def close_about(require_version):
-        dialog, = [window for window in Gtk.Window.list_toplevels()
-                   if isinstance(window, Gtk.AboutDialog) and window.get_visible()]
+        dialog = visible_dialog(window, Gtk.AboutDialog)
+        if dialog is None:
+            return GLib.SOURCE_CONTINUE
         if require_version and dialog.get_version() != expected:
             return GLib.SOURCE_CONTINUE
         descriptions.append(dialog.get_version())
@@ -259,4 +264,5 @@ def test_about_resolves_git_description_once_on_a_worker(tmp_path, monkeypatch):
         assert cwd == tmp_path
         assert thread != threading.get_ident()
     finally:
+        window.destroy()
         app.work.close()
