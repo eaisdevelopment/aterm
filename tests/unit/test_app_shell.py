@@ -250,7 +250,9 @@ def test_window_destroy_disconnects_tabs_without_killing_sessions(monkeypatch):
     )
 
     effects = []
-    monkeypatch.setattr("aterm.app.run_metadata", lambda *args: effects.append(("tmux", args)))
+    monkeypatch.setattr(
+        "aterm.tmux.subprocess.run", lambda *args, **kwargs: effects.append(("tmux", args)),
+    )
     monkeypatch.setattr("aterm.app.save_config", lambda *args: effects.append(("save", args)))
 
     app._on_window_destroyed()
