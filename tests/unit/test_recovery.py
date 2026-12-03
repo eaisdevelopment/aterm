@@ -316,6 +316,8 @@ def test_recovery_discards_stale_or_dismissed_verification(tmp_path, monkeypatch
         assert app.config_path.read_bytes() == original
         assert app.state.outside_layout == [entry]
         assert not app.state.groups[0].projects[0].terminals
-        assert app._lifecycle_op is None
+        assert app.layouts.save("After recovery")
+        saved, = app.layouts.list_saved()
+        assert app.layouts.load(saved.id)
     finally:
         app.window.destroy()

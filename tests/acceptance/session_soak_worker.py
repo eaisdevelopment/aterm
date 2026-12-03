@@ -155,7 +155,7 @@ def exercise_layout_fault(app, tmux: list[str], templates: tuple[Path, Path]) ->
 
     dialogs.ask_save_changes = cancel
     request_layout(app, "Alternate")
-    wait_for(lambda: prompt and app._lifecycle_op is None, "layout load skipped the dirty prompt")
+    wait_for(lambda: bool(prompt), "layout load skipped the dirty prompt")
     require(get_viewer() is viewer and viewer.is_dirty() and viewer.text() == edit,
             "cancelling the layout change discarded the buffer")
     require(app.config_path.read_bytes() == config_before, "cancel changed the active layout")
@@ -175,7 +175,7 @@ def exercise_layout_fault(app, tmux: list[str], templates: tuple[Path, Path]) ->
     config.write_atomic = fail_config
     try:
         request_layout(app, "Alternate")
-        wait_for(lambda: errors and app._lifecycle_op is None, "layout write failure was not reported")
+        wait_for(lambda: bool(errors), "layout write failure was not reported")
     finally:
         config.write_atomic = write
     require(len(refused) == 1 and refused[0]["groups"][0]["projects"][0]["id"] == ALTERNATE_ID

@@ -539,7 +539,7 @@ class AtermApplication(Gtk.Application):
         dialog.set_busy(True)
         self.work.submit_session(
             lambda: discover_recovery_sessions(tmux_path),
-            self._finish_recovery_listing, dialog, self._lifecycle_generation,
+            self._finish_recovery_listing, dialog, self._store.generation,
         )
 
     def _finish_recovery_listing(self, future, dialog: RecoveryDialog, generation: int) -> bool:
@@ -579,7 +579,7 @@ class AtermApplication(Gtk.Application):
         return (
             not self._closing
             and dialog is self._recovery_dialog
-            and generation == self._lifecycle_generation
+            and generation == self._store.generation
         )
 
     def _show_recovery_listing(
@@ -637,7 +637,7 @@ class AtermApplication(Gtk.Application):
         dialog.set_busy(True)
         self.work.submit_session(
             lambda: verify_recovery_session(tmux_path, identity),
-            self._finish_recovery, dialog, row, project_id, self._lifecycle_generation,
+            self._finish_recovery, dialog, row, project_id, self._store.generation,
         )
 
     def _finish_recovery(
@@ -655,7 +655,7 @@ class AtermApplication(Gtk.Application):
                 return False
             self._save_recovered_terminal(dialog, row, project_id)
         finally:
-            self._end_lifecycle("recovering a terminal")
+            self._store.release_operation("recovering a terminal")
             if self._recovery_dialog is dialog:
                 dialog.set_busy(False)
         return False
@@ -759,7 +759,7 @@ class AtermApplication(Gtk.Application):
         self.info_bar = bar
 
     def _prune_outside_layout(self, discovery: Discovery) -> None:
-        if self._lifecycle_op is not None:
+        if self._store.operation is not None:
             return
         retained = self._store.retained_ownership(discovery)
         if len(retained) == len(self.state.outside_layout):
