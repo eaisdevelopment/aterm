@@ -55,3 +55,33 @@ def test_a_failed_creation_probe_cannot_remove_the_record_from_a_new_layout(tmp_
     assert fixture.store.terminal(created) is not None
     assert fixture.saved_ids() == [created]
     assert not fixture.errors
+
+
+def test_a_creation_failure_from_an_old_layout_is_dropped(tmp_path):
+    fixture = CreationFixture(tmp_path)
+    fixture.controller.start()
+    created, = fixture.project.terminals
+    replacement = deepcopy(fixture.store.layout)
+    fixture.store.release_operation()
+    fixture.store.bump_generation()
+    fixture.store.replace_layout(replacement)
+    fixture.persist(replacement)
+
+    fixture.complete(error=TmuxError("creation timed out"))
+
+    assert fixture.saved_ids() == [created.id]
+    assert not fixture.pending
+    assert not fixture.errors
+    assert not fixture.attached
+    assert not fixture.controller.is_pending(created.id)
+
+
+def test_creation_refused_during_layout_load_keeps_the_load_slot(tmp_path):
+    fixture = CreationFixture(tmp_path)
+    assert fixture.store.claim_operation("loading a layout")
+
+    fixture.controller.start()
+
+    assert fixture.store.operation == "loading a layout"
+    assert fixture.saved_ids() == []
+    assert not fixture.pending
