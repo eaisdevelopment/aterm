@@ -51,6 +51,14 @@ the process table in tmux and VTE at 21.5 seconds. After the frame appeared,
 the wheel event reached `htop` and the same pane stayed live. The probe waits
 up to 30 seconds for that visible readiness marker.
 
+The earlier X11 probe polled tmux synchronously on the GTK thread. In a
+failure trace, the forward wheel burst had aged 929 ms by the time GTK
+processed the completed metadata read and the 750 ms expiry discarded it.
+With the probe's polling on a worker, GTK processed the corresponding
+forward burst at 73 ms and it returned to the live bottom. The checks still
+require a single coalesced upward burst, a return to live output, and zero
+foreground input during history browsing.
+
 These runs are technical evidence for the proposal. The required 0.3.0
 comprehension rows and owner sign-off stay in the separate release gate.
 

@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import tty
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 
@@ -45,6 +46,7 @@ def record_input(record: Path, ready: Path) -> None:
 
 def main() -> None:
     from activity_dashboard_live import check, key, until
+    from tests.waiting import wait_until
     from isolation import require_isolated_environment
 
     from aterm.app import create_application
@@ -231,20 +233,29 @@ def main() -> None:
                                   window.get_allocated_height() // 2),
                             "click", "--repeat", repeat, "--delay", "1", button)
 
+                def wait_for_wheel_position(predicate):
+                    # Let GTK dispatch the real wheel events while the test polls tmux.
+                    loop = GLib.MainLoop()
+                    with ThreadPoolExecutor(max_workers=1) as executor:
+                        status = executor.submit(wait_until, predicate, interval=0.05)
+                        status.add_done_callback(lambda _result: GLib.idle_add(loop.quit))
+                        loop.run()
+                        return status.result()
+
                 mouse = subprocess.check_output(
                     [tmux, "-L", "aterm", "show-options", "-gv", "mouse"],
                     text=True, timeout=3,
                 ).strip()
                 check("wheel.server-mouse-off", mouse == "off")
                 wheel("4", "3")
-                scrolled = until(scrolled_back)
+                scrolled = wait_for_wheel_position(scrolled_back)
                 check("wheel.coalesced-up", scrolled and len(history_commands) == 1,
                       position=pane_value("#{scroll_position}"), events=scroll_events)
                 check("wheel.activity-while-browsing", not until(
                     lambda: observation.last_text != last_text, duration=0.3
                 ))
                 wheel("5", "4")
-                bottom = until(lambda: pane_value("#{pane_in_mode}") == "0")
+                bottom = wait_for_wheel_position(lambda: pane_value("#{pane_in_mode}") == "0")
                 check("wheel.live-bottom", bottom,
                       position=pane_value("#{scroll_position}"), events=scroll_events)
                 check("wheel.no-program-input", not until(
