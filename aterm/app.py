@@ -69,7 +69,7 @@ from aterm.sessions import (  # noqa: E402
     owned_terminals,
     session_names,
 )
-from aterm.sets import saved_terminal_hints  # noqa: E402
+from aterm.sets import SetError, saved_terminal_hints  # noqa: E402
 from aterm.state import StateStore, TerminalState  # noqa: E402
 from aterm.terminal import TerminalTab  # noqa: E402
 from aterm.terminal_creation import TerminalCreation  # noqa: E402

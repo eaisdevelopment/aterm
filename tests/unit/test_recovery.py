@@ -19,12 +19,14 @@ import pytest
 from gi.repository import Gtk
 
 from gui_helpers import build_test_window
+from tests.waiting import iterate_gtk, wait_until
 
 from aterm import app as app_module
 from aterm.app import create_application
 from aterm.config import ConfigError, load_config, save_config
 from aterm.model import AppState, Group, OutsideTerminal, Project, Terminal
-from aterm.recovery import RecoveryRow
+from aterm.recovery import RecoveryDialog, RecoveryRow
+from aterm.sets import SetError
 from aterm.tmux import CommandResult, Discovery, SessionIdentity
 
 
@@ -242,6 +244,46 @@ def test_failed_ownership_cleanup_can_retry(tmp_path, monkeypatch):
     app.reconciliation.start()
     assert app.state.outside_layout == []
     assert load_config(app.config_path).outside_layout == []
+
+
+def test_recovery_lists_session_identity_when_saved_names_cannot_be_read(tmp_path, monkeypatch):
+    app = create_application("/usr/bin/true")
+    app.config_path = tmp_path / "config.json"
+    app.window = Gtk.Window()
+    name = "aterm_t_recoverable"
+    identity = SessionIdentity(name, 10, 11, "$0")
+    shown = []
+    show_listing = RecoveryDialog.show_listing
+
+    def record_listing(dialog, rows, projects, message):
+        shown.extend(rows)
+        show_listing(dialog, rows, projects, message)
+
+    def list_sessions(_work):
+        result = Future()
+        result.set_result(Discovery(True, {name: False}, identities={name: identity}))
+        return result
+
+    def fail_read(_work):
+        result = Future()
+        result.set_exception(SetError("Cannot read saved layouts"))
+        return result
+
+    monkeypatch.setattr(RecoveryDialog, "show_listing", record_listing)
+    monkeypatch.setattr(app.runner, "submit_callable", list_sessions)
+    monkeypatch.setattr(app.file_runner, "submit_callable", fail_read)
+    try:
+        app.show_terminal_recovery()
+
+        assert wait_until(lambda: bool(shown), timeout=3, iterate=iterate_gtk)
+        assert [(row.session_name, row.name, row.identity) for row in shown] == [
+            (name, name, identity)
+        ]
+    finally:
+        for window in Gtk.Window.list_toplevels():
+            if isinstance(window, RecoveryDialog) and window.get_transient_for() is app.window:
+                window.destroy()
+        app.window.destroy()
 
 
 @pytest.mark.parametrize("change", ["dismissed", "layout replaced", "session replaced"])

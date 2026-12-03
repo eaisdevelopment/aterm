@@ -254,7 +254,7 @@ def test_reconnect_announces_once_after_attachment_finishes(monkeypatch):
         loop.run()
 
     try:
-        app._reconcile(Discovery(True, {"aterm_t_1": False}))
+        app.reconciliation.reconcile(Discovery(True, {"aterm_t_1": False}))
         flush()
         assert messages == []
         app._store.set_terminal_state("t_1", TerminalState.ATTACHED)
