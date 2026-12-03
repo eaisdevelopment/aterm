@@ -111,7 +111,7 @@ def test_closing_an_ended_tab_reattaches_when_the_session_is_alive(tmp_path, mon
     tab = _Tab(state="ended")
     app.workspace.add_terminal(project, terminal, tab, on_close=lambda *_: None)
     monkeypatch.setattr(
-        "aterm.app.run_metadata", lambda argv, timeout=5.0: CommandResult(0, "", "")
+        "aterm.terminal_close.run_metadata", lambda argv, timeout=5.0: CommandResult(0, "", "")
     )
     attached = []
     monkeypatch.setattr(app, "_attach_terminal", lambda p, t: attached.append(t.id))
@@ -135,7 +135,7 @@ def test_closing_an_ended_tab_asks_before_deleting_when_the_session_is_gone(tmp_
     tab = _Tab(state="ended")
     app.workspace.add_terminal(project, terminal, tab, on_close=lambda *_: None)
     monkeypatch.setattr(
-        "aterm.app.run_metadata",
+        "aterm.terminal_close.run_metadata",
         lambda argv, timeout=5.0: CommandResult(1, "", "can't find session: aterm_t_1\n"),
     )
     seen = []
@@ -161,7 +161,7 @@ def test_an_unresolved_check_keeps_the_record_and_shows_no_ended_dialog(tmp_path
     def timed_out(argv, timeout=5.0):
         raise TmuxError("tmux command timed out after 5s")
 
-    monkeypatch.setattr("aterm.app.run_metadata", timed_out)
+    monkeypatch.setattr("aterm.terminal_close.run_metadata", timed_out)
     dialogs_seen = []
     monkeypatch.setattr(
         dialogs, "confirm_close", lambda *a, **k: dialogs_seen.append(a) or True
