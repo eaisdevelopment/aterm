@@ -152,12 +152,13 @@ def test_scope_counts_follow_selection_and_terminal_removal(overview, monkeypatc
 def test_mark_label_and_group_count_follow_the_durable_record(overview, monkeypatch):
     project = overview.group.projects[0]
     terminal = project.terminals[0]
+    overview.tabs[terminal.id].show_unknown(lambda: None)
     mark = overview.workspace._projects[project.id].tabs[terminal.id].mark_label
     assert not mark.get_visible()
 
     assert overview.marks.set_mark(terminal.id, True)
     assert mark.get_visible() and mark.get_text() == "Marked"
-    assert overview.navigator.store["0"][COL_STATUS_SUMMARY] == "1 Marked"
+    assert overview.navigator.store["0"][COL_STATUS_SUMMARY] == "1 Marked\n1 Unknown"
     assert load_config(overview.config_path).groups[0].projects[0].terminals[0].marked
     original = overview.config_path.read_bytes()
     errors = []
@@ -172,7 +173,7 @@ def test_mark_label_and_group_count_follow_the_durable_record(overview, monkeypa
 
     assert overview.marks.set_mark(terminal.id, False)
     assert not mark.get_visible()
-    assert overview.navigator.store["0"][COL_STATUS_SUMMARY] is None
+    assert overview.navigator.store["0"][COL_STATUS_SUMMARY] == "1 Unknown"
 
 
 def test_an_ended_terminal_keeps_its_mark_while_its_tab_exists(overview):
