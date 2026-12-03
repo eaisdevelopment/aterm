@@ -136,7 +136,7 @@ class FileTree(Gtk.ScrolledWindow):
         # A single click on a folder expands it; waiting for a double-click is
         # unreliable for users and for slow double-click settings.
         self.view.connect("button-press-event", self._on_button_press)
-        self.view.connect("key-press-event", self._on_position_input)
+        self.view.connect("move-cursor", self._on_position_input)
         self.connect("scroll-event", self._on_position_input)
         for scrollbar in (self.get_vscrollbar(), self.get_hscrollbar()):
             scrollbar.connect("button-press-event", self._on_position_input)
@@ -426,7 +426,7 @@ class FileTree(Gtk.ScrolledWindow):
             self._expand_directory(path)
         return False
 
-    def _on_position_input(self, _widget, _event) -> bool:
+    def _on_position_input(self, _widget, *_args) -> bool:
         if self._restoration is not None:
             self._restoration.restore_position = False
         return False
