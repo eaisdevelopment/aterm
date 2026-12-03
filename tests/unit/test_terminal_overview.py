@@ -111,7 +111,7 @@ def test_mark_label_and_group_count_follow_the_durable_record(overview, monkeypa
     mark = app.workspace._projects[project.id].tabs[terminal.id].mark_label
     assert not mark.get_visible()
 
-    assert app.set_terminal_mark(terminal.id, True)
+    assert app.marks.set_mark(terminal.id, True)
     assert mark.get_visible() and mark.get_text() == "Marked"
     assert app.navigator.store["0"][COL_STATUS_SUMMARY] == "1 Marked"
     assert load_config(app.config_path).groups[0].projects[0].terminals[0].marked
@@ -124,12 +124,12 @@ def test_mark_label_and_group_count_follow_the_durable_record(overview, monkeypa
     with monkeypatch.context() as m:
         m.setattr(app_module, "save_config", refuse)
         m.setattr(app_module.dialogs, "show_error", lambda _window, _title, detail: errors.append(detail))
-        assert not app.set_terminal_mark(terminal.id, False)
+        assert not app.marks.set_mark(terminal.id, False)
     assert errors and "File is read-only" in errors[0]
     assert mark.get_visible()
     assert terminal.marked and app.config_path.read_bytes() == original
 
-    assert app.set_terminal_mark(terminal.id, False)
+    assert app.marks.set_mark(terminal.id, False)
     assert not mark.get_visible()
     assert app.navigator.store["0"][COL_STATUS_SUMMARY] is None
 
@@ -137,7 +137,7 @@ def test_mark_label_and_group_count_follow_the_durable_record(overview, monkeypa
 def test_an_ended_terminal_keeps_its_mark_while_its_tab_exists(overview):
     app, group, tabs = overview
     terminal = group.projects[0].terminals[0]
-    assert app.set_terminal_mark(terminal.id, True)
+    assert app.marks.set_mark(terminal.id, True)
 
     tabs[terminal.id].show_ended("Session ended")
 

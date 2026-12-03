@@ -40,7 +40,7 @@ from aterm.config import (  # noqa: E402
 )
 from aterm.deps import report_failures, run_checks  # noqa: E402
 from aterm.files import FileTree  # noqa: E402
-from aterm.marked import MarkedTerminals  # noqa: E402
+from aterm.marked import MarksController  # noqa: E402
 from aterm.model import (  # noqa: E402
     AppState,
     Project,
@@ -176,6 +176,13 @@ class AtermApplication(Gtk.Application):
             self.on_project_selected, on_show_grid=self.show_group_grid
         )
         self.workspace = Workspace()
+        self.marks = MarksController(
+            self._store, self.workspace, self.navigator,
+            persist=lambda state: save_config(self.config_path, state),
+            window=lambda: self.window,
+            closing=lambda: self._closing,
+            refresh_overview=self._sync_terminal_overview,
+        )
         self.workspace.set_on_grid_exit(self._sync_add_terminal_button)
         self.workspace.set_on_reset(self._bump_generation)
         self.file_tree = FileTree(
@@ -196,8 +203,6 @@ class AtermApplication(Gtk.Application):
         self._activity_source: int | None = None
         self._activity_refresh_source: int | None = None
         self._recovery_dialog: RecoveryDialog | None = None
-        self._marked_dialog: MarkedTerminals | None = None
-        self._jump_marked_item: Gtk.MenuItem | None = None
 
     @property
     def runner(self) -> AsyncRunner:
@@ -649,73 +654,6 @@ class AtermApplication(Gtk.Application):
 
         return self._mutate_and_save(mutate, self.state.selected_project_id, terminal)
 
-    def set_terminal_mark(self, terminal_id: str, marked: bool) -> bool:
-        live = self._store.terminal(terminal_id)
-        if live is None or self._closing:
-            return False
-        project, terminal = live
-        previous = terminal.marked
-        if previous == marked:
-            return True
-        terminal.marked = marked
-        try:
-            save_config(self.config_path, self.state)
-        except ConfigError as exc:
-            terminal.marked = previous
-            dialogs.show_error(self.window, "Cannot save configuration", str(exc))
-            return False
-        self.workspace.set_terminal_mark(project.id, terminal_id, marked)
-        self._sync_terminal_overview()
-        return True
-
-    def show_marked_terminals(self) -> None:
-        if self.window is None or self._closing:
-            return
-        if self._marked_dialog is None:
-            dialog = MarkedTerminals(self.window, self._open_marked_terminal)
-            self._marked_dialog = dialog
-            dialog.connect("destroy", self._on_marked_dialog_destroyed)
-            dialog.show_all()
-            self._sync_marked_list()
-            dialog.focus_list()
-        self._marked_dialog.present()
-
-    def _on_marked_dialog_destroyed(self, dialog: MarkedTerminals) -> None:
-        if self._marked_dialog is dialog:
-            self._marked_dialog = None
-
-    def _sync_marked_list(self) -> None:
-        if self._marked_dialog is None:
-            return
-        context = project_path_context(self.state)
-        rows = []
-        for project in iter_projects(self.state):
-            project_id = project.id
-            label = project.name
-            if project_id in context:
-                label += f" · {context[project_id]}"
-            rows.extend(
-                (project_id, terminal.id, label, terminal.name)
-                for terminal in project.terminals if terminal.marked
-            )
-        self._marked_dialog.show_rows(rows)
-
-    def _open_marked_terminal(self, project_id: str, terminal_id: str) -> bool:
-        live = self._store.terminal(terminal_id)
-        if live is None or live[0].id != project_id or not live[1].marked:
-            return False
-        if self.workspace.tab_for(project_id, terminal_id) is None:
-            return False
-        return self.navigator.select_project(project_id) and self.workspace.show_terminal(
-            project_id, terminal_id
-        )
-
-    def jump_to_next_marked_terminal(self) -> bool:
-        focus = self.window.get_focus() if isinstance(self.window, Gtk.Window) else None
-        current = self.workspace.current_workspace_terminal(focus)
-        target = self._store.next_marked_terminal(current)
-        return self._open_marked_terminal(*target) if target is not None else False
-
     def _show_terminal_menu(self, terminal_id: str, event) -> None:
         live = find_terminal(self.state, terminal_id)
         if live is None:
@@ -739,10 +677,7 @@ class AtermApplication(Gtk.Application):
             lambda item: self.set_terminal_slave_driver(terminal_id, item.get_active()),
         )
         menu.append(slave_driver)
-        marked = live[1].marked
-        mark_item = Gtk.MenuItem(label="Clear mark" if marked else "Mark terminal")
-        mark_item.connect("activate", lambda _: self.set_terminal_mark(terminal_id, not marked))
-        menu.append(mark_item)
+        menu.append(self.marks.create_mark_item(terminal_id, live[1].marked))
         menu.show_all()
         menu.popup_at_pointer(event)
 
@@ -1015,8 +950,7 @@ class AtermApplication(Gtk.Application):
         self._store.bump_generation()
         if self._recovery_dialog is not None:
             self._recovery_dialog.destroy()
-        if self._marked_dialog is not None:
-            self._marked_dialog.destroy()
+        self.marks.dismiss()
 
     def show_terminal_recovery(self) -> None:
         if self.window is None or self._closing:
@@ -2570,9 +2504,7 @@ class AtermApplication(Gtk.Application):
             if status:
                 summaries[KIND_GROUP, group.id] = status
         self.navigator.set_terminal_summaries(summaries)
-        if self._jump_marked_item is not None:
-            self._jump_marked_item.set_sensitive(any_marked)
-        self._sync_marked_list()
+        self.marks.refresh(any_marked)
         if not isinstance(self.window, Gtk.Window):
             return
         selected = self.state.selected_project_id
@@ -3131,10 +3063,8 @@ def build_menu_bar(app: AtermApplication) -> Gtk.MenuBar:
     view_item.set_submenu(view_menu)
     view_menu.append(item("Activity Dashboard", app.show_activity_dashboard))
     view_menu.append(item("Recover Terminals", app.show_terminal_recovery))
-    view_menu.append(item("Marked Terminals", app.show_marked_terminals))
-    app._jump_marked_item = item("Jump to Next Marked Terminal", app.jump_to_next_marked_terminal)
-    app._jump_marked_item.set_sensitive(app._store.next_marked_terminal(None) is not None)
-    view_menu.append(app._jump_marked_item)
+    view_menu.append(item("Marked Terminals", app.marks.show))
+    view_menu.append(app.marks.create_jump_item())
     bar.append(view_item)
 
     help_item = Gtk.MenuItem(label="Help")
