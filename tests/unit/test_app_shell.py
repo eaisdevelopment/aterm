@@ -392,7 +392,8 @@ def test_create_close_and_load_share_the_lifecycle_slot(tmp_path, monkeypatch):
 
     app = create_application("/usr/bin/true")
     app.config_path = tmp_path / "config.json"
-    first = Project("p_first", "First", str(tmp_path))
+    saved_terminal = Terminal("t_saved", "Saved terminal")
+    first = Project("p_first", "First", str(tmp_path), [saved_terminal])
     app.state = AppState([Group("g_first", "Current", [first])], first.id)
     window = build_test_window(app)
     app.window = window
@@ -416,12 +417,12 @@ def test_create_close_and_load_share_the_lifecycle_slot(tmp_path, monkeypatch):
         future.set_result(value)
         done(future, *args)
 
-    saved_terminal = Terminal("t_saved", "Saved terminal")
     destination = Project("p_saved", "Saved", str(tmp_path), [saved_terminal])
     layout = save_set(app.config_path, "Other", AppState([Group("g_saved", "Other", [destination])]))
     try:
         app.add_terminal_button.clicked()
-        first_terminal, = first.terminals
+        saved, first_terminal = first.terminals
+        assert saved is saved_terminal
         finish(jobs.pop(0))
         assert attached == [first_terminal.id]
 
@@ -433,7 +434,7 @@ def test_create_close_and_load_share_the_lifecycle_slot(tmp_path, monkeypatch):
         assert load_config(app.config_path).groups[0].projects[0].id == first.id
 
         finish(jobs.pop(0), CommandResult(0, "", ""))
-        assert first.terminals == []
+        assert first.terminals == [saved_terminal]
         app.reconciliation.start()
         old_discovery = jobs.pop(0)
 
