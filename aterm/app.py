@@ -40,23 +40,18 @@ from aterm.config import (  # noqa: E402
 )
 from aterm.deps import report_failures, run_checks  # noqa: E402
 from aterm.files import FileTree  # noqa: E402
+from aterm.layout_editor import LayoutEditor  # noqa: E402
 from aterm.layouts_controller import LayoutsController  # noqa: E402
 from aterm.marked import MarkedTerminals  # noqa: E402
 from aterm.model import (  # noqa: E402
     AppState,
     Project,
     Terminal,
-    add_group as add_group_metadata,
     find_group,
     find_project,
     find_terminal,
     iter_projects,
-    move_project as move_project_metadata,
-    new_id,
     project_path_context,
-    remove_project as remove_project_metadata,
-    reorder_group as reorder_group_metadata,
-    reorder_project as reorder_project_metadata,
     ID_PATTERN,
     SESSION_PATTERN,
     SESSION_PREFIX,
@@ -135,23 +130,6 @@ def next_terminal_name(project: Project) -> str:
     return f"Terminal {index}"
 
 
-def _check_project_directory(
-    path: str, candidates: tuple[tuple[str, str], ...]
-) -> str | None:
-    """Check directory access and return the ID of a matching project."""
-    if not os.path.isdir(path):
-        raise NotADirectoryError(path)
-    wanted = os.path.realpath(path)
-    return next(
-        (
-            project_id
-            for project_id, current in candidates
-            if os.path.realpath(current) == wanted
-        ),
-        None,
-    )
-
-
 class AtermApplication(Gtk.Application):
     """Single-instance application; later launches present the existing window."""
 
@@ -184,6 +162,15 @@ class AtermApplication(Gtk.Application):
             submit=self._run_file_background,
             open_terminal_at=self.open_terminal_at,
             is_closing=lambda: self._closing,
+        )
+        self.layout_editor = LayoutEditor(
+            self._store,
+            self.workspace,
+            self.viewers,
+            persist=lambda state: save_config(self.config_path, state),
+            window=lambda: self.window,
+            closing=lambda: self._closing,
+            submit=lambda *args: self._run_file_background(*args),
         )
         self.layouts = LayoutsController(
             self._store,
@@ -664,7 +651,9 @@ class AtermApplication(Gtk.Application):
             if not enabled:
                 terminal.slave_driver = False
 
-        if not self._mutate_and_save(mutate, self.state.selected_project_id, terminal):
+        if not self.layout_editor.mutate_and_save(
+            mutate, self.state.selected_project_id, terminal
+        ):
             return False
         tab = self.workspace.tab_for(project.id, terminal_id)
         if tab is not None:
@@ -684,7 +673,9 @@ class AtermApplication(Gtk.Application):
         def mutate(terminal: Terminal) -> None:
             terminal.slave_driver = enabled
 
-        return self._mutate_and_save(mutate, self.state.selected_project_id, terminal)
+        return self.layout_editor.mutate_and_save(
+            mutate, self.state.selected_project_id, terminal
+        )
 
     def set_terminal_mark(self, terminal_id: str, marked: bool) -> bool:
         live = self._store.terminal(terminal_id)
@@ -982,11 +973,13 @@ class AtermApplication(Gtk.Application):
             terminal = Terminal(
                 row.session_name.removeprefix(SESSION_PREFIX), row.name, row.session_name,
             )
-        restore = self._store.checkpoint()
-        project.terminals.append(terminal)
-        if entry is not None:
-            self.state.outside_layout.remove(entry)
-        if not self._commit(restore, project_id):
+
+        def recover():
+            project.terminals.append(terminal)
+            if entry is not None:
+                self.state.outside_layout.remove(entry)
+
+        if not self.layout_editor.mutate_and_save(recover, project_id):
             return
         dialog.destroy()
         self._attach_terminal(project, terminal)
@@ -1268,107 +1261,17 @@ class AtermApplication(Gtk.Application):
 
     # ---- group and project metadata ----------------------------------
 
-    def add_group(self, name: str) -> bool:
-        return self._mutate_and_save(
-            lambda: add_group_metadata(self.state, name),
-            self.state.selected_project_id,
-        )
-
     def on_add_group(self) -> None:
         if self.window is None:
             return
         name = dialogs.ask_display_name(self.window, "Add Group", "Group")
         if name:
-            self.add_group(name)
-
-    def delete_group(self, group_id: str) -> bool:
-        """Delete an empty group. A group holding projects is refused."""
-        group = find_group(self.state, group_id)
-        if group is None:
-            return False
-        if group.projects:
-            dialogs.show_error(
-                self.window,
-                "Group is not empty",
-                f"{group.name} still contains projects. Move or remove them "
-                "before deleting the group.",
-            )
-            return False
-        if not dialogs.confirm(
-            self.window,
-            f"Delete {group.name}?",
-            "The group is removed from ATerm. Projects, files and sessions "
-            "are not affected.",
-            "_Delete Group",
-        ):
-            return False
-        restore = self._store.checkpoint()
-        self.state.groups = [g for g in self.state.groups if g.id != group_id]
-        if not self._commit(restore, None):
-            return False
-        return True
-
-    def rename_group(self, group_id: str, name: str) -> bool:
-        def mutate():
-            group = find_group(self.state, group_id)
-            if group is None:
-                raise KeyError(f"unknown group: {group_id}")
-            group.rename(name)
-
-        return self._mutate_and_save(mutate, self.state.selected_project_id)
+            self.layout_editor.add_group(name)
 
     def rename_project(self, project_id: str, name: str) -> bool:
-        def mutate():
-            project = find_project(self.state, project_id)
-            if project is None:
-                raise KeyError(f"unknown project: {project_id}")
-            project.rename(name)
-
-        if not self._mutate_and_save(mutate, project_id):
+        if not self.layout_editor.rename_project(project_id, name):
             return False
         self.workspace.refresh_project_accessibility(project_id)
-        return True
-
-    def move_group(self, group_id: str, offset: int) -> bool:
-        restore = self._store.checkpoint()
-        if not reorder_group_metadata(self.state, group_id, offset):
-            return False
-        return self._commit(restore, self.state.selected_project_id)
-
-    def move_project(self, project_id: str, offset: int) -> bool:
-        restore = self._store.checkpoint()
-        if not reorder_project_metadata(self.state, project_id, offset):
-            return False
-        return self._commit(restore, project_id)
-
-    def move_project_to_group(self, project_id: str, group_id: str) -> bool:
-        restore = self._store.checkpoint()
-        try:
-            move_project_metadata(self.state, project_id, group_id)
-        except KeyError:
-            restore()
-            return False
-        return self._commit(restore, project_id)
-
-    def remove_project_entry(self, project_id: str) -> bool:
-        project = find_project(self.state, project_id)
-        if project is None:
-            return False
-        if project.terminals:
-            dialogs.show_error(
-                self.window,
-                "Close terminals first",
-                f"{project.name} still has terminal tabs. Close them before "
-                "removing the project.",
-            )
-            return False
-        if not self.viewers.confirm_dirty(project_id):
-            return False
-        restore = self._store.checkpoint()
-        remove_project_metadata(self.state, project_id)
-        if not self._commit(restore, None):
-            return False
-        self.workspace.remove_project(project_id)
         return True
 
     def _live_terminal(self, terminal: Terminal) -> tuple[Project, Terminal] | None:
@@ -1383,16 +1286,7 @@ class AtermApplication(Gtk.Application):
     def rename_terminal(
         self, project: Project, terminal: Terminal, name: str
     ) -> bool:
-        live = self._live_terminal(terminal)
-        if live is None:
-            return False
-        project, terminal = live
-
-        if not self._mutate_and_save(terminal.rename, project.id, name):
-            return False
-        self.workspace.rename_terminal(project.id, terminal.id, name)
-        self.workspace.refresh_grid()
-        return True
+        return self.layout_editor.rename_terminal(terminal.id, name)
 
     def _prompt_rename_terminal(
         self, project: Project, terminal: Terminal
@@ -1406,34 +1300,6 @@ class AtermApplication(Gtk.Application):
         )
         if name:
             self.rename_terminal(project, terminal, name)
-
-    def _mutate_and_save(
-        self, mutate: Callable, reselect_project_id: str | None, *args
-    ) -> bool:
-        restore = self._store.checkpoint()
-        try:
-            mutate(*args)
-        except (ValueError, KeyError, TypeError) as exc:
-            restore()
-            dialogs.show_error(
-                self.window, "Could not update project list", str(exc)
-            )
-            return False
-        return self._commit(restore, reselect_project_id)
-
-    def _commit(
-        self, restore: Callable[[], None], reselect_project_id: str | None
-    ) -> bool:
-        try:
-            save_config(self.config_path, self.state)
-        except ConfigError as exc:
-            restore()
-            dialogs.show_error(
-                self.window, "Could not save configuration", str(exc)
-            )
-            return False
-        self._store.publish_layout(reselect_project_id)
-        return True
 
     def _on_layout_change(self, reselect_project_id: str | None) -> None:
         grid_group_id = self.workspace.grid_group_id()
@@ -1472,7 +1338,7 @@ class AtermApplication(Gtk.Application):
             return
         name = dialogs.ask_display_name(self.window, "Rename Group", group.name)
         if name:
-            self.rename_group(group_id, name)
+            self.layout_editor.rename_group(group_id, name)
 
     def _prompt_rename_project(self, project_id: str) -> None:
         project = find_project(self.state, project_id)
@@ -1531,11 +1397,15 @@ class AtermApplication(Gtk.Application):
                 lambda: self._prompt_rename_group(node_id),
             )
             add(
-                "Delete Group", lambda: self.delete_group(node_id),
+                "Delete Group", lambda: self.layout_editor.delete_group(node_id),
                 "Move or remove its projects first." if group.projects else None,
             )
-            add("Move Group Up", lambda: self.move_group(node_id, -1))
-            add("Move Group Down", lambda: self.move_group(node_id, 1))
+            add(
+                "Move Group Up", lambda: self.layout_editor.move_group(node_id, -1)
+            )
+            add(
+                "Move Group Down", lambda: self.layout_editor.move_group(node_id, 1)
+            )
             add(
                 "Add Project Here",
                 lambda: self.on_add_project(group_id=node_id),
@@ -1549,8 +1419,8 @@ class AtermApplication(Gtk.Application):
                 "Rename Project",
                 lambda: self._prompt_rename_project(node_id),
             )
-            add("Move Up", lambda: self.move_project(node_id, -1))
-            add("Move Down", lambda: self.move_project(node_id, 1))
+            add("Move Up", lambda: self.layout_editor.move_project(node_id, -1))
+            add("Move Down", lambda: self.layout_editor.move_project(node_id, 1))
 
             current_group = None
             for group in self.state.groups:
@@ -1568,7 +1438,7 @@ class AtermApplication(Gtk.Application):
                     item = Gtk.MenuItem(label=group.name)
                     item.connect(
                         "activate",
-                        lambda _item, gid=group.id: self.move_project_to_group(
+                        lambda _item, gid=group.id: self.layout_editor.move_project_to_group(
                             node_id, gid
                         ),
                     )
@@ -1579,7 +1449,7 @@ class AtermApplication(Gtk.Application):
 
             add(
                 "Remove Project",
-                lambda: self.remove_project_entry(node_id),
+                lambda: self.layout_editor.remove_project_entry(node_id),
                 "Close its terminal tabs first." if project.terminals else None,
             )
 
@@ -1597,84 +1467,6 @@ class AtermApplication(Gtk.Application):
 
     # ---- add project --------------------------------------------------
 
-    def add_project_path(
-        self, path: str, group_id: str | None = None
-    ) -> bool:
-        """Queue the checks for adding a directory to the current layout."""
-        name = os.path.basename(os.path.normpath(path)) or path
-        try:
-            project = Project(
-                id=new_id("p"), name=name, path=os.path.abspath(path)
-            )
-        except ValueError as exc:
-            dialogs.show_error(self.window, "Cannot add project", str(exc))
-            return False
-
-        self._check_add_project(project, group_id)
-        return True
-
-    def _project_paths(self) -> tuple[tuple[str, str], ...]:
-        return tuple((project.id, project.path) for project in iter_projects(self.state))
-
-    def _check_add_project(self, project: Project, group_id: str | None) -> None:
-        paths = self._project_paths()
-        path = project.path
-        self._run_file_background(
-            lambda: _check_project_directory(path, paths),
-            self._finish_add_project,
-            project,
-            group_id,
-            paths,
-            self._lifecycle_generation,
-        )
-
-    def _finish_add_project(
-        self,
-        future: Future[str | None],
-        project: Project,
-        group_id: str | None,
-        paths: tuple[tuple[str, str], ...],
-        generation: int,
-    ) -> bool:
-        if self._closing or generation != self._lifecycle_generation:
-            return False
-        try:
-            duplicate = future.result()
-        except NotADirectoryError:
-            dialogs.show_error(
-                self.window, "Directory unavailable",
-                f"{project.path} is not an accessible directory.",
-            )
-            return False
-        except Exception as exc:  # noqa: BLE001 - report a failed check
-            dialogs.show_error(self.window, "Cannot add project", str(exc))
-            return False
-        if paths != self._project_paths():
-            self._check_add_project(project, group_id)
-            return False
-        if duplicate is not None:
-            for group in self.state.groups:
-                for existing in group.projects:
-                    if existing.id == duplicate:
-                        dialogs.show_error(
-                            self.window, "Project already added",
-                            f"{existing.path} is already the project "
-                            f"{existing.name!r} in the group {group.name!r}.",
-                        )
-                        return False
-        self._mutate_and_save(self._insert_project, project.id, project, group_id)
-        return False
-
-    def _insert_project(self, project: Project, group_id: str | None) -> None:
-        group = find_group(self.state, group_id) if group_id else None
-        if group is None:
-            group = (
-                self.state.groups[0]
-                if self.state.groups
-                else add_group_metadata(self.state, "Projects")
-            )
-        group.projects.append(project)
-
     def on_add_project(self, group_id: str | None = None) -> None:
         if self.window is None:
             return
@@ -1689,7 +1481,7 @@ class AtermApplication(Gtk.Application):
         path = chooser.get_filename() if response == Gtk.ResponseType.ACCEPT else None
         chooser.destroy()
         if path:
-            self.add_project_path(path, group_id)
+            self.layout_editor.add_project_path(path, group_id)
 
     # ---- exit, about --------------------------------------------------
 

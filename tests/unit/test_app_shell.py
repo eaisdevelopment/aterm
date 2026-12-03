@@ -238,6 +238,39 @@ def test_selecting_a_project_shows_it_and_enables_new_terminal():
     window.destroy()
 
 
+def test_add_project_button_checks_directory_and_selects_saved_project(tmp_path, monkeypatch):
+    app = create_application()
+    app.config_path = tmp_path / "config.json"
+    directory = tmp_path / "workspace"
+    directory.mkdir()
+
+    class Chooser:
+        def run(self):
+            return Gtk.ResponseType.ACCEPT
+
+        def get_filename(self):
+            return str(directory)
+
+        def destroy(self):
+            pass
+
+    monkeypatch.setattr(Gtk, "FileChooserNative", lambda **_options: Chooser())
+    window = build_test_window(app)
+    app.window = window
+    try:
+        app.add_project_button.clicked()
+        assert wait_until(
+            lambda: app.workspace.visible_project_id() is not None,
+            timeout=3,
+            iterate=iterate_gtk,
+        )
+        project = load_config(app.config_path).groups[0].projects[0]
+        assert project.path == str(directory)
+        assert app.workspace.visible_project_id() == project.id
+    finally:
+        window.destroy()
+
+
 def test_window_destroy_disconnects_tabs_without_killing_sessions():
     class FakeTab:
         def __init__(self):
