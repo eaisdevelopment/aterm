@@ -245,6 +245,44 @@ def test_creation_timeout_shows_a_retryable_tab(tmp_path, monkeypatch):
         window.destroy()
 
 
+def test_discovery_retry_recovers_without_blocking_the_window(tmp_path, monkeypatch):
+    from aterm.tmux import Discovery
+
+    app = create_application("/usr/bin/true")
+    app.config_path = tmp_path / "config.json"
+    terminal = Terminal("t_retry", "Retry")
+    project = Project("p_retry", "Discovery", str(tmp_path), [terminal])
+    app.state = AppState([Group("g_retry", "Work", [project])], project.id)
+    window = build_test_window(app)
+    app.window = window
+    errors = []
+    results = iter([Discovery(False, {}, error="tmux is unreachable"), Discovery(False, {})])
+
+    def discover(_work):
+        future = Future()
+        future.set_result(next(results))
+        return future
+
+    monkeypatch.setattr(app.runner, "submit_callable", discover)
+    monkeypatch.setattr(dialogs, "show_error", lambda *args: errors.append(args))
+    try:
+        app.reconciliation.start()
+        assert wait_until(lambda: app.info_bar is not None, timeout=3, iterate=iterate_gtk)
+        assert app.info_bar.get_visible()
+        tab = app.workspace.tab_for(project.id, terminal.id)
+        assert tab.state() == "unknown"
+        assert tab.reattach_visible()
+        assert not errors
+
+        app.info_bar.emit("response", Gtk.ResponseType.OK)
+        assert wait_until(lambda: app.info_bar is None, timeout=3, iterate=iterate_gtk)
+        assert app.workspace.tab_for(project.id, terminal.id) is tab
+        assert tab.state() == "ended"
+        assert not errors
+    finally:
+        window.destroy()
+
+
 def test_navigator_pane_reserves_room_for_several_projects():
     app = create_application()
     window = build_test_window(app)
