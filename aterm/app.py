@@ -196,7 +196,7 @@ class AtermApplication(Gtk.Application):
             busy=lambda: self.terminal_creation.busy or self._closing,
             closing=lambda: self._closing,
             begin_lifecycle=self._begin_lifecycle,
-            end_lifecycle=self._end_lifecycle,
+            end_lifecycle=self._store.release_operation,
             submit=lambda *args: self.work.submit_session(*args),
             tmux_path=lambda: self.tmux_path,
             install_layout=self._install_saved_layout,
@@ -223,22 +223,6 @@ class AtermApplication(Gtk.Application):
     @state.setter
     def state(self, layout: AppState) -> None:
         self._store.replace_layout(layout)
-
-    @property
-    def _lifecycle_generation(self) -> int:
-        return self._store.generation
-
-    @_lifecycle_generation.setter
-    def _lifecycle_generation(self, generation: int) -> None:
-        self._store.generation = generation
-
-    @property
-    def _lifecycle_op(self) -> str | None:
-        return self._store.operation
-
-    @_lifecycle_op.setter
-    def _lifecycle_op(self, operation: str | None) -> None:
-        self._store.operation = operation
 
     # ---- lifecycle -----------------------------------------------------
 
@@ -420,15 +404,6 @@ class AtermApplication(Gtk.Application):
             f"It cannot {what.replace('_', ' ')} until that finishes.",
         )
         return False
-
-    def _end_lifecycle(self, what: str | None = None) -> None:
-        """Release the lifecycle slot.
-
-        With ``what``, release only if that operation still holds it: a
-        completion that runs after its world was replaced must not release a
-        slot another operation has since taken (ARC-50).
-        """
-        self._store.release_operation(what)
 
     def clear_info_bar(self) -> None:
         """Remove the degraded-state bar once the state is no longer degraded.

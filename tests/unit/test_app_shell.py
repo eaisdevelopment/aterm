@@ -297,6 +297,77 @@ def test_creation_timeout_shows_a_retryable_tab(tmp_path, monkeypatch):
         window.destroy()
 
 
+def test_create_close_and_load_share_the_lifecycle_slot(tmp_path, monkeypatch):
+    from aterm.tmux import CommandResult, Discovery
+
+    app = create_application("/usr/bin/true")
+    app.config_path = tmp_path / "config.json"
+    saved_terminal = Terminal("t_saved", "Saved terminal")
+    first = Project("p_first", "First", str(tmp_path), [saved_terminal])
+    app.state = AppState([Group("g_first", "Current", [first])], first.id)
+    window = build_test_window(app)
+    app.window = window
+    app.navigator.load(app.state)
+    app.navigator.select_project(first.id)
+    jobs = []
+    errors = []
+    attached = []
+    ended = []
+    monkeypatch.setattr(app.work, "submit_session", lambda *job: jobs.append(job))
+    monkeypatch.setattr(dialogs, "confirm_close", lambda *args, **kwargs: True)
+    monkeypatch.setattr(dialogs, "show_error", lambda _window, *message: errors.append(message))
+    monkeypatch.setattr(app.attachment, "attach", lambda _project, record: attached.append(record.id))
+    monkeypatch.setattr(
+        app.attachment, "show_ended", lambda _project, record, _reason: ended.append(record.id)
+    )
+
+    def finish(job, value=None):
+        _work, done, *args = job
+        future = Future()
+        future.set_result(value)
+        done(future, *args)
+
+    destination = Project("p_saved", "Saved", str(tmp_path), [saved_terminal])
+    layout = save_set(app.config_path, "Other", AppState([Group("g_saved", "Other", [destination])]))
+    try:
+        app.add_terminal_button.clicked()
+        saved, first_terminal = first.terminals
+        assert saved is saved_terminal
+        finish(jobs.pop(0))
+        assert attached == [first_terminal.id]
+
+        app.close_terminal(first, first_terminal)
+        finish(jobs.pop(0), ["bash"])
+        assert len(jobs) == 1
+        assert not app.layouts.load(layout.id)
+        assert "closing a terminal" in errors[0][1]
+        assert load_config(app.config_path).groups[0].projects[0].id == first.id
+
+        finish(jobs.pop(0), CommandResult(0, "", ""))
+        assert first.terminals == [saved_terminal]
+        app.reconciliation.start()
+        old_discovery = jobs.pop(0)
+
+        assert app.layouts.load(layout.id)
+        assert load_config(app.config_path).groups[0].projects[0].id == destination.id
+        finish(old_discovery, Discovery(False, {}))
+        assert not ended
+
+        finish(jobs.pop(0), Discovery(False, {}))
+        assert ended == [saved_terminal.id]
+        assert app.navigator.select_project(destination.id)
+        app.add_terminal_button.clicked()
+        finish(jobs.pop(0))
+        terminals = load_config(app.config_path).groups[0].projects[0].terminals
+        assert [record.id for record in terminals] == [saved_terminal.id, attached[-1]]
+        assert len(attached) == 2
+        assert not jobs
+        assert len(errors) == 1
+    finally:
+        window.destroy()
+        app.work.close()
+
+
 def test_discovery_retry_recovers_without_blocking_the_window(tmp_path, monkeypatch):
     from aterm.tmux import Discovery
 
