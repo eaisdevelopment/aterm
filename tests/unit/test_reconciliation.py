@@ -22,9 +22,11 @@ def reconciliation(tmp_path):
     errors = []
     attached = []
     unknown = []
+    ended = []
+    tabs = {}
     controller = SessionReconciliation(
         store,
-        SimpleNamespace(tab_for=lambda _project_id, _terminal_id: None),
+        SimpleNamespace(tab_for=lambda _project_id, terminal_id: tabs.get(terminal_id)),
         tmux_path=lambda: "/usr/bin/true",
         submit=lambda *job: jobs.append(job),
         closing=lambda: False,
@@ -33,13 +35,13 @@ def reconciliation(tmp_path):
         error=lambda title, detail: errors.append((title, detail)),
         attach=lambda _project, terminal: attached.append(terminal.id),
         show_unknown=lambda _project, terminal: unknown.append(terminal.id),
-        show_ended=lambda _project, _terminal, _reason: None,
+        show_ended=lambda _project, terminal, reason: ended.append((terminal.id, reason)),
         completed=lambda discovery, restored: completed.append((discovery, restored)),
         verified=lambda _discovery: None,
     )
     return SimpleNamespace(
         controller=controller, store=store, jobs=jobs, completed=completed,
-        warnings=warnings, errors=errors, attached=attached, unknown=unknown,
+        warnings=warnings, errors=errors, attached=attached, unknown=unknown, ended=ended, tabs=tabs,
     )
 
 
@@ -134,3 +136,25 @@ def test_a_waiting_safety_check_cannot_reconcile_a_new_layout(reconciliation, mo
     assert not probe.completed
     assert not probe.attached
     assert not probe.errors
+
+
+def test_reconcile_attaches_live_and_marks_missing_ended(reconciliation):
+    probe = reconciliation
+    probe.store.layout.groups[0].projects[0].terminals.append(Terminal("t_2", "Other"))
+
+    probe.controller.reconcile(Discovery(True, {"aterm_t_1": False}))
+
+    assert probe.attached == ["t_1"]
+    assert [terminal_id for terminal_id, _reason in probe.ended] == ["t_2"]
+
+
+def test_reconcile_leaves_existing_attached_tabs_alone(reconciliation):
+    probe = reconciliation
+    probe.store.layout.groups[0].projects[0].terminals.append(Terminal("t_2", "Other"))
+    probe.tabs["t_1"] = SimpleNamespace(state=lambda: "terminal")
+
+    probe.controller.reconcile(Discovery(True, {"aterm_t_1": False, "aterm_t_2": False}))
+
+    assert probe.attached == ["t_2"]
+    assert not probe.ended
+    assert not probe.unknown

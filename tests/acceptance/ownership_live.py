@@ -138,7 +138,7 @@ try:
 
         trace = []
         original_verify = app_module.verify_recovery_session
-        original_attach = app._attach_terminal
+        original_attach = app.attachment.attach
         blocked = set()
         def verify(path, identity):
             result = original_verify(path, identity)
@@ -158,7 +158,7 @@ try:
             original_attach(destination, record)
         app_module.verify_recovery_session = verify
         app_module.save_config = record_write
-        app._attach_terminal = attached_after_write
+        app.attachment.attach = attached_after_write
         dialogs.show_error = lambda *_args: None
 
         for index, record in enumerate((terminal, adopt)):

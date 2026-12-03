@@ -79,7 +79,7 @@ def test_create_close_load_create_all_succeed_in_sequence(tmp_path, monkeypatch)
         return terminal
 
     monkeypatch.setattr("aterm.terminal_creation.register_terminal", register)
-    monkeypatch.setattr(app, "_attach_terminal", lambda *a, **k: None)
+    monkeypatch.setattr(app.attachment, "attach", lambda *a, **k: None)
 
     app.on_add_terminal()
     assert app._lifecycle_op is None, "creation left the slot claimed"

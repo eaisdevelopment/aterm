@@ -13,7 +13,6 @@ import time
 from collections import Counter
 from concurrent.futures import CancelledError, Future
 from dataclasses import replace
-from typing import Callable
 
 import gi
 
@@ -63,13 +62,14 @@ from aterm.navigator import (  # noqa: E402
     Navigator,
 )
 from aterm.recovery import RecoveryDialog, RecoveryRow  # noqa: E402
-from aterm.session_reconciliation import SessionReconciliation, ended_session_message  # noqa: E402
+from aterm.session_reconciliation import SessionReconciliation  # noqa: E402
 from aterm.sessions import (  # noqa: E402
     SessionService,
 )
 from aterm.sets import SetError, saved_terminal_hints  # noqa: E402
 from aterm.state import StateStore, TerminalState  # noqa: E402
 from aterm.terminal import TerminalTab  # noqa: E402
+from aterm.terminal_attachment import TerminalAttachment  # noqa: E402
 from aterm.terminal_close import TerminalClose  # noqa: E402
 from aterm.terminal_creation import TerminalCreation  # noqa: E402
 from aterm.terminal_status import state_name, summary as terminal_status_summary  # noqa: E402
@@ -79,7 +79,6 @@ from aterm.tmux import (  # noqa: E402
     Discovery,
     TmuxError,
     discover_recovery_sessions,
-    discover_sessions,
     pane_mode_argv,
     run_metadata,
     verify_recovery_session,
@@ -137,6 +136,17 @@ class AtermApplication(Gtk.Application):
             closing=lambda: self._closing,
             submit=lambda *args: self._run_file_background(*args),
         )
+        self.attachment = TerminalAttachment(
+            self._store,
+            self.workspace,
+            tmux_path=lambda: self.tmux_path,
+            window=lambda: self.window,
+            closing=lambda: self._closing,
+            submit=lambda *args: self._run_background(*args),
+            add_tab=self._add_terminal_tab,
+            attachment_ended=self._activity_attachment_ended,
+            state_verified=self._after_attachment_check,
+        )
         self.terminal_creation = TerminalCreation(
             self._store,
             self.sessions,
@@ -146,8 +156,8 @@ class AtermApplication(Gtk.Application):
             closing=lambda: self._closing,
             begin=self._begin_lifecycle,
             error=lambda title, detail: dialogs.show_error(self.window, title, detail),
-            attach=lambda *live: self._attach_terminal(*live),
-            show_unknown=lambda *live: self._show_unknown_terminal(*live),
+            attach=lambda *live: self.attachment.attach(*live),
+            show_unknown=lambda *live: self.attachment.show_unknown(*live),
             refresh_layout=self._refresh_after_creation,
             sync_control=self._sync_add_terminal_button,
         )
@@ -159,7 +169,7 @@ class AtermApplication(Gtk.Application):
             tmux_path=lambda: self.tmux_path,
             closing=lambda: self._closing,
             begin=self._begin_lifecycle,
-            attach=lambda *live: self._attach_terminal(*live),
+            attach=lambda *live: self.attachment.attach(*live),
             refresh_overview=self._sync_terminal_overview,
             submit=lambda *args: self._run_background(*args),
         )
@@ -186,9 +196,9 @@ class AtermApplication(Gtk.Application):
             creation_pending=lambda terminal_id: self.terminal_creation.is_pending(terminal_id),
             warning=lambda message, retry: self.show_info_bar(message, on_retry=retry),
             error=lambda title, detail: dialogs.show_error(self.window, title, detail),
-            attach=lambda *live: self._attach_terminal(*live),
-            show_unknown=lambda *live: self._show_unknown_terminal(*live),
-            show_ended=lambda *live: self._show_ended_terminal(*live),
+            attach=lambda *live: self.attachment.attach(*live),
+            show_unknown=lambda *live: self.attachment.show_unknown(*live),
+            show_ended=lambda *live: self.attachment.show_ended(*live),
             completed=self._after_reconciliation,
             verified=self._prune_outside_layout,
         )
@@ -1000,7 +1010,7 @@ class AtermApplication(Gtk.Application):
         if not self.layout_editor.mutate_and_save(recover, project_id):
             return
         dialog.destroy()
-        self._attach_terminal(project, terminal)
+        self.attachment.attach(project, terminal)
         self.workspace.show_terminal(project_id, terminal.id)
 
     def _begin_lifecycle(self, what: str) -> bool:
@@ -1138,25 +1148,6 @@ class AtermApplication(Gtk.Application):
                     return
         self.clear_info_bar()
 
-    def _show_unknown_terminal(self, project: Project, terminal: Terminal) -> None:
-        if self.workspace.tab_for(project.id, terminal.id) is not None:
-            return
-        terminal_id = terminal.id
-        tab = TerminalTab(project, terminal, self.tmux_path or "")
-        tab.show_unknown(
-            lambda: self._with_terminal(
-                terminal_id, self._check_session_state, tab, None, True
-            ),
-        )
-        self._add_terminal_tab(project, terminal, tab, reveal=False)
-
-    def _show_ended_terminal(self, project: Project, terminal: Terminal, reason: str) -> None:
-        if self.workspace.tab_for(project.id, terminal.id) is not None:
-            return
-        tab = TerminalTab(project, terminal, self.tmux_path or "")
-        tab.show_ended(reason)
-        self._add_terminal_tab(project, terminal, tab, reveal=False)
-
     # ---- group and project metadata ----------------------------------
 
     def on_add_group(self) -> None:
@@ -1175,11 +1166,6 @@ class AtermApplication(Gtk.Application):
     def _live_terminal(self, terminal: Terminal) -> tuple[Project, Terminal] | None:
         """Resolve the terminal against the current layout by ID."""
         return self._store.terminal(terminal.id)
-
-    def _with_terminal(self, terminal_id: str, action: Callable, *args) -> None:
-        live = self._store.terminal(terminal_id)
-        if live is not None:
-            action(*live, *args)
 
     def rename_terminal(
         self, project: Project, terminal: Terminal, name: str
@@ -1460,9 +1446,6 @@ class AtermApplication(Gtk.Application):
         self, project: Project, terminal: Terminal, tab: TerminalTab, *, reveal: bool
     ) -> None:
         terminal_id = terminal.id
-        tab.on_exit = lambda code: self._with_terminal(
-            terminal_id, self._on_terminal_exit, code, tab
-        )
         tab.on_state_changed = lambda state: self._store.set_terminal_state(
             terminal_id, state
         )
@@ -1533,150 +1516,16 @@ class AtermApplication(Gtk.Application):
         if title != self.window.get_title():
             self.window.set_title(title)
 
-    def _attach_terminal(self, project: Project, terminal: Terminal) -> None:
-        if self.workspace.tab_for(project.id, terminal.id) is not None:
-            return
-        terminal_id = terminal.id
-        tab = TerminalTab(project, terminal, self.tmux_path or "")
-        tab.on_spawn_failed = lambda error: self._with_terminal(
-            terminal_id, self._on_attach_failed, tab, error
-        )
-        selected = project.id == self.state.selected_project_id
-        self._add_terminal_tab(project, terminal, tab, reveal=selected)
-        tab.attach()
-        if self.workspace.grid_active():
-            # The grid is the page on screen; focusing a tab it does not show
-            # would leave the keyboard nowhere (STB-02).
-            self.workspace.focus_grid_available(tab)
-        elif selected:
-            tab.grab_focus()
-
-    def _on_attach_failed(self, project, terminal, tab, error) -> None:
-        if self._closing:
-            return
-        live = self._live_terminal(terminal)
-        if live is None:
-            return
-        project, terminal = live
-        if self.workspace.tab_for(project.id, terminal.id) is not tab:
-            return
-        self._activity_attachment_ended(terminal.id)
-        # Query the real state before claiming anything about the process.
-        self._check_session_state(
-            project,
-            terminal,
-            tab,
-            f"Could not attach to the session ({error})",
-        )
-        dialogs.show_error(
-            self.window,
-            "Could not attach terminal",
-            f"tmux could not attach to {terminal.session_name}.\n\n{error}",
-        )
-
-    def _on_terminal_exit(
-        self, project: Project, terminal: Terminal, code: int, source_tab=None
-    ) -> None:
-        if self._closing:
-            return
-        tab = self.workspace.tab_for(project.id, terminal.id)
-        if tab is None or (source_tab is not None and tab is not source_tab):
-            return
-        self._activity_attachment_ended(terminal.id)
-        note = None
-        if code != 0:
-            detail = f"exit {code}" if code > 0 else f"signal {-code}"
-            note = f"Attachment client exited ({detail})"
-        self._check_session_state(project, terminal, tab, note)
-
     def _activity_attachment_ended(self, terminal_id: str) -> None:
         observation = self._observations.get(terminal_id)
         if observation is not None:
             observation.detach()
             self._queue_activity_refresh()
 
-    def _check_session_state(
-        self,
-        project: Project,
-        terminal: Terminal,
-        tab,
-        note: str | None,
-        retry: bool = False,
-    ) -> None:
-        """Query the session with pane_dead awareness before claiming a state."""
-        terminal_id = terminal.id
-        if self._closing or not self.tmux_path:
-            tab.show_unknown(
-                lambda: self._with_terminal(terminal_id, self._reattach, tab),
-                "Session state could not be verified. The session may still be running.",
-            )
-            return
-        if self.workspace.tab_for(project.id, terminal.id) is not tab:
-            return
-        self._run_background(
-            lambda: discover_sessions(self.tmux_path),
-            self._finish_state_check,
-            project,
-            terminal,
-            tab,
-            note,
-            retry,
-        )
-
-    def _finish_state_check(
-        self, future, project: Project, terminal: Terminal, tab, note, retry=False
-    ) -> bool:
-        if self._closing:
-            return False
-        if self.workspace.tab_for(project.id, terminal.id) is not tab:
-            return False
-        terminal_id = terminal.id
-
-        def reattach() -> None:
-            self._with_terminal(terminal_id, self._reattach, tab)
-        try:
-            discovery = future.result()
-        except Exception as exc:  # noqa: BLE001
-            tab.show_unknown(
-                reattach,
-                f"Session state could not be verified ({exc}).",
-            )
-            return False
-        live = discovery.is_live(terminal.session_name)
-        if discovery.error or (
-            not live and not discovery.definitely_ended(terminal.session_name)
-        ):
-            tab.show_unknown(
-                reattach,
-                "Session state could not be verified. The session may still be running.",
-            )
-            return False
-        if live:
-            if retry:
-                # Retry means "try again", not "show me a button to try again":
-                # the probe proved tmux answers, so attach now (STB-04 audit).
-                self._reattach(project, terminal, tab)
-            else:
-                # A client that exited while the session lives is Detached: the
-                # session is running, and one click brings it back.
-                message = f"{note}. The session is still running." if note else None
-                tab.show_detached(
-                    reattach,
-                    message=message,
-                )
-        else:
-            tab.show_ended(ended_session_message(discovery, note))
-        if terminal.id in self._observations:
+    def _after_attachment_check(self, terminal_id: str) -> None:
+        if terminal_id in self._observations:
             self._queue_activity_refresh()
         self._clear_bar_if_recovered()
-        return False
-
-    def _reattach(self, project: Project, terminal: Terminal, tab) -> None:
-        if self._closing or not self.tmux_path:
-            return
-        if self.workspace.tab_for(project.id, terminal.id) is not tab:
-            return
-        tab.reattach()
 
     # ---- close terminal ----------------------------------------------
 

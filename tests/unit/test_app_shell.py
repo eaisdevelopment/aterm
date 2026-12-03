@@ -316,7 +316,7 @@ def test_add_project_button_checks_directory_and_selects_saved_project(tmp_path,
         window.destroy()
 
 
-def test_window_destroy_disconnects_tabs_without_killing_sessions():
+def test_window_destroy_disconnects_tabs_without_killing_sessions(monkeypatch):
     class FakeTab:
         def __init__(self):
             self.widget = Gtk.Label(label="terminal")
@@ -339,9 +339,14 @@ def test_window_destroy_disconnects_tabs_without_killing_sessions():
         project, terminal, tab, on_close=lambda *_: None
     )
 
+    effects = []
+    monkeypatch.setattr("aterm.app.run_metadata", lambda *args: effects.append(("tmux", args)))
+    monkeypatch.setattr("aterm.app.save_config", lambda *args: effects.append(("save", args)))
+
     app._on_window_destroyed()
 
     assert tab.disconnected == 1
+    assert not effects
 
 
 def test_creation_timeout_shows_a_retryable_tab(tmp_path, monkeypatch):
@@ -497,5 +502,56 @@ def test_file_menu_loads_readable_layout_and_disables_unreadable_one(
         assert app.workspace.visible_project_id() is None
         app.navigator.select_project("p_good")
         assert app.workspace.visible_project_id() == "p_good"
+    finally:
+        window.destroy()
+
+
+def test_discovery_of_absent_server_builds_ended_tabs_with_no_project_selected(tmp_path):
+    from aterm.tmux import Discovery
+
+    app = create_application("/usr/bin/true")
+    app.config_path = tmp_path / "config.json"
+    first = Project("p_a", "One", str(tmp_path), [Terminal("t_a", "Alpha")])
+    second = Project("p_b", "Two", str(tmp_path), [Terminal("t_b", "Beta")])
+    app.state = AppState([Group("g_a", "Work", [first, second])])
+    window = build_test_window(app)
+    app.window = window
+    try:
+        app.reconciliation.reconcile(Discovery(False, {}))
+
+        for project in (first, second):
+            tab = app.workspace.tab_for(project.id, project.terminals[0].id)
+            assert tab.state() == "ended"
+            assert "not recovered" in tab.status_text()
+        assert app.workspace.visible_project_id() is None
+    finally:
+        window.destroy()
+
+
+def test_reconnect_announces_once_after_attachment_finishes(tmp_path, monkeypatch):
+    from aterm.state import TerminalState
+    from aterm.tmux import Discovery
+
+    app = create_application("/usr/bin/true")
+    app.config_path = tmp_path / "config.json"
+    project = Project("p_notice", "Work", str(tmp_path), [
+        Terminal("t_a", "Alpha"), Terminal("t_b", "Beta"),
+    ])
+    app.state = AppState([Group("g_notice", "Work", [project])])
+    window = build_test_window(app)
+    app.window = window
+    messages = []
+    monkeypatch.setattr("aterm.app.announce", lambda _widget, message: messages.append(message))
+    monkeypatch.setattr("aterm.terminal_attachment.TerminalTab.attach", lambda self: None)
+    try:
+        app.reconciliation.reconcile(Discovery(True, {"aterm_t_a": False}))
+        iterate_gtk()
+        assert messages == []
+        tab = app.workspace.tab_for(project.id, "t_a")
+        tab.on_state_changed(TerminalState.ATTACHED)
+        assert wait_until(lambda: bool(messages), timeout=3, iterate=iterate_gtk)
+        tab.on_state_changed(TerminalState.ATTACHED)
+        iterate_gtk()
+        assert messages == ["Terminal reconnect. 1 attached, 1 ended."]
     finally:
         window.destroy()

@@ -60,8 +60,8 @@ def _app(tmp_path, *, seed=True):
 def test_reconciliation_skips_a_terminal_whose_creation_is_in_flight(tmp_path, monkeypatch):
     app, project, _terminal = _app(tmp_path)
     shown = []
-    monkeypatch.setattr(app, "_show_ended_terminal", lambda p, t, reason: shown.append(t.id))
-    monkeypatch.setattr(app, "_show_unknown_terminal", lambda p, t: shown.append(t.id))
+    monkeypatch.setattr(app.attachment, "show_ended", lambda p, t, reason: shown.append(t.id))
+    monkeypatch.setattr(app.attachment, "show_unknown", lambda p, t: shown.append(t.id))
     monkeypatch.setattr(app.terminal_creation, "is_pending", lambda _terminal_id: True)
 
     app.reconciliation.reconcile(Discovery(True, {}))
@@ -72,7 +72,7 @@ def test_reconciliation_skips_a_terminal_whose_creation_is_in_flight(tmp_path, m
 def test_a_terminal_in_flight_is_shown_once_its_creation_finishes(tmp_path, monkeypatch):
     app, project, _terminal = _app(tmp_path)
     shown = []
-    monkeypatch.setattr(app, "_show_ended_terminal", lambda p, t, reason: shown.append(t.id))
+    monkeypatch.setattr(app.attachment, "show_ended", lambda p, t, reason: shown.append(t.id))
 
     app.reconciliation.reconcile(Discovery(True, {}))
 
@@ -114,7 +114,7 @@ def test_closing_an_ended_tab_reattaches_when_the_session_is_alive(tmp_path, mon
         "aterm.terminal_close.run_metadata", lambda argv, timeout=5.0: CommandResult(0, "", "")
     )
     attached = []
-    monkeypatch.setattr(app, "_attach_terminal", lambda p, t: attached.append(t.id))
+    monkeypatch.setattr(app.attachment, "attach", lambda p, t: attached.append(t.id))
     dialogs_seen = []
     monkeypatch.setattr(
         dialogs, "confirm_close", lambda *a, **k: dialogs_seen.append(a) or True
@@ -185,10 +185,10 @@ def test_a_creation_interleaved_with_reconciliation_ends_attached(tmp_path, monk
     app, project, _terminal = _app(tmp_path, seed=False)
     ended = []
     monkeypatch.setattr(
-        app, "_show_ended_terminal", lambda p, t, reason: ended.append(t.id)
+        app.attachment, "show_ended", lambda p, t, reason: ended.append(t.id)
     )
     attached = []
-    monkeypatch.setattr(app, "_attach_terminal", lambda p, t: attached.append(t.id))
+    monkeypatch.setattr(app.attachment, "attach", lambda p, t: attached.append(t.id))
     pending = []
     monkeypatch.setattr(app, "_run_background", lambda *job: pending.append(job))
     app.state.selected_project_id = project.id

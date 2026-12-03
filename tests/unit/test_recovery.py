@@ -145,10 +145,10 @@ def test_the_tab_retry_attaches_and_clears_a_bar_with_nothing_left_to_say(
             app, "_run_background", lambda work, done, *args: done(_Done(work()), *args)
         )
         monkeypatch.setattr(
-            "aterm.app.discover_sessions", lambda path: Discovery(True, {"aterm_t_1": False})
+            "aterm.terminal_attachment.discover_sessions", lambda path: Discovery(True, {"aterm_t_1": False})
         )
 
-        app._check_session_state(project, terminal, tab, None, retry=True)
+        app.attachment.check(terminal.id, tab, retry=True)
 
         assert tab.reattached == 1, "Retry must attach, not offer another click"
         assert app.info_bar is None, "nothing is left to warn about"

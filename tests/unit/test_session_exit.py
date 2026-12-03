@@ -183,8 +183,8 @@ def test_tab_status_checks_still_run_during_bulk_quit(tmp_path, monkeypatch):
     monkeypatch.setattr(app, "_run_background", lambda *job: pending.append(job))
 
     app.on_quit_and_close_sessions()
-    app._on_terminal_exit(project, terminal, 0)
-    app._check_session_state(project, terminal, tab, None)
+    app.attachment.exited(terminal.id, 0, tab)
+    app.attachment.check(terminal.id, tab)
 
     assert len(pending) == 3, "both tab checks run alongside the bulk inspection"
     app.on_quit_and_close_sessions()

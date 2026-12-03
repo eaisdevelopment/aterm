@@ -220,7 +220,7 @@ def main() -> None:
                 raise AssertionError("A mark operation attempted to use tmux")
 
             app._run_background = unexpected
-            app._attach_terminal = unexpected
+            app.attachment.attach = unexpected
             app_module.run_metadata = unexpected
 
             check("mark.empty-jump-disabled", not app._jump_marked_item.get_sensitive())
