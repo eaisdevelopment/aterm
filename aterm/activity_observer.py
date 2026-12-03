@@ -17,6 +17,7 @@ from gi.repository import Atk, Gdk, Gio, GLib, Gtk, Vte  # noqa: E402
 
 
 _HISTORY_REDRAW_LIMIT = 0.45
+_INITIAL_PAINT_LIMIT = 0.45
 
 @dataclass(frozen=True)
 class _Screen:
@@ -44,6 +45,7 @@ class ActivityObserver:
         self._report = report
         self._accessible = terminal.get_accessible()
         self._frame: _Screen | None = None
+        self._initial_blank_until: float | None = None
         self._viewport_ready = terminal.get_mapped()
         self._hidden_anchor: int | None = None
         self._ignore_resize_until = 0.0
@@ -256,37 +258,54 @@ class ActivityObserver:
         if mode.isdigit() and mode != "0":
             self._saw_tmux_mode = True
             self._history_candidate = None
-        frame, now, resized = sample
-        if mode == "0" and (
-            not self._saw_tmux_mode or self._history_redraw_complete(frame, now)
-        ):
-            previous, self._frame = self._frame, frame
-            if previous is None:
-                self._report("baseline", now)
-            elif (
-                not resized
-                and previous.dimensions == frame.dimensions
-                and previous.viewport == frame.viewport
-            ):
-                scrolled = (
-                    # A history redraw can relocate identical text in VTE.
-                    # Count an origin shift only after the live view settles.
-                    not self._saw_tmux_mode
-                    and frame.has_text
-                    and frame.origin is not None
-                    and previous.origin is not None
-                    and frame.origin > previous.origin
-                    and frame.cursor_row > previous.cursor_row
-                    # The extra check is for an identical line appended at
-                    # the bottom of a full screen. A repaint around a cursor
-                    # higher in the screen can also shift VTE's coordinates.
-                    and frame.cursor_row == frame.origin + frame.dimensions[1] - 1
-                )
-                if frame.digest != previous.digest or scrolled:
-                    self._report("text", now)
-            self._saw_tmux_mode = False
+        if mode == "0":
+            frame, now, resized = sample
+            ready = self._initial_frame_ready(frame, now)
+            if ready and self._saw_tmux_mode:
+                ready = self._history_redraw_complete(frame, now)
+            if ready:
+                self._record_live_frame(frame, now, resized)
+            elif self._pending is None and self._pending_frame is None:
+                self._on_contents_changed(self._terminal)
         if self._pending_frame is not None:
             self._queue_mode_read()
+
+    def _initial_frame_ready(self, frame: _Screen, now: float) -> bool:
+        if self._frame is not None or frame.has_text:
+            return True
+        # An attachment can initially show blank cells while tmux's first
+        # redraw is on its way. Use the painted screen as the baseline when
+        # it arrives. A genuinely empty shell still needs a bounded start.
+        if self._initial_blank_until is None:
+            self._initial_blank_until = now + _INITIAL_PAINT_LIMIT
+        return now >= self._initial_blank_until
+
+    def _record_live_frame(self, frame: _Screen, now: float, resized: bool) -> None:
+        previous, self._frame = self._frame, frame
+        if previous is None:
+            self._report("baseline", now)
+        elif (
+            not resized
+            and previous.dimensions == frame.dimensions
+            and previous.viewport == frame.viewport
+        ):
+            scrolled = (
+                # A history redraw can relocate identical text in VTE.
+                # Count an origin shift only after the live view settles.
+                not self._saw_tmux_mode
+                and frame.has_text
+                and frame.origin is not None
+                and previous.origin is not None
+                and frame.origin > previous.origin
+                and frame.cursor_row > previous.cursor_row
+                # The extra check is for an identical line appended at
+                # the bottom of a full screen. A repaint around a cursor
+                # higher in the screen can also shift VTE's coordinates.
+                and frame.cursor_row == frame.origin + frame.dimensions[1] - 1
+            )
+            if frame.digest != previous.digest or scrolled:
+                self._report("text", now)
+        self._saw_tmux_mode = False
 
     def _history_redraw_complete(self, frame: _Screen, now: float) -> bool:
         # tmux can report live mode before VTE consumes the return redraw.
@@ -302,8 +321,6 @@ class ActivityObserver:
                 self._history_candidate = None
                 return True
         self._history_candidate = frame, started
-        if self._pending is None and self._pending_frame is None:
-            self._on_contents_changed(self._terminal)
         return False
 
     def _on_commit(self, _terminal: Vte.Terminal, data: str, _length: int) -> None:
