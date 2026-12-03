@@ -275,6 +275,20 @@ Both drafts now contain the focus correction tested for REL-03. The 0.4.0 draft 
 | [0.4.0 #139](https://github.com/eaisdevelopment/aterm/pull/139) | `c534c27` | 813 tests and six compatibility cases on X11 and native Weston, plus launch and exact-head QA. The isolated application passed 131 ownership and mark checks on X11 and 140 on native Wayland. Recovery returned to the original panes and viewing or jumping left marks in place. [Hosted checks](https://github.com/eaisdevelopment/aterm/actions/runs/47101487087) |
 | [1.0.0 #140](https://github.com/eaisdevelopment/aterm/pull/140) | `254c7a4` | 834 tests and seven compatibility cases on each display, plus launch and exact-head QA. Both schema-4 versions reopened the profile after saving and retained the same visible and outside-layout panes. The first integration run caught direct calls to private GTK application handlers in two tests. The corrected tests exercise the connected signals or navigator methods and the interface guard passes. [Hosted checks](https://github.com/eaisdevelopment/aterm/actions/runs/47101552096) |
 
+### QLT-09 repeat on the updated drafts
+
+The daily-use fixture sent 24 different keys to the intended terminals in
+each run with 12 streaming panes. The exact 0.3.0 candidate `6c28a64` kept
+every pane through both layout routes on X11 and native Wayland. Save
+Current Layout and Load let ATerm restore all 12 tabs. Load Without Saving
+kept the processes running and left six associations outside the only saved
+layout. The upgrade guide records how to keep a layout that still lists them.
+The 0.4.0 draft `c534c27` retained all six omitted records, reattached each
+one to its original pane through Show Here, and routed one distinct key to
+each recovered terminal on both displays. The keyboard-only probe still
+found no route from the terminal to the navigator with its tested chords.
+G-03 remains open for the keyboard route decision.
+
 ## Owner decisions
 
 | Decision | Recorded state or next action |
