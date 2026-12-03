@@ -136,6 +136,7 @@ class AtermApplication(Gtk.Application):
         )
         self.terminal_creation = TerminalCreation(
             self._store,
+            self.sessions,
             persist=lambda state: save_config(self.config_path, state),
             tmux_path=lambda: self.tmux_path,
             submit=lambda *args: self._run_background(*args),
