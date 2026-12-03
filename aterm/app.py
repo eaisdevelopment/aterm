@@ -1328,14 +1328,18 @@ class AtermApplication(Gtk.Application):
             self.rename_project(project_id, name)
 
     def _on_navigator_button(self, view, event) -> bool:
-        if event.button == 1:
-            # A click chooses a project, so its terminal may take focus; the
-            # navigator clears this on any key press (UI-01).
-            self.navigator.note_pointer_selection()
-            return False
-        if event.button != 3:
+        if event.button not in (1, 3):
             return False
         kind, node_id = self.navigator.node_at(event.x, event.y)
+        if event.button == 1:
+            project_id = node_id if kind == KIND_PROJECT else None
+            if project_id is not None and project_id == self.navigator.selected_project_id():
+                # GTK does not emit a selection change when this row is already selected.
+                self.navigator.note_pointer_selection(None)
+                self.workspace.show_project(project_id)
+            else:
+                self.navigator.note_pointer_selection(project_id)
+            return False
         if kind is None:
             return False
         self._show_navigator_menu(kind, node_id, event)
@@ -2814,7 +2818,20 @@ def build_window(app: AtermApplication) -> Gtk.ApplicationWindow:
 
     navigator_pane = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
     navigator_pane.set_size_request(-1, 220)
-    navigator_pane.pack_start(_section_title("PROJECTS"), False, False, 0)
+    navigator_title = _section_title("PROJECTS")
+    focused_title = "<b>PROJECTS</b> · Keyboard focus"
+    plain_title = navigator_title.get_label()
+    navigator_title.set_markup(focused_title)
+    navigator_title.show()
+    width, _ = navigator_title.get_preferred_width()
+    navigator_title.set_size_request(width, -1)
+    navigator_title.set_markup(plain_title)
+
+    def update_navigator_title(view, _property) -> None:
+        navigator_title.set_markup(focused_title if view.has_focus() else plain_title)
+
+    app.navigator.view.connect("notify::has-focus", update_navigator_title)
+    navigator_pane.pack_start(navigator_title, False, False, 0)
     navigator_toolbar = Gtk.Box(
         orientation=Gtk.Orientation.HORIZONTAL, spacing=4
     )
