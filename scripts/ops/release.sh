@@ -45,8 +45,10 @@ git -C "$OPS_ROOT" push -q origin "refs/tags/$tag"
 
 run=
 for ((attempt=0; attempt<30; attempt++)); do
-  run=$(gh run list -R "$OPS_REPO" --workflow release.yml --event push --branch "$tag" \
-    --commit "$commit" --limit 1 --json databaseId --jq '.[0].databaseId // ""')
+  # The workflow-specific endpoint can return 404 before GitHub indexes its first run.
+  run=$(gh api --method GET "repos/$OPS_REPO/actions/runs" \
+    -f event=push -f branch="$tag" -f head_sha="$commit" \
+    --jq '[.workflow_runs[] | select((.path | split("@")[0]) == ".github/workflows/release.yml")][0].id // empty')
   [ -z "$run" ] || break
   sleep 5
 done
