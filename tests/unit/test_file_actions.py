@@ -167,10 +167,10 @@ def test_refresh_file_tree_reroots_only_with_a_selected_project(tmp_path):
     app, project = _app(tmp_path)
     app.on_project_selected(project.id)
     calls = []
-    app.file_tree.set_root = lambda path: calls.append(path)
+    app.file_tree.set_root = lambda path, project_id=None: calls.append((path, project_id))
 
     app.refresh_file_tree()
-    assert calls == [project.path]
+    assert calls == [(project.path, project.id)]
 
     app.on_project_selected(None)
     calls.clear()
