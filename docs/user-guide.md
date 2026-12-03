@@ -18,7 +18,8 @@ git fetch --tags
 bin/install-desktop --tag v1.0.0
 ```
 
-Open **ATerm** from your desktop menu. **Help → About ATerm** shows the running version.
+If ATerm is already open, use **File → Quit (sessions keep running)**. Open **ATerm** from the desktop
+menu and verify the new version in **Help → About ATerm**.
 For development, run `/usr/bin/python3 -m aterm` from the checkout. From another working directory,
 use the full path to the checkout's `bin/aterm`. See
 [platform requirements and troubleshooting](troubleshooting.md).
@@ -30,7 +31,8 @@ use the full path to the checkout's `bin/aterm`. See
 2. Select the project. Click **+ in <project name>** to open a terminal in it. The label identifies
    the destination. Selecting a group grid disables the button until you choose a project.
 3. Use the grid icon on a group to display its terminals together. **Back to tabs** returns to
-   single-project tabs. The terminal with focus shows where typing will go.
+   single-project tabs. When the Projects heading says **Keyboard focus**, typing stays in the
+   project list. Click a project row or press Enter on it to give its terminal the keyboard.
 4. To leave terminals working while you close the window, choose
    **File → Quit (sessions keep running)**. Return to ATerm on the same tmux socket to reconnect.
 
@@ -55,8 +57,9 @@ when you want to leave them running.
 - **Detached** indicates a live session without a GUI attachment. Choose **Reattach** on the tab.
 - **Unverified** indicates that ATerm could not establish the session state. Once tmux responds,
   use **Retry**.
-- **Ended** indicates that ATerm confirmed the session is gone. Open a new terminal to start a
-  new shell.
+- **Ended** means ATerm could not find the recorded session on its current tmux server. If you
+  switched launchers or desktop sessions, [check the tmux socket](troubleshooting.md#a-terminal-disappeared-or-cannot-reconnect)
+  first. Once you confirm the session has ended, open a new terminal to start a fresh shell.
 
 When a layout hides an owned terminal, choose **View → Recover Terminals**, select the terminal
 and a destination project, and choose **Show here**. For a live session that ATerm has not owned,

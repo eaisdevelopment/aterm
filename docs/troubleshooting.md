@@ -25,10 +25,11 @@ and retry when the tmux server is responsive.
 
 If the problem started after switching launchers or desktop sessions, compare the value of
 `TMUX_TMPDIR` with the environment that created the server. A different socket shows a different
-set of sessions. To inspect the current environment's dedicated server, use
-`tmux -L aterm list-sessions`. Existing processes survive a GUI restart while their tmux server
-and panes stay alive. Host reboot, tmux server exit and an explicit close can end them. An Ended
-tab is a record of that session; a new terminal starts a new process.
+set of sessions. ATerm can show **Ended** on that socket while the original pane is still running.
+To inspect the current environment's dedicated server, use `tmux -L aterm list-sessions`. If the
+original server is still running, reopen ATerm with the environment that reaches its socket.
+Existing processes survive a GUI restart while their tmux server and panes stay alive. Host reboot,
+tmux server exit and an explicit close can end them. A new terminal starts a new process.
 
 ## Protect a profile before upgrading
 
