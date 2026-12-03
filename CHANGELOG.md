@@ -7,6 +7,24 @@ All notable changes to ATerm are recorded here. The format follows
 ## [Unreleased]
 
 
+## [1.0.0]
+
+### Added
+
+- Use `bin/install-desktop --tag v1.0.0` to pin the desktop launcher to a
+  release. **Help → About ATerm** shows the version or checkout revision.
+- Document the supported Ubuntu setup, schema 4 configuration, terminal input
+  behavior and same-socket upgrade and rollback procedure.
+
+### Changed
+
+- Restore Files pane expansion, selection and scroll position when returning
+  to a project or refreshing its files.
+- Draw line numbers for visible rows in the viewer and update growing logs
+  by appending a verified new tail when the existing contents match.
+- Split terminal lifecycle, layout, viewer and monitoring work into
+  controllers, with regression tests for interrupted operations.
+
 ## [0.4.0]
 
 ### Added
