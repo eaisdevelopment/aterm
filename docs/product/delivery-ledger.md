@@ -275,6 +275,23 @@ Both drafts now contain the focus correction tested for REL-03. The 0.4.0 draft 
 | [0.4.0 #139](https://github.com/eaisdevelopment/aterm/pull/139) | `c534c27` | 813 tests and six compatibility cases on X11 and native Weston, plus launch and exact-head QA. The isolated application passed 131 ownership and mark checks on X11 and 140 on native Wayland. Recovery returned to the original panes and viewing or jumping left marks in place. [Hosted checks](https://github.com/eaisdevelopment/aterm/actions/runs/47101487087) |
 | [1.0.0 #140](https://github.com/eaisdevelopment/aterm/pull/140) | `254c7a4` | 834 tests and seven compatibility cases on each display, plus launch and exact-head QA. Both schema-4 versions reopened the profile after saving and retained the same visible and outside-layout panes. The first integration run caught direct calls to private GTK application handlers in two tests. The corrected tests exercise the connected signals or navigator methods and the interface guard passes. [Hosted checks](https://github.com/eaisdevelopment/aterm/actions/runs/47101552096) |
 
+### QLT-08 and packaging on the refreshed 1.0 draft
+
+On `254c7a4`, private X11 and native Weston each completed 200 forced
+recovery cycles, with 50 at each creation checkpoint. Both runs preserved
+all records, edits, ownership and pane targets through a failed layout write
+and a stopped tmux server. The first Wayland harness stopped before the first
+cycle because it lacked a keyboard seat. The verified run used the Weston
+test seat. The earlier hosted run at `aa40a9a` verifies the workflow and
+artifact upload.
+
+Two builds from a tag in a private clone produced the same archive with
+SHA-256 `4f355efb13ba40a6598db10f94bd7ffd42d035e363c3468686a1f4eec8ac9fd5`. The extracted app reattached to the original pane
+after GUI SIGKILL on each display. The pinned desktop entry launched 1.0.0
+from a path containing spaces and a percent sign, even after changing the
+installer checkout. The invariant guards caught all seven seeded mutations
+in a separate archive copy.
+
 ### QLT-09 repeat on the updated drafts
 
 The daily-use fixture sent 24 different keys to the intended terminals in
