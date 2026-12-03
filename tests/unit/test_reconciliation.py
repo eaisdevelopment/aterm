@@ -5,6 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from creation_helpers import CreationFixture
+
 from aterm import session_reconciliation
 from aterm.model import AppState, Group, Project, Terminal
 from aterm.session_reconciliation import SessionReconciliation
@@ -12,10 +14,7 @@ from aterm.state import StateStore
 from aterm.tmux import CommandResult, Discovery, TmuxError
 
 
-@pytest.fixture
-def reconciliation(tmp_path):
-    project = Project("p_1", "One", str(tmp_path), [Terminal("t_1", "Terminal")])
-    store = StateStore(AppState([Group("g_1", "Work", [project])]))
+def _reconciliation_for(store, creation_pending=lambda _terminal_id: False):
     jobs = []
     completed = []
     warnings = []
@@ -30,7 +29,7 @@ def reconciliation(tmp_path):
         tmux_path=lambda: "/usr/bin/true",
         submit=lambda *job: jobs.append(job),
         closing=lambda: False,
-        creation_pending=lambda _terminal_id: False,
+        creation_pending=creation_pending,
         warning=lambda message, retry: warnings.append((message, retry)),
         error=lambda title, detail: errors.append((title, detail)),
         attach=lambda _project, terminal: attached.append(terminal.id),
@@ -43,6 +42,13 @@ def reconciliation(tmp_path):
         controller=controller, store=store, jobs=jobs, completed=completed,
         warnings=warnings, errors=errors, attached=attached, unknown=unknown, ended=ended, tabs=tabs,
     )
+
+
+@pytest.fixture
+def reconciliation(tmp_path):
+    project = Project("p_1", "One", str(tmp_path), [Terminal("t_1", "Terminal")])
+    store = StateStore(AppState([Group("g_1", "Work", [project])]))
+    return _reconciliation_for(store)
 
 
 def _finish(jobs, *, error=None):
@@ -158,3 +164,23 @@ def test_reconcile_leaves_existing_attached_tabs_alone(reconciliation):
     assert probe.attached == ["t_2"]
     assert not probe.ended
     assert not probe.unknown
+
+
+def test_reconciliation_leaves_an_inflight_create_to_its_own_completion(tmp_path):
+    creation = CreationFixture(tmp_path)
+    reconciliation = _reconciliation_for(creation.store, creation.controller.is_pending)
+
+    creation.controller.start()
+    terminal, = creation.project.terminals
+    assert creation.saved_ids() == [terminal.id]
+    assert creation.controller.is_pending(terminal.id)
+
+    reconciliation.controller.reconcile(Discovery(True, {}))
+    assert reconciliation.ended == []
+    assert reconciliation.unknown == []
+    assert reconciliation.attached == []
+
+    creation.complete()
+    assert creation.attached == [terminal.id]
+    assert creation.saved_ids() == [terminal.id]
+    assert creation.store.operation is None
