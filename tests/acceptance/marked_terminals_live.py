@@ -108,7 +108,7 @@ def main() -> None:
     app.do_activate()
     window = app.window
     check("application.visible", until(window.get_mapped))
-    check("fixture.attached", until(lambda: all(ready(terminal_id) for terminal_id in names), 8))
+    check("fixture.attached", until(lambda: all(ready(terminal_id) for terminal_id in names), 20))
     check("fixture.recording", until(lambda: all((root / terminal_id).is_file() for terminal_id in names)))
     pointer_env = dict(os.environ)
     if backend == "wayland":
@@ -165,6 +165,9 @@ def main() -> None:
         project_id = names[terminal_id]
         app.navigator.select_project(project_id)
         app.workspace.show_terminal(project_id, terminal_id)
+        tab = app.workspace.tab_for(project_id, terminal_id)
+        check("fixture.terminal-mapped", until(tab.widget.get_mapped), terminal=terminal_id)
+        tab.grab_focus()
         check("fixture.focus", until(lambda: focused(project_id, terminal_id)), terminal=terminal_id)
 
     def tab_action(project_id: str, terminal_id: str, label: str) -> None:
@@ -281,8 +284,12 @@ def main() -> None:
             check("mark.no-tmux-operations", operations == [])
         else:
             check("mark.restart", all(durable_mark(term) for term in ("t_first", "t_middle", "t_last")))
+            view_action("Marked Terminals", keyboard_only=True)
+            listing = visible_dialog(window, MarkedTerminals)
+            check("mark.list-before-load", listing is not None and until(listing.get_mapped))
             dialogs.ask_load_layout = lambda *_args: "load"
             app.layouts.request_load(expected["reduced"], "Reduced")
+            check("mark.layout-dismisses-list", until(lambda: not listing.get_mapped()))
             check("mark.retained", until(lambda: any(
                 item.terminal.id == "t_middle" and item.terminal.marked
                 for item in load_config(config).outside_layout

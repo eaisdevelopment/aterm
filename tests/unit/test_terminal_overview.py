@@ -1,6 +1,7 @@
 """A terminal observation immediately updates every visible state display."""
 
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import gi
 import pytest
@@ -9,7 +10,8 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk
 
 from aterm import dialogs
-from aterm.config import save_config
+from aterm.config import ConfigError, load_config, save_config
+from aterm.marked import MarksController
 from aterm.model import AppState, Group, Project, Terminal
 from aterm.navigator import COL_STATUS_SUMMARY, Navigator
 from aterm.state import StateStore, TerminalState
@@ -49,7 +51,15 @@ def overview(tmp_path):
     )
     presenter = TerminalOverview(
         store, workspace, navigator, window=lambda: window, window_title="ATerm",
-        on_refreshed=lambda _marked: None,
+        on_refreshed=lambda any_marked: marks.refresh(any_marked),
+    )
+    persist = Mock(side_effect=lambda state: save_config(config_path, state))
+    marks = MarksController(
+        store, workspace, navigator,
+        persist=persist,
+        window=lambda: window,
+        closing=lambda: False,
+        refresh_overview=presenter.refresh,
     )
 
     def no_session_work(*_args):
@@ -77,7 +87,8 @@ def overview(tmp_path):
         tabs[record.id] = tab
     try:
         yield SimpleNamespace(
-            workspace=workspace, navigator=navigator, window=window, close=close, group=group, tabs=tabs
+            workspace=workspace, navigator=navigator, window=window, close=close, group=group, tabs=tabs,
+            marks=marks, persist=persist, config_path=config_path,
         )
     finally:
         workspace.exit_grid()
@@ -136,3 +147,37 @@ def test_scope_counts_follow_selection_and_terminal_removal(overview, monkeypatc
     assert overview.navigator.store["0"][COL_STATUS_SUMMARY] == "1 Detached"
     assert overview.navigator.store["0:1"][COL_STATUS_SUMMARY] is None
     assert overview.window.get_title() == "Checks - ATerm"
+
+
+def test_mark_label_and_group_count_follow_the_durable_record(overview, monkeypatch):
+    project = overview.group.projects[0]
+    terminal = project.terminals[0]
+    mark = overview.workspace._projects[project.id].tabs[terminal.id].mark_label
+    assert not mark.get_visible()
+
+    assert overview.marks.set_mark(terminal.id, True)
+    assert mark.get_visible() and mark.get_text() == "Marked"
+    assert overview.navigator.store["0"][COL_STATUS_SUMMARY] == "1 Marked"
+    assert load_config(overview.config_path).groups[0].projects[0].terminals[0].marked
+    original = overview.config_path.read_bytes()
+    errors = []
+
+    with monkeypatch.context() as patch:
+        patch.setattr(overview.persist, "side_effect", ConfigError(overview.config_path, "File is read-only"))
+        patch.setattr(dialogs, "show_error", lambda _window, _title, detail: errors.append(detail))
+        assert not overview.marks.set_mark(terminal.id, False)
+    assert errors and "File is read-only" in errors[0]
+    assert mark.get_visible()
+    assert terminal.marked and overview.config_path.read_bytes() == original
+
+    assert overview.marks.set_mark(terminal.id, False)
+    assert not mark.get_visible()
+    assert overview.navigator.store["0"][COL_STATUS_SUMMARY] is None
+
+
+def test_an_ended_terminal_keeps_its_mark_while_its_tab_exists(overview):
+    terminal = overview.group.projects[0].terminals[0]
+    assert overview.marks.set_mark(terminal.id, True)
+    overview.tabs[terminal.id].show_ended("Session ended")
+    assert terminal.marked
+    assert overview.navigator.store["0"][COL_STATUS_SUMMARY] == "1 Marked\n1 Ended"

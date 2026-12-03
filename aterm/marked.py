@@ -1,10 +1,133 @@
-"""Show the current layout's manually marked terminals."""
+"""Persist manual marks and navigate the current layout's marked terminals."""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 
 from gi.repository import Gtk, Pango
+
+from aterm import dialogs
+from aterm.config import ConfigError
+from aterm.model import AppState, iter_projects, project_path_context
+from aterm.navigator import Navigator
+from aterm.state import StateStore
+from aterm.workspace import Workspace
+
+
+class MarksController:
+    """Publish the mark to the workspace only after the configuration is saved."""
+
+    def __init__(
+        self,
+        store: StateStore,
+        workspace: Workspace,
+        navigator: Navigator,
+        *,
+        persist: Callable[[AppState], None],
+        window: Callable[[], Gtk.Window | None],
+        closing: Callable[[], bool],
+        refresh_overview: Callable[[], None],
+    ) -> None:
+        self._store = store
+        self._workspace = workspace
+        self._navigator = navigator
+        self._persist = persist
+        self._window = window
+        self._closing = closing
+        self._refresh_overview = refresh_overview
+        self._dialog: MarkedTerminals | None = None
+        self._jump_item: Gtk.MenuItem | None = None
+
+    def set_mark(self, terminal_id: str, marked: bool) -> bool:
+        live = self._store.terminal(terminal_id)
+        if live is None or self._closing():
+            return False
+        project, terminal = live
+        previous = terminal.marked
+        if previous == marked:
+            return True
+        terminal.marked = marked
+        try:
+            self._persist(self._store.layout)
+        except ConfigError as exc:
+            terminal.marked = previous
+            dialogs.show_error(self._window(), "Cannot save configuration", str(exc))
+            return False
+        self._workspace.set_terminal_mark(project.id, terminal_id, marked)
+        self._refresh_overview()
+        return True
+
+    def show(self) -> None:
+        window = self._window()
+        if window is None or self._closing():
+            return
+        if self._dialog is None:
+            dialog = MarkedTerminals(window, self._open_terminal)
+            self._dialog = dialog
+            dialog.connect("destroy", self._dismissed)
+            dialog.show_all()
+            self._sync_list()
+            dialog.focus_list()
+        self._dialog.present()
+
+    def dismiss(self) -> None:
+        if self._dialog is not None:
+            self._dialog.destroy()
+
+    def _dismissed(self, dialog: MarkedTerminals) -> None:
+        if self._dialog is dialog:
+            self._dialog = None
+
+    def _sync_list(self) -> None:
+        if self._dialog is None:
+            return
+        layout = self._store.layout
+        context = project_path_context(layout)
+        rows = []
+        for project in iter_projects(layout):
+            project_id = project.id
+            label = project.name
+            if project_id in context:
+                label += f" · {context[project_id]}"
+            rows.extend(
+                (project_id, terminal.id, label, terminal.name)
+                for terminal in project.terminals if terminal.marked
+            )
+        self._dialog.show_rows(rows)
+
+    def refresh(self, any_marked: bool) -> None:
+        if self._jump_item is not None:
+            self._jump_item.set_sensitive(any_marked)
+        self._sync_list()
+
+    def create_mark_item(self, terminal_id: str, marked: bool) -> Gtk.MenuItem:
+        item = Gtk.MenuItem(label="Clear mark" if marked else "Mark terminal")
+        item.connect("activate", lambda _: self.set_mark(terminal_id, not marked))
+        return item
+
+    def create_jump_item(self) -> Gtk.MenuItem:
+        item = Gtk.MenuItem(label="Jump to Next Marked Terminal")
+        item.connect("activate", lambda _: self.jump_to_next())
+        item.set_sensitive(self._store.next_marked_terminal(None) is not None)
+        self._jump_item = item
+        return item
+
+    def _open_terminal(self, project_id: str, terminal_id: str) -> bool:
+        live = self._store.terminal(terminal_id)
+        if live is None or live[0].id != project_id or not live[1].marked:
+            return False
+        if self._workspace.tab_for(project_id, terminal_id) is None:
+            return False
+        return self._navigator.select_project(project_id) and self._workspace.show_terminal(
+            project_id, terminal_id
+        )
+
+    def jump_to_next(self) -> bool:
+        window = self._window()
+        focus = window.get_focus() if isinstance(window, Gtk.Window) else None
+        current = self._workspace.current_workspace_terminal(focus)
+        target = self._store.next_marked_terminal(current)
+        return self._open_terminal(*target) if target is not None else False
 
 
 class MarkedTerminals(Gtk.Dialog):

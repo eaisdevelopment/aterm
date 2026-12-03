@@ -93,8 +93,7 @@ def test_next_mark_follows_layout_order_and_wraps_after_a_current_terminal():
 def test_marks_path_uses_metadata_without_terminal_text_or_tmux_commands():
     source = Path(__file__).resolve().parents[2] / "aterm"
     methods = {
-        "set_terminal_mark", "show_marked_terminals", "_sync_marked_list",
-        "_open_marked_terminal", "jump_to_next_marked_terminal", "_overview_refreshed",
+        "_show_terminal_menu", "_overview_refreshed",
     }
     app_tree = ast.parse((source / "app.py").read_text())
     mark_nodes = [node for node in ast.walk(app_tree)
@@ -124,7 +123,7 @@ def test_callbacks_use_ids_for_layout_records():
         for child in scope.get_children():
             check_scope(child, filename)
 
-    for filename in ("app.py", "recovery_controller.py", "workspace.py"):
+    for filename in ("app.py", "marked.py", "recovery_controller.py", "workspace.py"):
         source = (source_dir / filename).read_text(encoding="utf-8")
         check_scope(symtable.symtable(source, filename, "exec"), filename)
         for node in ast.walk(ast.parse(source, filename)):
