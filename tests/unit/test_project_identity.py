@@ -145,6 +145,7 @@ def test_a_result_from_a_previous_layout_is_discarded(tmp_path, project_layout):
     _finish(pending.pop())
 
     assert not store.layout.groups
+    assert pending == []
     assert errors == []
 
 
