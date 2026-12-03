@@ -7,6 +7,7 @@ from gi.repository import Gtk
 
 from aterm.model import Project, Terminal
 from aterm.workspace import Workspace
+from tests.waiting import iterate_gtk, wait_until
 
 
 def _display_available() -> bool:
@@ -15,15 +16,6 @@ def _display_available() -> bool:
 
 
 pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
-
-
-def _pump(milliseconds=50):
-    """Terminal focus is deferred to the idle queue (C-01)."""
-    from gi.repository import GLib
-
-    loop = GLib.MainLoop()
-    GLib.timeout_add(milliseconds, loop.quit)
-    loop.run()
 
 
 class FakeTab:
@@ -56,32 +48,38 @@ def _close_buttons(label):
 
 
 def test_add_terminal_creates_a_project_page_and_selects_the_tab():
+    window = Gtk.Window()
     workspace = Workspace()
-    project = _project()
-    terminal = _terminal()
-    tab = FakeTab()
-    closed = []
+    window.add(workspace)
+    window.show_all()
+    try:
+        assert wait_until(window.get_mapped, iterate=iterate_gtk)
+        project = _project()
+        terminal = _terminal()
+        tab = FakeTab()
+        closed = []
 
-    workspace.add_terminal(
-        project,
-        terminal,
-        tab,
-        on_close=lambda proj, term: closed.append(term.id),
-    )
+        workspace.add_terminal(
+            project,
+            terminal,
+            tab,
+            on_close=lambda proj, term: closed.append(term.id),
+        )
 
-    assert workspace.visible_project_id() == "p_1"
-    notebook = workspace.notebook_for("p_1")
-    assert notebook.get_n_pages() == 1
-    assert notebook.get_current_page() == 0
-    _pump()
-    assert tab.focus_count == 1
+        assert workspace.visible_project_id() == "p_1"
+        notebook = workspace.notebook_for("p_1")
+        assert notebook.get_n_pages() == 1
+        assert notebook.get_current_page() == 0
+        assert wait_until(lambda: tab.focus_count == 1, iterate=iterate_gtk)
 
-    label = notebook.get_tab_label(notebook.get_nth_page(0))
-    assert isinstance(label, Gtk.Box)
-    buttons = _close_buttons(label)
-    assert len(buttons) == 1
-    buttons[0].emit("clicked")
-    assert closed == ["t_1"]
+        label = notebook.get_tab_label(notebook.get_nth_page(0))
+        assert isinstance(label, Gtk.Box)
+        buttons = _close_buttons(label)
+        assert len(buttons) == 1
+        buttons[0].emit("clicked")
+        assert closed == ["t_1"]
+    finally:
+        window.destroy()
 
 
 def test_switching_projects_hides_without_removing_pages():
