@@ -57,24 +57,19 @@ from aterm.navigator import (  # noqa: E402
 from aterm.sessions import (  # noqa: E402
     ReconcileAction,
     SessionService,
-    TerminalDiscardedError,
-    TerminalKeptError,
     kill_exact,
     owned_terminals,
     reconcile_action,
-    register_terminal,
     session_names,
 )
 from aterm.state import StateStore, TerminalState  # noqa: E402
 from aterm.terminal import TerminalTab  # noqa: E402
+from aterm.terminal_creation import TerminalCreation  # noqa: E402
 from aterm.terminal_status import summary as terminal_status_summary  # noqa: E402
 from aterm.tmux import (  # noqa: E402
     AsyncRunner,
     CommandResult,
     TmuxError,
-    create_session_command,
-    server_presence,
-    systemd_run_available,
     descendant_commands,
     discover_sessions,
     ensure_server_options,
@@ -96,15 +91,6 @@ APP_ID = "io.github.aterm.Aterm"
 WINDOW_TITLE = "ATerm"
 DEFAULT_WIDTH = 1000
 DEFAULT_HEIGHT = 700
-
-
-def next_terminal_name(project: Project) -> str:
-    """Return the first free ``Terminal N`` display name."""
-    used = {terminal.name for terminal in project.terminals}
-    index = 1
-    while f"Terminal {index}" in used:
-        index += 1
-    return f"Terminal {index}"
 
 
 class AtermApplication(Gtk.Application):
@@ -148,13 +134,26 @@ class AtermApplication(Gtk.Application):
             closing=lambda: self._closing,
             submit=lambda *args: self._run_file_background(*args),
         )
+        self.terminal_creation = TerminalCreation(
+            self._store,
+            persist=lambda state: save_config(self.config_path, state),
+            tmux_path=lambda: self.tmux_path,
+            submit=lambda *args: self._run_background(*args),
+            closing=lambda: self._closing,
+            begin=self._begin_lifecycle,
+            error=lambda title, detail: dialogs.show_error(self.window, title, detail),
+            attach=lambda *live: self._attach_terminal(*live),
+            show_unknown=lambda *live: self._show_unknown_terminal(*live),
+            refresh_layout=self._refresh_after_creation,
+            sync_control=self._sync_add_terminal_button,
+        )
         self.layouts = LayoutsController(
             self._store,
             self.workspace,
             self.viewers,
             config_path=lambda: self.config_path,
             window=lambda: self.window,
-            busy=lambda: self._creating or self._closing,
+            busy=lambda: self.terminal_creation.busy or self._closing,
             closing=lambda: self._closing,
             begin_lifecycle=self._begin_lifecycle,
             end_lifecycle=self._end_lifecycle,
@@ -171,8 +170,6 @@ class AtermApplication(Gtk.Application):
         self.workspace_pane: Gtk.Box | None = None
         self.info_bar: Gtk.InfoBar | None = None
         self.refresh_files_button: Gtk.Button | None = None
-        self._creating = False
-        self._creating_terminals: set[str] = set()
         self._closing = False
         self._observations: dict[str, Observation] = {}
         self._activity_dashboard: ActivityDashboard | None = None
@@ -362,7 +359,7 @@ class AtermApplication(Gtk.Application):
         button = self.add_terminal_button
         if button is None:
             return
-        if self._creating:
+        if self.terminal_creation.busy:
             button.set_sensitive(False)
             self._set_add_terminal_tooltip("Creating a terminal…")
             return
@@ -835,7 +832,7 @@ class AtermApplication(Gtk.Application):
                         discovery,
                         terminal.session_name,
                         tab_state,
-                        terminal.id in self._creating_terminals,
+                        self.terminal_creation.is_pending(terminal.id),
                     )
                     if action is ReconcileAction.UNKNOWN:
                         self._show_unknown_terminal(project, terminal)
@@ -1107,7 +1104,7 @@ class AtermApplication(Gtk.Application):
 
     def on_quit_and_close_sessions(self) -> None:
         """End every ATerm session, then quit. Nothing else is touched."""
-        if self._creating or self._closing:
+        if self.terminal_creation.busy or self._closing:
             # A creation worker would otherwise create a session after the
             # entries were wiped, leaving an unrecorded session behind.
             dialogs.show_error(
@@ -1258,212 +1255,17 @@ class AtermApplication(Gtk.Application):
         self._create_terminal_tab(directory)
 
     def _create_terminal_tab(self, directory: str | None) -> None:
-        if self._creating or self.window is None:
+        if self.window is None:
             return
         if self.workspace.grid_active():
-            # No project is the target of a grid view; the button is disabled,
-            # and this guards the keyboard and any programmatic caller (STB-05).
+            # The grid has no project target (STB-05).
             self._sync_add_terminal_button()
             return
-        if not self._begin_lifecycle("creating a terminal"):
-            return
-        project_id = self.state.selected_project_id
-        project = find_project(self.state, project_id) if project_id else None
-        if project is None:
-            self._end_lifecycle("creating a terminal")
-            return
-        if not os.path.isdir(project.path):
-            dialogs.show_error(
-                self.window,
-                "Project directory unavailable",
-                f"{project.path} is not an accessible directory.",
-            )
-            self._end_lifecycle("creating a terminal")
-            return
-        if not self.tmux_path:
-            dialogs.show_error(
-                self.window,
-                "tmux unavailable",
-                "ATerm could not resolve a working tmux executable.",
-            )
-            self._end_lifecycle("creating a terminal")
-            return
+        self.terminal_creation.start(directory)
 
-        name = next_terminal_name(project)
-        self._creating = True
-        self._sync_add_terminal_button()
-
-        # Persist the identity on this thread, before any worker exists.
-        project_id = project.id
-        project_identity = id(project)
-        try:
-            terminal = register_terminal(
-                project,
-                name,
-                save=lambda: save_config(self.config_path, self.state),
-                still_valid=lambda: id(find_project(self.state, project_id))
-                == project_identity,
-            )
-        except Exception as exc:  # noqa: BLE001
-            self._creating = False
-            self._sync_add_terminal_button()
-            dialogs.show_error(self.window, "Could not create terminal", str(exc))
-            self._end_lifecycle("creating a terminal")
-            return
-
-        self._store.index_layout()
-
-        terminal_id = terminal.id
-        session_name = terminal.session_name
-        target_directory = directory or project.path
-
-        def work():
-            self.sessions.create(
-                self.tmux_path,
-                session_name,
-                target_directory,
-                run=run_metadata,
-                command=create_session_command,
-                presence=server_presence,
-                scope_available=systemd_run_available,
-            )
-            return terminal_id
-
-        self._creating_terminals.add(terminal.id)
-        self._run_background(
-            work,
-            self._finish_terminal_creation,
-            project,
-            terminal,
-            self._lifecycle_generation,
-        )
-
-    def _finish_terminal_creation(
-        self, future, project: Project, terminal=None, generation: int | None = None
-    ) -> bool:
-        self._end_lifecycle("creating a terminal")
-        self._creating = False
-        if terminal is not None:
-            self._creating_terminals.discard(terminal.id)
-        # The control is re-synced first: any return below must not leave "+"
-        # disabled with the "Creating a terminal…" tooltip behind (ARC-50 audit).
-        self._sync_add_terminal_button()
-
-        if generation is not None and generation != self._lifecycle_generation:
-            # The layout this creation belonged to has been replaced; attaching,
-            # deleting or reporting on it would touch a world that is gone.
-            return False
-        if self._closing:
-            return False
-        try:
-            outcome = future.result()
-        except Exception as exc:  # noqa: BLE001 - report every creation failure
-            outcome = exc
-
-        if isinstance(outcome, (Terminal, str)):
-            terminal_id = outcome.id if isinstance(outcome, Terminal) else outcome
-            live = self._store.terminal(terminal_id)
-            if live is not None:
-                self._attach_terminal(*live)
-        else:
-            # An exception is not proof the session is absent: new-session may
-            # have timed out after the server accepted it, or tmux may have
-            # been unreachable. Ask the server exactly, in the worker, and
-            # decide on the answer (STB-07). The identity was persisted before
-            # the attempt, so a definite failure has to remove it here.
-            live = self._live_terminal(terminal) if terminal is not None else None
-            if live is None:
-                self.navigator.load(self.state)
-                dialogs.show_error(
-                    self.window, "Could not create terminal", str(outcome)
-                )
-                return False
-            project, terminal = live
-            if isinstance(outcome, TerminalDiscardedError):
-                # The session is gone for a reason ATerm established itself, so
-                # no probe is needed and none could help it: ending the last
-                # session stops the server and "no server running" reads as
-                # unknown (SEC-11 audit, acodex's sole-measured.log).
-                self._forget_terminal(project, terminal)
-                dialogs.show_error(
-                    self.window, "Could not create terminal", str(outcome)
-                )
-                return False
-            if isinstance(outcome, TerminalKeptError):
-                # The session exists and could not be ended, so removing the
-                # record would leave it live and untracked (SEC-11).
-                self._keep_terminal_as_unknown(project, terminal)
-                dialogs.show_error(
-                    self.window, "Could not create terminal", str(outcome)
-                )
-                return False
-            if not self.tmux_path:
-                self._keep_terminal_as_unknown(project, terminal)
-                dialogs.show_error(
-                    self.window,
-                    "Could not create terminal",
-                    f"{outcome}\n\ntmux is unavailable, so ATerm cannot check "
-                    "whether the session exists. The terminal is kept as "
-                    "unverified; use Retry on its tab.",
-                )
-                return False
-            argv = has_session_argv(self.tmux_path, terminal.session_name)
-            self._run_background(
-                lambda: run_metadata(argv),
-                self._finish_creation_check,
-                project,
-                terminal,
-                outcome,
-            )
-        return False
-
-    def _finish_creation_check(
-        self, future, project: Project, terminal: Terminal, failure
-    ) -> bool:
-        """Classify a failed creation by asking the server, then act on it."""
-        if self._closing:
-            return False
-        live = self._live_terminal(terminal)
-        if live is None:
-            return False
-        project, terminal = live
-        try:
-            result = future.result()
-        except Exception:  # noqa: BLE001 - a failed probe decides nothing
-            result = None
-        verdict = classify_session_probe(result)
-        if verdict == "present":
-            # The session exists: attach to it. Nothing is removed or killed.
-            self._attach_terminal(project, terminal)
-            return False
-        if verdict == "missing":
-            self._forget_terminal(project, terminal)
-        else:
-            self._keep_terminal_as_unknown(project, terminal)
-        dialogs.show_error(self.window, "Could not create terminal", str(failure))
-        return False
-
-    def _forget_terminal(self, project: Project, terminal: Terminal) -> None:
-        """Remove a terminal whose session the server confirmed is absent."""
-        if terminal in project.terminals:
-            project.terminals.remove(terminal)
-            self._store.index_layout()
-            self._store.terminal_states.pop(terminal.id, None)
-            try:
-                save_config(self.config_path, self.state)
-            except ConfigError as exc:
-                dialogs.show_error(
-                    self.window, "Cannot save configuration", str(exc)
-                )
+    def _refresh_after_creation(self) -> None:
         self.navigator.load(self.state)
         self._sync_terminal_overview()
-
-    def _keep_terminal_as_unknown(
-        self, project: Project, terminal: Terminal
-    ) -> None:
-        """Keep the record and show the tab as unverified, with a Retry."""
-        self._show_unknown_terminal(project, terminal)
-        self.navigator.load(self.state)
 
     def _add_terminal_tab(
         self, project: Project, terminal: Terminal, tab: TerminalTab, *, reveal: bool

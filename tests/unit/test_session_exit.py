@@ -234,7 +234,11 @@ def test_bulk_quit_is_refused_while_a_terminal_is_being_created(tmp_path, monkey
     scheduled = []
     monkeypatch.setattr(dialogs, "show_error", lambda parent, title, detail: errors.append(title))
     monkeypatch.setattr(app, "_run_background", lambda *a, **k: scheduled.append(a))
-    app._creating = True
+    app.window = object()
+    app.state.selected_project_id = app.state.groups[0].projects[0].id
+    app.on_add_terminal()
+    assert len(scheduled) == 1
+    scheduled.clear()
 
     app.on_quit_and_close_sessions()
 
