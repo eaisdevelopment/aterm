@@ -42,10 +42,10 @@ class ViewerController:
         self._submit = submit
         self._open_terminal_at = open_terminal_at
         self._is_closing = is_closing
-        self._pending: set[tuple[str, str]] = set()
+        self._pending: dict[tuple[str, str], object] = {}
 
     def clear_pending(self) -> None:
-        """Clear the pending-open keys when the workspace is replaced."""
+        """Invalidate every file read queued for the previous workspace."""
         self._pending.clear()
 
     def open_file(self, path: str) -> None:
@@ -64,21 +64,25 @@ class ViewerController:
         pending = (project.id, key)
         if pending in self._pending:
             return
-        self._pending.add(pending)
+        request = object()
+        self._pending[pending] = request
         self._submit(
             lambda: read_text_snapshot(key),
             self._finish_open_file,
-            project,
+            project.id,
             key,
+            request,
         )
 
-    def _finish_open_file(
-        self, future, project: Project, key: str
-    ) -> bool:
-        self._pending.discard((project.id, key))
+    def _finish_open_file(self, future, project_id: str, key: str, request: object) -> bool:
+        pending = (project_id, key)
+        if self._pending.get(pending) is not request:
+            return False
+        del self._pending[pending]
         if self._is_closing():
             return False
-        if find_project(self._state(), project.id) is None:
+        project = find_project(self._state(), project_id)
+        if project is None:
             return False
         callbacks = self._viewer_callbacks(project.id, key)
         try:
