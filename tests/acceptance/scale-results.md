@@ -112,3 +112,25 @@ showed a 9 ms median startup gain and a 162 ms median first-visit cost.
 Keeping the eager path for 0.4.0 is recommended, pending the owner's
 disposition. A fresh trial should measure startup and first visits together
 with the owner's normal Watch coverage.
+
+## 0.3.0 recheck after the history clock fix
+
+On 2026-12-03, the same isolated X11 runner alternated between v0.2.1 at
+`8e294a1` and the 0.3.0 recheck at `c44c35f`. Each row shows one run of
+each revision in that order. Every configured session attached. These
+measurements were taken during the release recheck on the shared host
+and are observations under D-09(c).
+
+| Attached | Output | Startup ms | Median switch ms | Max switch ms | GUI RSS MiB | tmux RSS MiB | GUI CPU % | tmux CPU % |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 12 | Idle | 1367.3 → 4755.5 | 4.6 → 4.3 | 54.9 → 128.1 | 124.1 → 126.4 | 6.1 → 6.2 | 0.5 → 1.5 | 0.0 → 0.0 |
+| 12 | Streaming | 2222.7 → 4255.0 | 4.1 → 6.0 | 75.8 → 99.3 | 124.3 → 126.7 | 6.1 → 6.2 | 1.0 → 1.5 | 1.0 → 1.0 |
+| 24 | Idle | 2853.3 → 3486.8 | 5.9 → 6.0 | 114.8 → 128.3 | 125.4 → 127.7 | 7.7 → 7.8 | 1.0 → 1.0 | 0.5 → 0.0 |
+| 24 | Streaming | 4434.0 → 4333.0 | 15.0 → 3.6 | 153.5 → 136.2 | 126.2 → 128.8 | 7.8 → 7.9 | 3.0 → 2.5 | 2.5 → 3.0 |
+| 48 | Idle | 3086.5 → 4842.6 | 13.5 → 10.9 | 253.6 → 190.3 | 128.2 → 130.8 | 10.9 → 11.0 | 1.0 → 1.0 | 0.5 → 1.0 |
+| 48 | Streaming | 5081.0 → 5332.9 | 4.6 → 3.1 | 311.6 → 265.7 | 130.8 → 133.2 | 11.3 → 11.5 | 4.5 → 5.0 | 7.5 → 7.0 |
+
+Startup took longer on the candidate in these pairs. The 48-session
+streaming run moved from 5.08 s to 5.33 s. Its median project switch moved
+from 4.6 ms to 3.1 ms, and GUI memory rose by about 2.5 MiB. The startup
+difference varied substantially with the workload.
