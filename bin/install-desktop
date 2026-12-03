@@ -8,7 +8,7 @@ desktop database when ``update-desktop-database`` is available.
 """
 
 import argparse
-import errno
+import fcntl
 import os
 import re
 import shutil
@@ -134,12 +134,7 @@ def release_export(checkout: Path, tag: str) -> Path:
         with (payload / VERSION_MARKER).open("x", encoding="ascii") as handle:
             handle.write(marker)
         _verify_export(payload, marker)
-        try:
-            payload.rename(destination)
-        except OSError as exc:
-            if exc.errno not in (errno.EEXIST, errno.ENOTEMPTY):
-                raise
-            _verify_export(destination, marker)
+        payload.rename(destination)
     return destination
 
 
@@ -172,16 +167,13 @@ def install_icons(icons_source: Path) -> list[Path]:
     return installed
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--tag", help="Install a pinned copy of a local release tag (vX.Y.Z)")
-    args = parser.parse_args()
+def install_application(tag: str | None, target_dir: Path) -> int:
     root = repo_root()
-    if args.tag is not None:
+    if tag is not None:
         try:
-            root = release_export(root, args.tag)
+            root = release_export(root, tag)
         except (OSError, ValueError, tarfile.TarError, subprocess.TimeoutExpired) as exc:
-            print(f"cannot install release {args.tag}: {exc}", file=sys.stderr)
+            print(f"cannot install release {tag}: {exc}", file=sys.stderr)
             return 1
 
     template_path = root / "packaging" / TEMPLATE_NAME
@@ -191,7 +183,6 @@ def main() -> int:
         print(f"cannot read {template_path}: {exc}", file=sys.stderr)
         return 1
 
-    target_dir = applications_dir()
     icons_source = root / "packaging" / "icons"
     try:
         installed_icons = install_icons(icons_source)
@@ -238,6 +229,25 @@ def main() -> int:
 
     print(target)
     return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--tag", help="Install a pinned copy of a local release tag (vX.Y.Z)")
+    args = parser.parse_args()
+    target_dir = applications_dir()
+    try:
+        target_dir.mkdir(parents=True, exist_ok=True)
+        directory = os.open(target_dir, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            # The export, entry, and icon cache all belong to one install.
+            fcntl.flock(directory, fcntl.LOCK_EX)
+            return install_application(args.tag, target_dir)
+        finally:
+            os.close(directory)
+    except OSError as exc:
+        print(f"cannot install ATerm in {target_dir}: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
