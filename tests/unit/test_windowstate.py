@@ -100,26 +100,26 @@ def test_immediate_close_saves_the_resize_before_the_debounce(
     path = geometry_path(config_path)
     window = window_factory()
     window.set_default_size(760, 540)
+    # GTK can apply a pending resize as part of unmapping the window.
+    sizes_at_unmap = []
+    window.connect("unmap", lambda widget: sizes_at_unmap.append(widget.get_size()))
     window_geometry.WindowGeometryTracker(window, config_path)
     window.show()
     assert wait_until(window.get_mapped, iterate=iterate_gtk)
     window.resize(780, 560)
-    iterate_gtk()
-    # A compositor may choose a different size for a managed window.
-    size_before_close = window.get_size()
 
     assert load_geometry(path) is None
     on_wayland = window.get_display().__gtype__.name == "GdkWaylandDisplay"
     window.destroy()
     saved = load_geometry(path)
     assert saved is not None
-    assert (saved.width, saved.height) == size_before_close
+    assert sizes_at_unmap == [(saved.width, saved.height)]
     if on_wayland:
         assert saved.x is None and saved.y is None
 
     reopened = window_factory()
     window_geometry.WindowGeometryTracker(reopened, config_path)
-    assert reopened.get_size() == size_before_close
+    assert reopened.get_size() == (saved.width, saved.height)
 
 
 def test_configured_size_is_saved_while_the_window_is_open(tmp_path, window_factory):
