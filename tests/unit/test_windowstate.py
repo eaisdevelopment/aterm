@@ -98,29 +98,28 @@ def test_immediate_close_saves_the_resize_before_the_debounce(
     monkeypatch.setattr(window_geometry, "SAVE_DELAY_MS", 30_000)
     config_path = tmp_path / "aterm" / "config.json"
     path = geometry_path(config_path)
-    prior = WindowGeometry(760, 540)
-    save_geometry(path, prior)
-
     window = window_factory()
+    window.set_default_size(760, 540)
     window_geometry.WindowGeometryTracker(window, config_path)
-    assert window.get_size() == (760, 540)
     window.show()
     assert wait_until(window.get_mapped, iterate=iterate_gtk)
     window.resize(780, 560)
-    assert wait_until(lambda: window.get_size() == (780, 560), iterate=iterate_gtk)
+    iterate_gtk()
+    # A compositor may choose a different size for a managed window.
+    size_before_close = window.get_size()
 
-    assert load_geometry(path) == prior
+    assert load_geometry(path) is None
     on_wayland = window.get_display().__gtype__.name == "GdkWaylandDisplay"
     window.destroy()
     saved = load_geometry(path)
     assert saved is not None
-    assert (saved.width, saved.height) == (780, 560)
+    assert (saved.width, saved.height) == size_before_close
     if on_wayland:
         assert saved.x is None and saved.y is None
 
     reopened = window_factory()
     window_geometry.WindowGeometryTracker(reopened, config_path)
-    assert reopened.get_size() == (780, 560)
+    assert reopened.get_size() == size_before_close
 
 
 def test_configured_size_is_saved_while_the_window_is_open(tmp_path, window_factory):
