@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 DEFAULT_MODE = 0o600
@@ -50,11 +51,12 @@ def write_atomic(
     *,
     mode: int = DEFAULT_MODE,
     prefix: str = ".aterm-",
+    before_replace: Callable[[], None] | None = None,
 ) -> None:
     """Replace ``path`` with ``data`` without ever exposing a partial file.
 
-    Raises :class:`OSError` on failure; the previous file is left intact and no
-    temporary file is left behind.
+    A caller may revalidate its input after staging and before replacement.
+    If staging or that check fails, the previous file remains in place.
     """
     # Replace the named directory entry. The viewer passes a resolved target
     # for a file explicitly opened or chosen by the operator.
@@ -71,11 +73,13 @@ def write_atomic(
             handle.flush()
             os.fsync(handle.fileno())
         os.chmod(temporary, mode)
+        if before_replace is not None:
+            before_replace()
         os.replace(temporary, target)
         fsync_directory(directory)
-    except OSError:
+    except BaseException:
         try:
-            temporary.unlink()
+            temporary.unlink(missing_ok=True)
         except OSError:
             pass
         raise
