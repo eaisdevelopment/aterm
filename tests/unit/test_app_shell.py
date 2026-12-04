@@ -214,9 +214,8 @@ def test_window_layout_is_nested_panes_with_navigator_and_workspace():
 
     workspace_pane = outer.get_child2()
     assert isinstance(workspace_pane, Gtk.Box)
-    assert any(
-        child is app.workspace for child in workspace_pane.get_children()
-    )
+    assert app.all_terminals in workspace_pane.get_children()
+    assert app.all_terminals.get_visible_child() is app.workspace
     assert app.add_terminal_button is not None
     assert app.add_terminal_button.get_sensitive() is False
 

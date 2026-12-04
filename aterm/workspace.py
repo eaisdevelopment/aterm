@@ -94,11 +94,13 @@ class Workspace(Gtk.Stack):
     def __init__(
         self, *, on_add_project: Callable[[], None] | None = None,
         on_tab_order_changed: Callable[[str], None] | None = None,
+        on_tab_reveal: Callable[[], None] | None = None,
     ) -> None:
         super().__init__()
         self._projects: dict[str, ProjectWorkspace] = {}
         self._visible_project_id: str | None = None
         self._on_tab_order_changed = on_tab_order_changed
+        self._on_tab_reveal = on_tab_reveal
         blank = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         blank.set_valign(Gtk.Align.CENTER)
         blank.set_halign(Gtk.Align.CENTER)
@@ -123,7 +125,7 @@ class Workspace(Gtk.Stack):
         self._grid_group = None
         self._focus_source_id = None
         self._focus_epoch = 0
-        self._automatic_focus_suspended = False
+        self._focus_suspensions = 0
         self.add_named(self._grid, "grid")
         self.show_all()
         self.set_visible_child_name("none")
@@ -369,18 +371,18 @@ class Workspace(Gtk.Stack):
     def suspend_automatic_focus(self) -> None:
         """Keep jobs started before or during a modal chooser from taking focus."""
         self._focus_epoch += 1
-        self._automatic_focus_suspended = True
+        self._focus_suspensions += 1
         self.cancel_pending_focus()
 
     def resume_automatic_focus(self) -> None:
         """Allow new commands to reveal and focus their results."""
         self._focus_epoch += 1
-        self._automatic_focus_suspended = False
+        self._focus_suspensions -= 1
 
     def allows_automatic_focus(self, epoch: int | None = None) -> bool:
         """Check whether a completion may still reveal or focus its result."""
         return (
-            not self._automatic_focus_suspended
+            self._focus_suspensions == 0
             and (epoch is None or self._focus_epoch == epoch)
         )
 
@@ -585,6 +587,8 @@ class Workspace(Gtk.Stack):
         index = workspace.notebook.page_num(entry.page)
         if index < 0:
             return False
+        if self._on_tab_reveal is not None:
+            self._on_tab_reveal()
         workspace.notebook.set_current_page(index)
         self.show_project(project_id)
         return True
@@ -649,6 +653,8 @@ class Workspace(Gtk.Stack):
         page_index = workspace.notebook.page_num(entry.page)
         if page_index < 0:
             return False
+        if self._on_tab_reveal is not None:
+            self._on_tab_reveal()
         workspace.notebook.set_current_page(page_index)
         self.show_project(project_id)
         return True
