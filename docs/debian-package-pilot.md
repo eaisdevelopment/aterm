@@ -1,0 +1,76 @@
+# Ubuntu 24.04 Debian package pilot
+
+The pilot builds one local `.deb` per approved release tag. The package installs
+ATerm under `/usr/lib/aterm`, the command at `/usr/bin/aterm`, and the desktop
+entry and icons under `/usr/share`. Package operations leave the user's ATerm
+configuration, saved layouts, pinned installs and running tmux server alone.
+
+## Build from an approved release
+
+From an ATerm checkout containing the approved tag, run
+`./packaging/build-deb TAG FULL_COMMIT OUTPUT_DIRECTORY` with Git, Python 3.12
+and `dpkg-deb` installed. Supply the full commit recorded for the release. The
+builder requires the tag and source version to match that commit and extracts
+the application files from it, so local source edits cannot enter the package.
+
+The builder writes `aterm_VERSION_all.deb` into the output directory. Use that
+filename if publishing the package asset is separately approved. The package
+version, installed `/usr/bin/aterm --version` and **Help → About ATerm** all
+report the release version. The installed
+`/usr/share/doc/aterm/source-revision` records the tag and full commit.
+
+## Install and select the launcher
+
+On Ubuntu 24.04, run the following from the directory containing the local
+package. Replace `VERSION` with the package version.
+
+```sh
+sudo apt install ./aterm_VERSION_all.deb
+/usr/bin/aterm --version
+```
+
+Open **ATerm** from the application grid or run `/usr/bin/aterm`. If ATerm is
+already open, close its window before starting the selected install so the
+running application's instance can exit. Use normal Quit to leave tmux panes
+running.
+
+The pinned installer and the package use the same desktop application ID.
+The entry made by the pinned installer in
+`${XDG_DATA_HOME:-$HOME/.local/share}/applications` takes precedence while
+both are installed. To select the package in the app grid, move the user
+desktop entry out of that directory:
+
+```sh
+data=${XDG_DATA_HOME:-$HOME/.local/share}
+mv -i -- "$data/applications/io.github.aterm.Aterm.desktop" \
+  "$data/aterm/io.github.aterm.Aterm.desktop.pinned"
+```
+
+Restore the entry to switch back:
+
+```sh
+data=${XDG_DATA_HOME:-$HOME/.local/share}
+mv -i -- "$data/aterm/io.github.aterm.Aterm.desktop.pinned" \
+  "$data/applications/io.github.aterm.Aterm.desktop"
+```
+
+You can also re-register a pinned build using the checkout's
+`bin/install-desktop --tag vVERSION`. `command -v aterm` tells you which
+command your shell resolves. A user launcher earlier on `PATH` can still
+take precedence after you change the desktop entry. Use the absolute
+`/usr/bin/aterm` path to run the package directly.
+
+## Upgrade, roll back or uninstall
+
+Install a newer local package with the same `apt install` command. To roll
+back with the package still installed, supply the previous local package:
+
+```sh
+sudo apt install --allow-downgrades ./aterm_PREVIOUS_VERSION_all.deb
+```
+
+Run `sudo apt remove aterm` to remove the package launcher, code, desktop
+entry, icons and documentation. `sudo apt purge aterm` also removes any
+remaining package registration. The pinned user desktop entry, if enabled,
+remains visible. Both launchers use the same user configuration, so check
+the release's schema compatibility before downgrading to an older version.
