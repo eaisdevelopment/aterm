@@ -26,10 +26,25 @@ TAB_LABEL_MAX_WIDTH_CHARS = 24
 TAB_LABEL_MIN_WIDTH_CHARS = 6
 
 
+class _TerminalName(Gtk.Label):
+    """Keep normal names readable in a notebook's minimum-width tab strip."""
+
+    def do_get_preferred_width(self) -> tuple[int, int]:
+        minimum, natural = Gtk.Label.do_get_preferred_width(self)
+        text = self.get_text()
+        if len(text) > TAB_LABEL_MAX_WIDTH_CHARS:
+            return minimum, natural
+        width, _height = self.create_pango_layout(text).get_pixel_size()
+        natural = max(natural, width)
+        return natural, natural
+
+
 def _set_tab_label_text(label: Gtk.Label, text: str) -> None:
     """Keep the label's requested width in step with its text."""
     label.set_text(text)
     label.set_width_chars(max(1, min(len(text), TAB_LABEL_MIN_WIDTH_CHARS)))
+    if isinstance(label, _TerminalName):
+        label.set_tooltip_text(text)
 
 
 class TabLike(Protocol):
@@ -243,6 +258,7 @@ class Workspace(Gtk.Stack):
             ),
             close_tooltip="Close terminal",
             on_context_menu=on_context_menu,
+            terminal_name=True,
         )
         status = Gtk.Label()
         status.set_no_show_all(True)
@@ -708,9 +724,11 @@ class Workspace(Gtk.Stack):
         on_rename: Callable[[], object] | None = None,
         close_tooltip: str = "Close",
         on_context_menu: Callable[[object], object] | None = None,
+        *,
+        terminal_name: bool = False,
     ) -> tuple[Gtk.Box, Gtk.Label, Gtk.Button]:
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
-        label = Gtk.Label()
+        label = _TerminalName() if terminal_name else Gtk.Label()
         label.set_ellipsize(Pango.EllipsizeMode.END)
         label.set_max_width_chars(TAB_LABEL_MAX_WIDTH_CHARS)
         # Reserve space for a short name while letting long names yield to
