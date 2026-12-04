@@ -528,7 +528,8 @@ class Workspace(Gtk.Stack):
         self.show_project(project_id)
         return True
 
-    def remove_terminal(self, project_id: str, terminal_id: str):
+    def remove_terminal(self, project_id: str, terminal_id: str, *, reveal: bool = True):
+        """Remove a terminal, optionally opening its remaining project tabs."""
         workspace = self._projects.get(project_id)
         if workspace is None:
             return None
@@ -540,7 +541,8 @@ class Workspace(Gtk.Stack):
         index = workspace.notebook.page_num(entry.page)
         if index >= 0:
             workspace.notebook.remove_page(index)
-        self.show_project(project_id)
+        if reveal:
+            self.show_project(project_id)
         return entry.tab
 
     def rename_terminal(self, project_id: str, terminal_id: str, name: str) -> None:

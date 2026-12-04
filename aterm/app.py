@@ -2981,6 +2981,7 @@ class AtermApplication(Gtk.Application):
                 project,
                 terminal,
                 generation,
+                self._switcher_focus_epoch,
             )
             return
         live = not (tab is not None and tab.state() == "ended")
@@ -3042,7 +3043,8 @@ class AtermApplication(Gtk.Application):
         return sorted(set(commands))
 
     def _finish_ended_close(
-        self, future, project, terminal, generation: int | None = None
+        self, future, project, terminal, generation: int | None = None,
+        focus_epoch: int | None = None,
     ) -> bool:
         """An Ended tab is re-checked: alive means attach, gone means remove."""
         # close_terminal claimed the slot before the re-check. Every path that
@@ -3073,8 +3075,10 @@ class AtermApplication(Gtk.Application):
             self._end_lifecycle(held)
             return False
         if result.returncode == 0:
-            self.workspace.remove_terminal(project.id, terminal.id)
-            self._attach_terminal(project, terminal)
+            self.workspace.remove_terminal(
+                project.id, terminal.id, reveal=self._switcher_allows_focus(focus_epoch)
+            )
+            self._attach_terminal(project, terminal, focus_epoch=focus_epoch)
             self._end_lifecycle(held)
             return False
         tab = self.workspace.tab_for(project.id, terminal.id)
