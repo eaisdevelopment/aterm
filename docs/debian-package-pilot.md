@@ -16,8 +16,9 @@ the application files from it, so local source edits cannot enter the package.
 The builder writes `aterm_VERSION_all.deb` into the output directory. Use that
 filename if publishing the package asset is separately approved. The package
 version, installed `/usr/bin/aterm --version` and **Help → About ATerm** all
-report the release version. The installed
-`/usr/share/doc/aterm/source-revision` records the tag and full commit.
+report the release version. `/usr/lib/aterm/_version.txt` records the release
+version and full commit. The package also includes the tag and commit in
+`/usr/share/doc/aterm/source-revision`.
 
 ## Install and select the launcher
 
