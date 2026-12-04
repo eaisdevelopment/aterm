@@ -225,7 +225,7 @@ def test_failed_ownership_cleanup_can_retry(tmp_path, monkeypatch):
     discovery = Future()
     discovery.set_result(Discovery(False, {}))
     app.tmux_path = "/usr/bin/true"
-    monkeypatch.setattr(app.reconciliation, "reconcile", lambda _result: None)
+    monkeypatch.setattr(app.reconciliation, "reconcile", lambda _result, **_: None)
     monkeypatch.setattr(app.work, "submit_session", lambda _work, done, *args: done(discovery, *args))
     attempts = []
 
