@@ -23,6 +23,7 @@ from aterm import dialogs  # noqa: E402
 from aterm import icons  # noqa: E402
 from aterm.accessibility import announce  # noqa: E402
 from aterm.activity_controller import ActivityController  # noqa: E402
+from aterm.all_terminals import AllTerminals  # noqa: E402
 from aterm.background_work import BackgroundWork  # noqa: E402
 from aterm.bulk_session_close import BulkSessionClose  # noqa: E402
 from aterm.config import (  # noqa: E402
@@ -110,6 +111,12 @@ class AtermApplication(Gtk.Application):
         self.workspace = Workspace(
             on_add_project=lambda: self.on_add_project(),
             on_tab_order_changed=self._on_tab_order_changed,
+            on_tab_reveal=lambda: self.all_terminals.close(restore_focus=False),
+        )
+        self.all_terminals = AllTerminals(
+            self._store, self.workspace, self.navigator,
+            open_recovery=self.show_terminal_recovery,
+            on_visibility=self._sync_add_terminal_button,
         )
         self.switcher = SwitcherController(
             self._store, self.workspace, self.navigator,
@@ -437,6 +444,7 @@ class AtermApplication(Gtk.Application):
         group = find_group(self.state, group_id)
         if group is None:
             return
+        self.all_terminals.close(restore_focus=False)
         self.workspace.enter_grid(group)
         self._sync_add_terminal_button()
 
@@ -459,6 +467,11 @@ class AtermApplication(Gtk.Application):
         """
         button = self.add_terminal_button
         if button is None:
+            return
+        if self.all_terminals.active:
+            button.set_sensitive(False)
+            button.set_label("+")
+            self._set_add_terminal_tooltip("Return to a project to add a terminal.")
             return
         if self.terminal_creation.busy:
             button.set_sensitive(False)
@@ -553,6 +566,7 @@ class AtermApplication(Gtk.Application):
 
     def _install_saved_layout(self, state: AppState) -> None:
         """Apply the saved state and reconcile its existing tmux sessions."""
+        self.all_terminals.close(restore_focus=False)
         self.activity.reset_layout()
         self.state = state
         self.state.selected_project_id = None
@@ -783,6 +797,8 @@ class AtermApplication(Gtk.Application):
         kind, node_id = self.navigator.node_at(event.x, event.y)
         if event.button == 1:
             project_id = node_id if kind == KIND_PROJECT else None
+            if project_id is not None:
+                self.all_terminals.close(restore_focus=False)
             if project_id is not None and project_id == self.navigator.selected_project_id():
                 # GTK does not emit a selection change when this row is already selected.
                 self.navigator.note_pointer_selection(None)
@@ -802,6 +818,13 @@ class AtermApplication(Gtk.Application):
         kind, node_id = self.navigator.node_at_path(path)
         self._show_navigator_menu(kind, node_id, Gtk.get_current_event(), row=path)
         return True
+
+    def _on_navigator_row_activated(
+        self, _view: Gtk.TreeView, path: Gtk.TreePath, _column: Gtk.TreeViewColumn,
+    ) -> None:
+        kind, _node_id = self.navigator.node_at_path(path)
+        if kind == KIND_PROJECT:
+            self.all_terminals.close(restore_focus=False)
 
     def _show_navigator_menu(
         self, kind: str, node_id: str, event, *, row: Gtk.TreePath | None = None
@@ -1005,6 +1028,7 @@ class AtermApplication(Gtk.Application):
             select=select,
         )
         self.overview.watch_tab(project.id, terminal_id, tab)
+        self.all_terminals.refresh()
         self.activity.watch_tab(project, terminal, tab)
         self._apply_restored_tab_order(project.id)
 
@@ -1014,6 +1038,7 @@ class AtermApplication(Gtk.Application):
         self.activity.attachment_changed(terminal_id)
 
     def _overview_refreshed(self, any_marked: bool) -> None:
+        self.all_terminals.refresh()
         self._queue_reconnect_summary()
         self.marks.refresh(any_marked)
 
@@ -1146,6 +1171,7 @@ def build_menu_bar(app: AtermApplication) -> Gtk.MenuBar:
     switcher = Gtk.MenuItem(label="Go to Terminal…")
     switcher.set_action_name("app.go-to-terminal")
     view_menu.append(switcher)
+    view_menu.append(item("All Terminals", app.all_terminals.show_overview))
     view_menu.append(item("Activity Dashboard", app.activity.show_dashboard))
     view_menu.append(item("Recover Terminals", app.show_terminal_recovery))
     view_menu.append(item("Marked Terminals", app.marks.show))
@@ -1220,6 +1246,7 @@ def build_window(app: AtermApplication) -> Gtk.ApplicationWindow:
         "button-press-event", app._on_navigator_button
     )
     app.navigator.view.connect("popup-menu", app._on_navigator_popup)
+    app.navigator.view.connect("row-activated", app._on_navigator_row_activated)
 
     left = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL)
     # The compositor can resize the window after the initial even split.
@@ -1257,7 +1284,7 @@ def build_window(app: AtermApplication) -> Gtk.ApplicationWindow:
     app.add_terminal_wrapper.add(app.add_terminal_button)
     toolbar.pack_start(app.add_terminal_wrapper, False, False, 4)
     workspace_pane.pack_start(toolbar, False, False, 0)
-    workspace_pane.pack_start(app.workspace, True, True, 0)
+    workspace_pane.pack_start(app.all_terminals, True, True, 0)
 
     outer = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
     outer.pack1(left, False, False)
