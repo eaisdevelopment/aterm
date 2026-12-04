@@ -1,0 +1,24 @@
+== environment
+distro: Ubuntu 24.04.5 LTS
+== install 0.3.1
+aterm 0.3.1 install ok installed
+import ok 1.1.0
+== desktop registration
+desktop entry valid
+== a live pane must survive package operations
+pane pid before: 3699
+== upgrade 0.3.1 -> 0.3.2
+aterm 0.3.2 install ok installed
+pane survived upgrade: 3699
+== user config must survive removal
+== remove
+desktop file removed
+user config untouched: 5c18981df3f492aeb41b7144a893747e
+pane survived remove: 3699
+== rollback: reinstall the older version
+aterm 0.3.1 install ok installed
+rollback installed
+== purge
+package purged
+pane survived purge: 3699
+== all lifecycle steps completed
