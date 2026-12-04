@@ -17,7 +17,23 @@ from aterm.app import create_application
 from aterm.config import resolve_config_path, save_config
 from aterm.model import AppState, Group, Project, Terminal
 from aterm.tmux import create_session_argv, kill_session_argv, resolve_tmux_path
-from gi.repository import Gtk
+from gi.repository import GLib, Gtk
+
+
+def screenshot(path: Path) -> None:
+    """Let GTK and the display present the selected row before capturing it."""
+    presented = False
+
+    def after_frames():
+        nonlocal presented
+        presented = True
+        return GLib.SOURCE_REMOVE
+
+    GLib.timeout_add(180, after_frames)
+    check("navigator.screenshot-settled", until(lambda: presented))
+    display = os.environ.get("AD_TEST_OUTER_DISPLAY", os.environ.get("DISPLAY"))
+    subprocess.run(["scrot", "--overwrite", str(path)], check=True,
+                   env=os.environ | {"DISPLAY": display}, timeout=5)
 
 
 def main() -> None:
@@ -95,9 +111,7 @@ def main() -> None:
                 check("navigator.duplicate-focus", window.get_focus() is view)
                 check("terminal.no-prefix-bytes", record.read_bytes() == b"")
                 if args.screenshot:
-                    display = os.environ.get("AD_TEST_OUTER_DISPLAY", os.environ.get("DISPLAY"))
-                    subprocess.run(["scrot", "--overwrite", str(args.screenshot)], check=True,
-                                   env=os.environ | {"DISPLAY": display}, timeout=5)
+                    screenshot(args.screenshot)
                 send("Return")
                 check("terminal.enter-focus", until(terminal_focused),
                       cursor=str(view.get_cursor()[0]), focus=type(window.get_focus()).__name__)
