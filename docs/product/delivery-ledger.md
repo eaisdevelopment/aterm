@@ -336,6 +336,25 @@ Wayland run timed out in a file-viewer test in files unchanged by the
 switcher. The rerun passed at the same head. [Switcher PR](https://github.com/eaisdevelopment/aterm/pull/147)
 [Hosted checks](https://github.com/eaisdevelopment/aterm/actions/runs/47311336789)
 
+On the 0.4.0 integration draft, all eight refreshed local preflight
+groups passed on each display. They covered recovery, manual marks,
+keyboard controls, viewer reload, startup, the Activity Dashboard,
+accessible controls and six configuration cases. The mark run was
+repeated after restoring its missing fixture. Live Claude and Codex
+received and answered their own prompts on both displays. All seven
+invariant mutations were caught. The private archive reproduced
+byte-for-byte and reopened the same pane after GUI SIGKILL on both
+displays. The four comprehension scenarios have screenshots and
+technical observations for each display. Owner sign-off follows the
+official candidate run. [0.4.0 draft checks](https://github.com/eaisdevelopment/aterm/actions/runs/47312198135)
+
+The 1.0 draft `6ee55de` carries the switcher through the controller
+split and pins the updated 0.4.0 draft as its rehearsal predecessor.
+The live driver passed all 60 selections and all 60 Escape focus
+restorations per display. Seven configuration cases passed per display,
+including writes by both schema-4 versions. The official 0.4.0 tag still
+has to be pinned before the 1.0 release. [1.0 draft checks](https://github.com/eaisdevelopment/aterm/actions/runs/47313109373)
+
 ### QLT-08 and packaging on the refreshed 1.0 draft
 
 On `254c7a4`, private X11 and native Weston each completed 200 forced
