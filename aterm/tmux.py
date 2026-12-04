@@ -853,7 +853,7 @@ def _history_find_client(client_pid: int, session_name: str) -> str:
 def history_find_target_argv(tmux_path: str, session_name: str, client_pid: int) -> list[str]:
     _validate_session_name(session_name)
     return [
-        tmux_path, "-L", TMUX_SERVER, "display-message", "-p", "-t", f"={session_name}:",
+        tmux_path, "-L", TMUX_SERVER, "display-message", "-p", "-t", "=" + session_name + ":",
         "#{pid} #{session_id} #{pane_id} #{pane_pid} #{pane_dead} "
         + _history_find_client(client_pid, session_name),
     ]
@@ -929,6 +929,6 @@ def history_find_argv(
         f"{{ display-message -p protected }} {{ {action} }}"
     )
     return [
-        tmux_path, "-L", TMUX_SERVER, "if-shell", "-F", "-t", target,
+        tmux_path, "-L", TMUX_SERVER, "if-shell", "-F", "-t", "=" + session_name + ":",
         live, command, "display-message -p stale",
     ]
