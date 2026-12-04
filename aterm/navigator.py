@@ -25,6 +25,7 @@ COL_ACTIVITY_LABEL = 5
 COL_ACTIVITY_TOOLTIP = 6
 COL_STATUS_SUMMARY = 7
 COL_PATH = 8
+COL_SEARCH_NAME = 9
 
 GRID_ICON = "view-grid-symbolic"
 
@@ -85,9 +86,11 @@ class Navigator(Gtk.ScrolledWindow):
         self._activity_badges: dict[str, ActivityBadge] = {}
         self._status_summaries: dict[tuple[str, str], str] = {}
 
-        self.store = Gtk.TreeStore(str, str, str, str, str, str, str, str, str)
+        self.store = Gtk.TreeStore(str, str, str, str, str, str, str, str, str, str)
         self.view = Gtk.TreeView(model=self.store)
         self.view.set_headers_visible(False)
+        # Search project names without matching group names or path suffixes.
+        self.view.set_search_column(COL_SEARCH_NAME)
         self.view.set_has_tooltip(True)
         self.view.connect("query-tooltip", self._on_project_tooltip)
 
@@ -149,7 +152,7 @@ class Navigator(Gtk.ScrolledWindow):
                 group_iter = self.store.append(
                     None,
                     [KIND_GROUP, group.id, group.name, GRID_ICON, "", None, None,
-                     group_status, None],
+                     group_status, None, None],
                 )
                 for project in projects_in_display_order(group):
                     badge = self._activity_badges.get(project.id)
@@ -162,7 +165,7 @@ class Navigator(Gtk.ScrolledWindow):
                         [
                             KIND_PROJECT, project.id, label, "",
                             *_activity_cell_values(badge),
-                            status, project.path,
+                            status, project.path, project.name,
                         ],
                     )
         finally:

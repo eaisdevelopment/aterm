@@ -24,9 +24,10 @@ FR-016.
   with, and only new panes get 10,000. No unbounded output copy is kept.
 - On a user-initiated tab/project switch — a click in the navigator, Enter on a row, an opened
   file, a new terminal — explicitly focus the active terminal (`GLib.idle_add(term.grab_focus)`);
-  GTK does not move focus into the newly shown page. Browsing the project tree with the arrow
-  keys is **not** a switch: the selection changes and the project is shown, but focus stays in
-  the tree, so the next key cannot reach a terminal that is waiting at a prompt (UI-01).
+  GTK does not move focus into the newly shown page. Browsing with the arrow keys or typing a
+  case-insensitive project-name prefix changes the selection and shows the project while keyboard
+  input stays in the navigator (UI-01). Type-ahead searches visible project rows. When visible
+  projects share a name, use the search's Up and Down keys to choose the intended row (BL-A3).
 
 ### Spawn call (verified PyGObject 3.48 / VTE 0.76)
 
