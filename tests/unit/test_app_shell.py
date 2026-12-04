@@ -674,3 +674,64 @@ def test_reconnect_announces_once_after_attachment_finishes(tmp_path, monkeypatc
         assert messages == ["Terminal reconnect. 1 attached, 1 ended."]
     finally:
         window.destroy()
+
+
+def test_normal_quit_restores_file_tabs_by_project(tmp_path, monkeypatch):
+    window_type = Gtk.ApplicationWindow
+    monkeypatch.setattr(
+        Gtk, "ApplicationWindow", lambda *, application, **properties: window_type(**properties),
+    )
+
+    def launch(config_path):
+        app = create_application()
+        app.config_path = config_path
+        app.do_activate()
+        return app
+
+    config_path = tmp_path / "config.json"
+    projects = []
+    for number in range(2):
+        directory = tmp_path / f"project{number}"
+        directory.mkdir()
+        projects.append(Project(f"p_{number}", f"Project {number}", str(directory)))
+    save_config(config_path, AppState([Group("g_main", "Main", projects)]))
+    expected = []
+    for project in projects:
+        for number in range(2):
+            path = os.path.join(project.path, f"note{number}.txt")
+            with open(path, "w", encoding="utf-8") as file:
+                file.write(f"note {number}\n")
+            expected.append((project.id, path))
+
+    app = launch(config_path)
+    try:
+        for project_id, path in expected:
+            app.navigator.select_project(project_id)
+            app.viewers.open_file(path)
+            assert wait_until(
+                lambda: app.workspace.tab_for_viewer(project_id, path) is not None,
+                timeout=2, iterate=iterate_gtk,
+            )
+        app.on_quit()
+        assert wait_until(lambda: app.window is None, timeout=3, iterate=iterate_gtk)
+    finally:
+        if app.window is not None:
+            app.window.destroy()
+
+    os.unlink(expected[0][1])
+    reopened = launch(config_path)
+    try:
+        def reopened_at_right_projects():
+            paths = {}
+            for project_id, key, _viewer in reopened.workspace.viewer_entries():
+                paths.setdefault(project_id, []).append(key)
+            return paths == {project.id: [path for pid, path in expected if project.id == pid]
+                             for project in projects}
+
+        assert wait_until(reopened_at_right_projects, timeout=3, iterate=iterate_gtk)
+        assert reopened.state.selected_project_id is None
+        remaining = reopened.workspace.tab_for_viewer(*expected[-1])
+        assert remaining.text() == "note 1\n"
+    finally:
+        if reopened.window is not None:
+            reopened.window.destroy()
