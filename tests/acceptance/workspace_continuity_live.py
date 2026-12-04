@@ -9,6 +9,8 @@ import os
 import subprocess
 from pathlib import Path
 
+import gi
+
 from isolation import require_isolated_environment
 
 require_isolated_environment(__file__)
@@ -25,6 +27,7 @@ from tests.waiting import iterate_gtk, wait_until
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("phase", choices=("initial", "restart"))
 parser.add_argument("directory", type=Path)
+parser.add_argument("--pointer-evidence", type=Path, help="Use XTEST and capture private display screenshots")
 args = parser.parse_args()
 phase, root = args.phase, args.directory.resolve(strict=True)
 for variable in ("XDG_CONFIG_HOME", "TMUX_TMPDIR"):
@@ -44,6 +47,7 @@ paths = {
     for project in projects
 }
 
+
 def check(case, result, **details):
     print(json.dumps({"case": case, "pass": bool(result), **details}), flush=True)
     assert result, case
@@ -57,6 +61,53 @@ def pane_identity(target):
          "#{session_created}:#{pane_id}:#{pane_pid}"],
         text=True, timeout=4,
     ).strip()
+
+
+def pointer_environment(window):
+    if os.environ["GDK_BACKEND"] == "wayland":
+        return (
+            os.environ | {"DISPLAY": os.environ["AD_TEST_OUTER_DISPLAY"]},
+            os.environ["AD_TEST_OUTER_WINDOW"],
+        )
+    gi.require_version("GdkX11", "3.0")
+    from gi.repository import GdkX11
+
+    return os.environ.copy(), str(GdkX11.X11Window.get_xid(window.get_window()))
+
+
+def capture(window, name):
+    if args.pointer_evidence:
+        env, _ = pointer_environment(window)
+        output = args.pointer_evidence / f"{os.environ['GDK_BACKEND']}-{name}.png"
+        subprocess.run(["scrot", "-o", str(output)], env=env, check=True, timeout=5)
+
+
+def drag_right(window, notebook, source, target):
+    env, xid = pointer_environment(window)
+
+    def point(page, offset):
+        label = notebook.get_tab_label(page)
+        return label.translate_coordinates(window, offset, label.get_allocated_height() // 2)
+
+    # Wait for the rebuilt label allocations after a preceding reorder.
+    until(lambda: point(source, 0)[0] < point(target, 0)[0])
+    start_x, y = point(source, notebook.get_tab_label(source).get_allocated_width() // 3)
+    end_x, _ = point(target, notebook.get_tab_label(target).get_allocated_width() - 12)
+    command = ["xdotool", "windowfocus", xid, "mousemove", "--window", xid,
+               str(start_x), str(y), "mousedown", "1", "sleep", "0.16"]
+    for step in range(1, 9):
+        x = start_x + (end_x - start_x) * step // 8
+        command.extend(("mousemove", "--window", xid, str(x), str(y), "sleep", "0.06"))
+    command.extend(("mouseup", "1"))
+    with subprocess.Popen(command, env=env) as pointer:
+        check("drag_pointer", until(lambda: pointer.poll() is not None) and pointer.returncode == 0,
+              input="XTEST")
+    changed = until(lambda: notebook.page_num(source) > notebook.page_num(target))
+    if not changed:
+        capture(window, "drag-position")
+    check("drag_reordered", changed, source=notebook.page_num(source), target=notebook.page_num(target),
+          start=[start_x, y], end=[end_x, y])
+
 
 if phase == "initial":
     for project in projects:
@@ -103,15 +154,23 @@ if phase == "initial":
     pages = dict(zip(before, [notebook.get_nth_page(i) for i in range(notebook.get_n_pages())]))
     active = pages[("file", paths[project_id][1])]
     notebook.set_current_page(notebook.page_num(active))
-    notebook.reorder_child(pages[("terminal", other.id)], 0)
-    notebook.reorder_child(pages[("file", paths[project_id][0])], 1)
+    first = pages[("terminal", terminal.id)]
+    moved_file = pages[("file", paths[project_id][0])]
+    if args.pointer_evidence:
+        until(lambda: notebook.get_tab_label(first).get_allocated_width() > 40)
+        drag_right(app.window, notebook, first, active)
+        drag_right(app.window, notebook, moved_file, first)
+    else:
+        notebook.reorder_child(pages[("terminal", other.id)], 0)
+        notebook.reorder_child(active, 1)
     expected_order = [
-        ["terminal", other.id], ["file", paths[project_id][0]],
-        ["terminal", terminal.id], ["file", paths[project_id][1]],
+        ["terminal", other.id], ["file", paths[project_id][1]],
+        ["terminal", terminal.id], ["file", paths[project_id][0]],
     ]
     actual_order = [list(ref) for ref in app.workspace.tab_order(project_id)]
     check("mixed_order", actual_order == expected_order, actual=actual_order)
     check("active_tab_preserved", notebook.get_nth_page(notebook.get_current_page()) == active)
+    capture(app.window, "mixed-tab-order")
     check("terminal_order_saved", [
         item.id for item in load_config(config).groups[0].projects[0].terminals
     ] == [other.id, terminal.id])
@@ -136,11 +195,20 @@ else:
         for project_id, path, _viewer in app.workspace.viewer_entries():
             by_project.setdefault(project_id, []).append(path)
         return by_project
-    check("restore_project_tabs", until(lambda: actual_tabs() == paths), actual=actual_tabs())
+    restored_paths = paths | {projects[0].id: list(reversed(paths[projects[0].id]))}
+    check("restore_project_tabs", until(lambda: actual_tabs() == restored_paths), actual=actual_tabs())
     check("mixed_order_after_restart", until(lambda: [
         list(ref) for ref in app.workspace.tab_order(projects[0].id)
     ] == json.loads((root / "order").read_text())))
     check("no_background_focus", app.state.selected_project_id is None)
+    missing = app.workspace.tab_for_viewer(projects[0].id, paths[projects[0].id][0])
+    check("missing_file_reported", missing.status_label.get_visible()
+          and "does not exist" in missing.status_label.get_text()
+          and not missing.text_view.get_editable())
+    if args.pointer_evidence:
+        app.workspace.show_viewer(projects[0].id, paths[projects[0].id][0])
+        check("missing_file_visible", until(missing.status_label.get_mapped))
+        capture(app.window, "restored-workspace")
     viewer = app.workspace.tab_for_viewer(projects[0].id, paths[projects[0].id][1])
     check("discarded_edit_remains_discarded", viewer.text() == "saved file\n")
     saved_viewer = app.workspace.tab_for_viewer(projects[1].id, paths[projects[1].id][1])

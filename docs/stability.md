@@ -32,6 +32,12 @@ Manual marks and outside-layout ownership belong to the active configuration. To
 a live terminal, use [Recover Terminals](user-guide.md#recover-a-terminal). A separately derived
 `window.json` stores window geometry. [Ownership specification](../specs/010-terminal-ownership/spec.md)
 
+ATerm 1.1 stores the open file paths and mixed tab order separately in
+`workspace.json` under the same profile. A normal quit saves those values after
+the usual decisions about unsaved edits. Explicitly loading a named layout uses
+its saved terminal order. Copy the profile directory to include workspace state
+in backups. [Workspace continuity specification](../specs/016-workspace-continuity/spec.md)
+
 A reader uses the known fields of a valid file with extra fields. Before replacing an existing
 configuration or named layout, ATerm validates the old document strictly. Invalid contents and
 unrecognised fields cause a write refusal and preserve the previous bytes. A configuration whose
@@ -46,7 +52,7 @@ operator explicitly opens the link or chooses it in Save As.
 | 0.1.0 | 1, represented by the absence of a version key | `config.json.pre-v2` |
 | 0.2.0, 0.2.1, 0.2.2 | 2 | `config.json.pre-v3` |
 | 0.3.0 | 3, adds activity preferences | `config.json.pre-v4` |
-| 0.4.0 and 1.0 | 4, adds outside-layout ownership | Same-schema reopen |
+| 0.4.0, 1.0, and 1.1 | 4, adds outside-layout ownership | Same-schema reopen |
 
 On read, older documents migrate in memory in order from 1 through 4. Before the first write
 from an older schema, ATerm creates a copy of the original bytes. The suffix identifies the
@@ -58,7 +64,8 @@ be written.
 For an upgrade, quit with sessions running, keep a copy of the profile directory, and start the
 chosen release on the same tmux socket. A surviving pane reattaches to the same process.
 For a downgrade, keep a copy of the current profile. ATerm 1.0 and 0.4.0 can both reopen the active
-schema-4 profile. For a release that uses an earlier schema, restore a compatible configuration
+schema-4 profile. Those releases ignore the 1.1 workspace file.
+For a release that uses an earlier schema, restore a compatible configuration
 before launching it, and recover saved layouts from the same profile copy when needed. Terminals
 created since that copy may remain live on the same socket. Their ownership records remain in the
 newer profile copy. Use the [rollback procedure](troubleshooting.md#return-to-an-earlier-release).

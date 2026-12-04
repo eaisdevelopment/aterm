@@ -7,6 +7,30 @@ All notable changes to ATerm are recorded here. The format follows
 ## [Unreleased]
 
 
+## [1.1.0]
+
+### Added
+
+- Reopen file tabs in their original projects after a normal quit, with the
+  file and terminal tab order restored.
+- Drag tabs within a project to reorder them. Right-click a terminal tab to
+  rename that terminal.
+- Right-click a file or folder in the Files pane to copy its name,
+  project-relative path, absolute path, directory path, or file URI.
+
+### Changed
+
+- Display projects alphabetically within each group in the Projects pane.
+- Give terminal tab names more room and show the full name on hover when
+  the label is shortened.
+
+### Fixed
+
+- Reap verified processes that survive closing their terminal session and
+  report uncertain survivors.
+- Reap disposable acceptance processes after success, failure, cancellation,
+  and timeout.
+
 ## [1.0.0]
 
 ### Added

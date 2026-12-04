@@ -4,7 +4,7 @@
 **Companion to:** [`docs/product/plan/product_plan.html`](plan/product_plan.html), the finalised product plan.
 
 The plan schedules work. This backlog records what the plan deliberately does **not** schedule, so
-ideas are not lost and refused categories are not re-proposed. Nothing here is approved:
+ideas are not lost and refused categories are not re-proposed. The decisions below record any exceptions.
 
 - A **rejected** entry stays rejected unless the owner amends spec §1.2 or constitution principle I.
 - A **deferred** entry needs its gate to be met, then its own spec and its own owner decision. Being
@@ -13,6 +13,23 @@ ideas are not lost and refused categories are not re-proposed. Nothing here is a
 The backlog's decision record is **D-13** in the plan. Entries marked *proposed gate*, *plan reading*
 or *proposed deferral* come from the plan, not from the owner. The owner confirms each one line by
 line under D-13(b), and until then they are planning assumptions.
+
+## Approved for ATerm 1.1.0
+
+The owner authorised these eight items for the 1.1.0 release goal.
+The [workspace continuity specification](../../specs/016-workspace-continuity/spec.md)
+records the requirements and acceptance rows.
+
+| ID | Release scope | Acceptance |
+| --- | --- | --- |
+| BL-A4 | Replay the CPU incident findings against published 1.0.0. | SC-005 |
+| BL-D13 | Copy paths from the Files pane for the clicked file or folder. | SC-004 |
+| BL-D15 | List projects alphabetically within each group. | SC-004 |
+| BL-D16 | Clean up verified terminal survivors and contain acceptance processes. | SC-005 |
+| BL-D17 | Drag and persist terminal and file tab order within a project. | SC-002 |
+| BL-D20 | Restore file tabs on normal restart. | SC-001 |
+| BL-D21 | Give terminal labels room and make shortened names accessible. | SC-003 |
+| BL-D22 | Rename the clicked terminal through its tab menu. | SC-003 |
 
 ## Rejected (refused categories)
 
@@ -45,10 +62,7 @@ Where the owner stated no gate, the gate shown is the plan's proposal for confir
 | BL-D8 | Change a project's folder in place | None set. Remove and re-add covers it today. | A D-13 line | Claude FEAT-19; audit CRIT-11 |
 | BL-D9 | Per-session systemd scopes | *Proposed gate:* a startup-cost measurement. The server-level scope (STB-15) stays in the plan. | A D-13 line | Claude FEAT-20; audit CRIT-01 (per-session half) |
 | BL-D10 | Further keyboard chords (the later keymap tranche, such as focus-the-navigator, next and previous tab, grid), F2 and F6 handlers outside the terminal, inline F2 rename of a tab, and a generated shortcuts window | Owner: "further chords wait for evidence". Dated evidence that each chord is missed. The F2/F6 handlers and the shortcuts window wait until at least three chords are claimed. | For each chord: the D-05(2) policy, its own D8 row on X11 and Wayland, and a D-05 decision line | Claude FP-04 (keymap and shortcuts window), Claude FEAT-01 chord list, Claude UXC-10; Claude FP-11 (inline rename half); audit UX-07 (inline or F2 rename) |
-| BL-D13 | Right-click a file or folder in the left Files pane to copy its name, project-relative path, absolute path, directory path, or file URI using the same actions as the open file tab menu. The actions apply to the clicked row and work without opening it. | Owner deferred on 2 December 2026. Revisit when the owner asks. No release assigned. | Its own spec amendment and a D-13 decision | None |
 | BL-D14 | Add a right panel that spans the same height as the existing left panel. Split it into two equal-height sections, with an embedded terminal named **Supervisor** above and ATerm system state and event statistics below. | Owner deferred on 2 December 2026. Discuss the design after the current ATerm delivery goal is complete. No release assigned. | Its own spec and a D-13 decision | None |
-| BL-D15 | Sort projects alphabetically by display name within each group in the left Projects pane. | Owner deferred on 2 December 2026. Revisit when the owner asks. No release assigned. | Its own spec amendment and a D-13 decision | None |
-| BL-D16 | Prevent orphaned terminal and acceptance-test processes. Track and reap test-owned process trees on success, failure and timeout. Make **Close Terminal** detect surviving processes and either report them or clean them up within the confirmed terminal's scope. Ordinary Quit and Detach preserve running work. | Reproduced on 4 December 2026 in ATerm 0.4.0 (`043f83ee`) on X11. Closing direct `htop` stopped it. Closing `script`-wrapped `htop` removed the tmux session and saved record while both processes survived. Acceptance runs left 64 such pairs. Deferred to a future release with no version assigned. | Define process ownership and close behavior, then verify zero surviving test-owned processes and safe targeting on X11 and native Wayland. Evaluate per-session containment under BL-D9. | None |
 
 ## Deferred, proposed by the plan
 
@@ -78,7 +92,6 @@ evidence. Confirm under D-13(b).
 | BL-A1 | SEC-04: bracketed-paste and paste-confirmation hardening | Deferred past 1.0. bash 5.2 and the agents already use bracketed paste. A gate cannot cover middle-click PRIMARY paste, and any prompt would have to be off by default. Revisit only after a real incident. |
 | BL-A2 | SEC-03: per-group or per-project tmux servers | Deferred, because it changes spec §2's single-socket rule. The documentation half is DOC-01. Related CRIT-01 work: the server-level scope (STB-15) is in the plan, and per-session scopes are BL-D9. |
 | BL-A3 | Navigator type-ahead does not select a project: typing "wor" with Billing API selected leaves Billing API selected (acodex, X11, 2026-12-01; reproduces on main 97aa2b2). Keys stay in the tree, so UI-01 holds. | Pre-existing defect, found while testing STB-02; not a 0.2.2 blocker. First check whether the tree sets a search column (Gtk.TreeView.set_search_column) and whether _select_allowed rejects the row the search lands on. |
-| BL-A4 | Review the findings in the local CPU-leak audit report (`temp/cpu_leak_codex_audot.html`). | Owner requested backlog entry after the 0.3.0 release. Reproduce applicable findings against a pinned ATerm revision and record results. No release assigned. |
 
 ## Parked decisions
 
