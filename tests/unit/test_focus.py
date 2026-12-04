@@ -241,3 +241,72 @@ class _FakeTerminalTab:
 
     def disconnect_handlers(self):
         return None
+
+
+def test_switcher_cancels_a_pending_viewer_focus_request(tmp_path, monkeypatch):
+    """A file opened before the switcher must not steal the restored keyboard."""
+    from concurrent.futures import Future
+    from pathlib import Path
+
+    app, project, _other, _tab = _app(tmp_path)
+    project.terminals.append(Terminal(id="t_1", name="One"))
+    _pump()
+    original = app.navigator.view
+    original.grab_focus()
+    queued = []
+
+    def hold_file_read(worker, completed, *args):
+        queued.append((worker, completed, args))
+
+    monkeypatch.setattr(app, "_run_file_background", hold_file_read)
+    path = Path(project.path) / "pending.txt"
+    path.write_text("Pending file contents\n", encoding="utf-8")
+
+    try:
+        app.on_open_file(str(path))
+        app.lookup_action("go-to-terminal").activate(None)
+        dialog = app._terminal_switcher
+        assert dialog is not None
+        dialog.response(Gtk.ResponseType.CANCEL)
+        assert app.window.get_focus() is original
+
+        worker, completed, args = queued.pop()
+        result = Future()
+        result.set_result(worker())
+        completed(result, *args)
+        _pump()
+
+        assert app.window.get_focus() is original
+        assert app.workspace.current_terminal_id(project.id) == "t_1"
+        viewer = app.workspace.tab_for_viewer(project.id, str(path))
+        assert viewer is not None
+        viewer.destroy()
+    finally:
+        app.window.destroy()
+        app.runner.close()
+        app.file_runner.close()
+
+
+def test_switcher_refuses_a_replacement_tab_with_the_same_id(tmp_path):
+    app, project, _other, first = _app(tmp_path)
+    terminal = Terminal(id="t_1", name="One")
+    project.terminals.append(terminal)
+    _pump()
+
+    try:
+        app.lookup_action("go-to-terminal").activate(None)
+        dialog = app._terminal_switcher
+        assert dialog is not None
+        assert app.workspace.remove_terminal(project.id, terminal.id) is first
+        app.workspace.add_terminal(
+            project, terminal, _Tab("Replacement"), on_close=lambda *_: None,
+            reveal=False,
+        )
+        dialog.response(Gtk.ResponseType.ACCEPT)
+        assert app._terminal_switcher is dialog
+        assert not dialog.switched
+        dialog.response(Gtk.ResponseType.CANCEL)
+    finally:
+        app.window.destroy()
+        app.runner.close()
+        app.file_runner.close()

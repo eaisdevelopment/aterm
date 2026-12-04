@@ -10,10 +10,11 @@ KEY_ROUTES = {
     ("app.py", "window", "key-press-event", "_route_terminal_f10"),
     ("navigator.py", "self.view", "key-press-event", "self._on_key_press"),
     ("terminal.py", "vte", "key-press-event", "self._on_key_press"),
+    ("terminal_switcher.py", "self._filter", "key-press-event", "self._on_filter_key"),
     ("viewer.py", "self.text_view", "key-press-event", "self._on_key_press"),
 }
 APP_ACCELERATOR = re.compile(r"(?:<Primary><Shift>|<Shift><Primary>)([a-z])", re.I)
-APPROVED_ACCELERATORS: set[tuple[str, str]] = set()
+APPROVED_ACCELERATORS = {("app.go-to-terminal", "<Primary><Shift>P")}
 
 
 def test_keyboard_registrations_follow_the_recorded_routes():

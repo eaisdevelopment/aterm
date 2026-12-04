@@ -216,6 +216,7 @@ class Workspace(Gtk.Stack):
         on_rename: Callable[[Project, Terminal], object] | None = None,
         on_context_menu: Callable[[object], object] | None = None,
         reveal: bool = True,
+        select: bool = True,
     ) -> None:
         workspace = self.ensure_project(project)
         terminal_id = terminal.id
@@ -253,7 +254,8 @@ class Workspace(Gtk.Stack):
         index = workspace.notebook.append_page(page, label_box)
         page.show_all()
         label_box.show_all()
-        workspace.notebook.set_current_page(index)
+        if select:
+            workspace.notebook.set_current_page(index)
 
         entry = _TerminalEntry(
             page, tab, label_box, label, close, terminal.name,
@@ -278,6 +280,7 @@ class Workspace(Gtk.Stack):
         on_close: Callable[[Project, str], object],
         reveal: bool = True,
         on_context_menu: Callable[[object, Gtk.Widget | None], object] | None = None,
+        select: bool = True,
     ) -> None:
         workspace = self.ensure_project(project)
         if key in workspace.viewers:
@@ -297,7 +300,8 @@ class Workspace(Gtk.Stack):
         index = workspace.notebook.append_page(page, label_box)
         page.show_all()
         label_box.show_all()
-        workspace.notebook.set_current_page(index)
+        if select:
+            workspace.notebook.set_current_page(index)
 
         entry = _TabEntry(page, tab, label_box, label_widget, close, label, on_context_menu)
         workspace.viewers[key] = entry
@@ -323,7 +327,7 @@ class Workspace(Gtk.Stack):
                 return True
         return False
 
-    def _cancel_pending_focus(self) -> None:
+    def cancel_pending_focus(self) -> None:
         """Drop a focus request that has not run yet.
 
         Focus is deferred to the idle queue, so a request made by a click can
@@ -350,7 +354,7 @@ class Workspace(Gtk.Stack):
         """
         # Every selection change, keyboard or pointer, supersedes a focus
         # request still waiting in the idle queue.
-        self._cancel_pending_focus()
+        self.cancel_pending_focus()
         # While the grid is on screen the terminals are its children, so a tab
         # shown without putting them back would be blank (UX-01).
         if self._grid_group is not None:
@@ -481,7 +485,7 @@ class Workspace(Gtk.Stack):
         Used when explicitly replacing the hierarchy with a saved layout. VTE
         destruction only detaches the client; the session keeps running.
         """
-        self._cancel_pending_focus()
+        self.cancel_pending_focus()
         for project_id in list(self._projects):
             self.remove_project(project_id)
         # A reset replaces the world every async completion belonged to. Bump
