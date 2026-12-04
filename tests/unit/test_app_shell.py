@@ -429,7 +429,8 @@ def test_creation_timeout_shows_a_retryable_tab(tmp_path, monkeypatch):
 
 
 def test_create_close_and_load_share_the_lifecycle_slot(tmp_path, monkeypatch):
-    from aterm.tmux import CommandResult, Discovery
+    from aterm.terminal_process_close import CloseTarget
+    from aterm.tmux import Discovery, SessionIdentity
 
     app = create_application("/usr/bin/true")
     app.config_path = tmp_path / "config.json"
@@ -468,13 +469,14 @@ def test_create_close_and_load_share_the_lifecycle_slot(tmp_path, monkeypatch):
         assert attached == [first_terminal.id]
 
         app.close_terminal(first, first_terminal)
-        finish(jobs.pop(0), ["bash"])
+        target = CloseTarget(SessionIdentity(first_terminal.session_name, 1, 2, "$3"), 1, ())
+        finish(jobs.pop(0), (target, ["bash"]))
         assert len(jobs) == 1
         assert not app.layouts.load(layout.id)
         assert "closing a terminal" in errors[0][1]
         assert load_config(app.config_path).groups[0].projects[0].id == first.id
 
-        finish(jobs.pop(0), CommandResult(0, "", ""))
+        finish(jobs.pop(0), False)
         assert first.terminals == [saved_terminal]
         app.reconciliation.start()
         old_discovery = jobs.pop(0)

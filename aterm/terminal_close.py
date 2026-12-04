@@ -10,14 +10,13 @@ from typing import TYPE_CHECKING
 from aterm import dialogs
 from aterm.config import ConfigError
 from aterm.model import AppState, Project, Terminal
-from aterm.sessions import kill_exact
 from aterm.state import StateStore
+from aterm.terminal_process_close import CloseTarget, close_verified, inspect_target
 from aterm.tmux import (
     CommandResult,
+    TmuxError,
     descendant_commands,
     has_session_argv,
-    list_panes_argv,
-    parse_pane_pids,
     parse_process_table,
     process_table_argv,
     run_metadata,
@@ -34,19 +33,25 @@ if TYPE_CHECKING:
 _OPERATION = "closing a terminal"
 
 
-def query_terminal_processes(tmux_path: str, session_name: str) -> list[str]:
+def query_terminal_processes(pids: list[int]) -> list[str]:
     """Return the pane shell and descendant commands for the confirmation."""
-    panes = run_metadata(list_panes_argv(tmux_path, session_name))
-    if panes.returncode != 0:
-        return []
-    pids = parse_pane_pids(panes.stdout)
     if not pids:
         return []
-    result = run_metadata(process_table_argv())
+    try:
+        result = run_metadata(process_table_argv())
+    except TmuxError:
+        return []
     if result.returncode != 0:
         return []
     table = parse_process_table(result.stdout)
     return sorted({command for pid in pids for command in descendant_commands(pid, table)})
+
+
+def _inspect_close(tmux_path: str, name: str) -> tuple[CloseTarget | None, list[str]]:
+    target = inspect_target(tmux_path, name, run=run_metadata)
+    if target is None:
+        return None, []
+    return target, query_terminal_processes([pane.pid for pane in target.panes if not pane.dead])
 
 
 @dataclass(frozen=True)
@@ -112,7 +117,7 @@ class TerminalClose:
             self._submit(lambda: run_metadata(argv), self._finish_ended_check, request)
         elif tmux_path:
             self._submit(
-                lambda: query_terminal_processes(tmux_path, session_name),
+                lambda: _inspect_close(tmux_path, session_name),
                 self._finish_process_query,
                 request,
             )
@@ -122,12 +127,7 @@ class TerminalClose:
     def _resolve(
         self, request: _CloseRequest, *, match_tab: bool = True,
     ) -> tuple[Project, Terminal] | None:
-        if (
-            self._request is not request
-            or self._closing()
-            or self._store.operation != _OPERATION
-            or request.generation != self._store.generation
-        ):
+        if not self._request_current(request):
             return None
         live = self._store.terminal(request.terminal_id)
         if live is None or live[1].session_name != request.session_name:
@@ -137,6 +137,15 @@ class TerminalClose:
             if self._workspace.tab_for(project.id, terminal.id) is not request.tab:
                 return None
         return live
+
+    def _request_current(self, request: _CloseRequest) -> bool:
+        # The worker checks only the lifecycle slot and generation. The Gtk
+        # tab and terminal record are resolved on the main thread.
+        return (
+            self._request is request and not self._closing()
+            and self._store.operation == _OPERATION
+            and request.generation == self._store.generation
+        )
 
     def _release(self, request: _CloseRequest) -> None:
         if self._request is request:
@@ -175,16 +184,24 @@ class TerminalClose:
         return False
 
     def _finish_process_query(
-        self, future: Future[list[str]], request: _CloseRequest,
+        self, future: Future[tuple[CloseTarget | None, list[str]]], request: _CloseRequest,
     ) -> bool:
+        if self._resolve(request) is None:
+            self._release(request)
+            return False
         try:
-            processes = future.result()
-        except Exception:  # noqa: BLE001 - a process list is best effort
-            processes = []
-        self._confirm(request, processes, live=True)
+            target, processes = future.result()
+        except Exception as exc:  # noqa: BLE001 - an unsuccessful observation proves nothing
+            self._release(request)
+            dialogs.show_error(self._window(), "Could not check the session", str(exc))
+            return False
+        self._confirm(request, processes, live=target is not None, target=target)
         return False
 
-    def _confirm(self, request: _CloseRequest, processes: list[str], *, live: bool) -> None:
+    def _confirm(
+        self, request: _CloseRequest, processes: list[str], *, live: bool,
+        target: CloseTarget | None = None,
+    ) -> None:
         resolved = self._resolve(request)
         if resolved is None:
             self._release(request)
@@ -200,42 +217,44 @@ class TerminalClose:
         if resolved is None:
             self._release(request)
             return
-        if not live:
-            self._remove(*resolved)
-            self._release(request)
-            return
         tmux_path, session_name = request.tmux_path, request.session_name
         if not tmux_path:
             self._release(request)
-            dialogs.show_error(
-                self._window(), "tmux unavailable",
-                "ATerm cannot terminate this session without tmux.",
-            )
+            if live:
+                dialogs.show_error(
+                    self._window(), "tmux unavailable",
+                    "ATerm cannot terminate this session without tmux.",
+                )
+            else:
+                self._remove(*resolved)
             return
         self._submit(
-            lambda: kill_exact(tmux_path, session_name, run=run_metadata),
+            lambda: close_verified(
+                tmux_path, session_name, target, run=run_metadata,
+                still_current=lambda: self._request_current(request),
+            ),
             self._finish_close, request,
         )
 
     def _finish_close(
-        self, future: Future[CommandResult], request: _CloseRequest,
+        self, future: Future[bool], request: _CloseRequest,
     ) -> bool:
         live = self._resolve(request, match_tab=False)
         self._release(request)
         if live is None:
             return False
         try:
-            result = future.result()
+            uncertain = future.result()
         except Exception as exc:  # noqa: BLE001 - keep the record after a failed close
             dialogs.show_error(self._window(), "Could not close terminal", str(exc))
             return False
-        if result.returncode != 0 and not session_gone(result.returncode, result.stderr):
+        self._remove(*live)
+        if uncertain:
             dialogs.show_error(
-                self._window(), "Could not close terminal",
-                (result.stderr or "").strip() or "tmux did not terminate the session.",
+                self._window(), "Processes may still be running",
+                "The tmux session was closed. Some processes may still be running because "
+                "ATerm could not verify them or confirm that they exited.",
             )
-        else:
-            self._remove(*live)
         return False
 
     def _remove(self, project: Project, terminal: Terminal) -> None:
