@@ -58,22 +58,22 @@ Where the owner stated no gate, the gate shown is the plan's proposal for confir
 | BL-D4 | Clickable URLs and paths, OSC 8 hyperlinks first, regex paths later | *Proposed gate:* "Open project folder" (FP-12 / FEAT-50) settles the outbound launch path. | Its own spec (number assigned when drafted) and a D-13 line | Former plan FP-17; Claude FEAT-15, Claude FP-13; audit COMP-01 (medium) |
 | BL-D5 | Image paste to agents | **Closed 2026-11-30 by RSH-01:** Ctrl+Shift+V delivered 0x16 and Claude Code read the clipboard image on X11 and native Wayland (tests/acceptance/rsh01-probes.md). Nothing to build. | None | Claude FEAT-13, Claude FP-12. The Ctrl+Shift+C half stays in the plan as FP-15. |
 | BL-D6 | Font size and zoom (font follows the desktop by default) | *Proposed gate:* an accessibility need or trial evidence. | A D-13 line (touches constitution I's "settings" clause) | Claude FEAT-17; audit UI-04 |
-| BL-D7 | Debian (`.deb`) package | Approved for an Ubuntu 24.04 pilot on 2026-12-04. REL-02's pinned installer is the comparison route. | Exact-revision pilot acceptance and a separate publication decision. | Claude REL-06 |
+| BL-D7 | Debian (`.deb`) package | Release-pinned Ubuntu 24.04 pilot completed in [PR #176](https://github.com/eaisdevelopment/aterm/pull/176). | Publication has a separate approval. | Claude REL-06 |
 | BL-D8 | Change a project's folder in place | ATerm requires terminal tabs to be closed before removing a project, and a newly added project gets a new identity. The in-place editing proposal needs a product decision. | A D-13 line | Claude FEAT-19; audit CRIT-11 |
 | BL-D9 | Per-session systemd scopes | *Proposed gate:* a startup-cost measurement. The server-level scope (STB-15) stays in the plan. | A D-13 line | Claude FEAT-20; audit CRIT-01 (per-session half) |
 | BL-D10 | Further keyboard chords (the later keymap tranche, such as focus-the-navigator, next and previous tab, grid), F2 and F6 handlers outside the terminal, inline F2 rename of a tab, and a generated shortcuts window | Owner: "further chords wait for evidence". Dated evidence that each chord is missed. The F2/F6 handlers and the shortcuts window wait until at least three chords are claimed. | For each chord: the D-05(2) policy, its own D8 row on X11 and Wayland, and a D-05 decision line | Claude FP-04 (keymap and shortcuts window), Claude FEAT-01 chord list, Claude UXC-10; Claude FP-11 (inline rename half); audit UX-07 (inline or F2 rename) |
-| BL-D11 | Show all terminals across projects on one screen. | Approved on 2026-12-04 as a full-workspace overview with status and jump to existing tabs. | Implement and verify the approved overview. | None |
+| BL-D11 | Show all terminals across projects on one screen. | Integrated as **View → All Terminals** in [PR #174](https://github.com/eaisdevelopment/aterm/pull/174). | Release assignment pending. | None |
 | BL-D12 | Wrap long lines to the available width and preserve the original text and line breaks. | Viewer soft wrap is integrated in [PR #168](https://github.com/eaisdevelopment/aterm/pull/168) and awaits release assignment. | Reopen terminal wrapping with a dated case and a design preserving terminal geometry and history. | None |
 | BL-D14 | Add a right panel that spans the same height as the existing left panel. Split it into two equal-height sections, with an embedded terminal named **Supervisor** above and ATerm system state and event statistics below. | Owner deferred on 2 December 2026. Discuss the design after the current ATerm delivery goal is complete. No release assigned. | Its own spec and a D-13 decision | None |
 
 ## Deferred, proposed by the plan
 
-The owner has not decided these yet; confirm, change or drop each under D-13(b).
+The table records both decided proposals and proposals with open evidence gates under D-13(b).
 
 | ID | Item | Proposed gate | Former IDs |
 |---|---|---|---|
-| BL-P1 | Find in terminal history | Approved on 2026-12-04 using the existing spec 009 tmux history path. | Claude FEAT-11 |
-| BL-P2 | Restore from backup | Approved on 2026-12-04 as an explicit restore option in the unreadable-configuration startup dialog. | Part of audit PERS-03 |
+| BL-P1 | Find in terminal history | Integrated in [PR #175](https://github.com/eaisdevelopment/aterm/pull/175) using the spec 009 tmux history path. Release assignment pending. | Claude FEAT-11 |
+| BL-P2 | Restore from backup | Integrated in [PR #173](https://github.com/eaisdevelopment/aterm/pull/173) through the startup configuration dialog. Release assignment pending. | Part of audit PERS-03 |
 | BL-P3 | Collapsible Files pane in the grid view, split out of grid maximise (FEAT-16) | Closed by the owner on 2026-12-04. Hiding Files alone did not gain grid width. | Codex plan row "Monitoring: Focus and return in the grid" (collapsible Files); Codex audit, proposed next release §2 |
 | BL-P4 | Keyboard movement between grid cells | Dated evidence, its chord through the D-05(2) policy, and a D8 row. | Claude FP-15 (grid zoom and keyboard movement); Claude FEAT-16 (keyboard part) |
 | BL-P5 | A pinned "viewing set" of terminals in the grid | Dated evidence that a stable small set is watched together. | Codex plan row "Monitoring: Focus and return in the grid" (pinned set) |

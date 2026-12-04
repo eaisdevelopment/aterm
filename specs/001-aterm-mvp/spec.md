@@ -150,6 +150,12 @@ tab retention and tree/workspace alignment.
   unrelated sessions untouched.
 - Configuration missing (first launch): empty project list.
 - Configuration malformed or unreadable: reported and preserved, never silently replaced.
+  The startup dialog offers an explicit restore of a readable backup that passes
+  normal validation. Preview shows the path, modification time, schema and record
+  counts. Restore preserves the original bytes under a separate name, rechecks
+  both files, atomically installs the selected copy and runs normal startup
+  reconciliation. Cancellation keeps the active file in place. If preservation
+  is unavailable, guided restore stays disabled.
 - tmux server absent or a session externally ended: shown as unavailable; no false recovery.
 - Very large unrelated subtrees: not scanned because their directories were never expanded.
 - Symbolic-link cycle: traversal terminates.

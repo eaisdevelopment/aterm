@@ -119,7 +119,7 @@ Rules:
 | Rule | On violation | Source |
 |---|---|---|
 | Config file missing | Treat as empty project list (first launch) | §8, FR-007 |
-| Config unreadable/malformed/invalid schema | Report the problem, preserve the original file untouched, do not overwrite | §8, FR-007 |
+| Config unreadable/malformed/invalid schema | Report the problem. Keep the active entry unless the operator confirms a validated copy after preview. Preserve the original bytes before installing that copy. | §8, FR-007 and Edge Cases |
 | Project `path` not absolute or not an existing directory at add/create time | Reject add/terminal creation with a clear error; never mutate project metadata | §3.2, FR-015 |
 | Project directory unavailable later | Keep metadata, show actionable error for the failed operation, keep sessions running | §3.2, Edge cases |
 | `session_name` unsafe or colliding | Refuse to create; report; store nothing that would imply a live session | §5.2, FR-014 |

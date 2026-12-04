@@ -73,11 +73,12 @@ Use the newer profile copy to recover its association when you return to the new
 
 ### Recover a damaged configuration
 
-The **Cannot read configuration** dialog lists readable copies and record counts. Quit ATerm,
-preserve the damaged file under a different name, and restore the copy that matches the state you
-want. `config.json.bak` represents the previous save when available. A pre-migration copy
-represents the state before the schema change. If the list is empty, keep the damaged file aside
-before starting a fresh profile.
+In **Cannot read configuration**, review the available copies and select
+**Restore Configuration** for the one you want. ATerm preserves the damaged file
+under `config.json.unreadable-…` before replacing it. `config.json.bak` represents
+the previous save when available. A pre-migration copy represents the state
+before the schema change. If guided restore is unavailable, use
+[manual recovery](../README.md#recovering-by-hand).
 
 ## A file cannot be saved
 
