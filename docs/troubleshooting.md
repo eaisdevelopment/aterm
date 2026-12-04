@@ -1,7 +1,6 @@
 # ATerm support and recovery
 
-ATerm 1.0 supports Ubuntu 24.04 on X11 and native
-Wayland with the system Python 3.12, PyGObject, GTK 3, VTE 2.91 and distribution tmux. CI uses
+ATerm 1.1 supports Ubuntu 24.04 on X11 and native Wayland with the system Python 3.12, PyGObject, GTK 3, VTE 2.91 and distribution tmux. CI uses
 Ubuntu 24.04. Report the exact distribution version and display backend when asking about another
 environment.
 
@@ -58,14 +57,15 @@ automatic pre-migration copies.
 
 1. Quit ATerm with sessions running. Make a fresh copy of the current profile using the
    procedure above. This preserves terminal associations added since the upgrade.
-2. For a return from ATerm 1.0 to 0.4.0, keep the active profile. Both releases use schema 4 and
-   can reopen its saved layouts, marks and terminal ownership records.
+2. For a return from ATerm 1.1 to 1.0.0 or 0.4.0, keep the active schema 4 profile.
+   Both earlier releases can reopen its saved layouts, marks and terminal ownership records.
+   Keep the profile copy to preserve 1.1's open file tabs and workspace order.
    For a return to a release that uses an earlier schema, restore the earlier profile from your
    pre-upgrade copy. To restore only `config.json`, copy the matching `config.json.pre-vN` to
    `config.json` within the active profile after saving its current contents. Find the matching
    backup in the [compatibility table](stability.md#upgrade-and-rollback).
 3. Pin or launch the older release with the same socket environment. For example, run
-   `bin/install-desktop --tag v0.4.0` from a checkout with the pinned installer and that tag.
+   `bin/install-desktop --tag v1.0.0` from a checkout with the pinned installer and that tag.
    Confirm **Help → About ATerm** and reattach to the expected live panes.
 
 If you restored an earlier profile, a terminal added after that copy was saved may still be live.
