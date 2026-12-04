@@ -1,127 +1,87 @@
-"""A failed creation is not proof the session is absent (STB-07).
+"""A failed creation is not proof that the session is absent (STB-07)."""
 
-`new-session` can time out after the server accepted it, or tmux can be
-unreachable. Removing the persisted terminal on any exception loses a live
-session's record; the completion path asks the server exactly, off the GTK
-thread, and only a definite miss removes anything.
-"""
+from copy import deepcopy
 
-import gi
+from creation_helpers import CreationFixture
 
-gi.require_version("Gtk", "3.0")
-gi.require_version("Vte", "2.91")
+from aterm.tmux import CommandResult, TmuxError
 
 
-from display_marker import needs_display
-
-from aterm import dialogs
-from aterm.app import create_application
-from aterm.config import load_config, save_config
-from aterm.model import AppState, Group, Project, Terminal, find_terminal
-from aterm.tmux import TmuxError
-
-
-pytestmark = needs_display
-
-
-class _Future:
-    def __init__(self, value=None, error=None):
-        self._value, self._error = value, error
-
-    def result(self):
-        if self._error:
-            raise self._error
-        return self._value
-
-
-class _Result:
-    def __init__(self, returncode=0, stderr=""):
-        self.returncode = returncode
-        self.stderr = stderr
-        self.stdout = ""
-
-
-def _app(tmp_path, monkeypatch):
-    app = create_application("/usr/bin/true")
-    app.tmux_path = "/usr/bin/true"
-    app.config_path = tmp_path / "aterm" / "config.json"
-    project = Project(id="p_1", name="One", path=str(tmp_path))
-    app.state = AppState(groups=[Group(id="g_1", name="A", projects=[project])])
-    app.state.selected_project_id = project.id
-    save_config(app.config_path, app.state)
-    app.window = object()
-    monkeypatch.setattr(dialogs, "show_error", lambda *args, **kwargs: None)
-    scheduled = []
-    monkeypatch.setattr(
-        app,
-        "_run_background",
-        lambda work, done, *args: scheduled.append((work, done, args)),
-    )
-    return app, project, scheduled
-
-
-def _failed_creation(app, project, scheduled):
-    """Run a creation that raises, then hand its failure to the completion."""
-    app._create_terminal_tab(None)
-    created = project.terminals[0].id
-    _work, done, args = scheduled.pop(0)
-    failure = TmuxError("tmux command timed out after 5s")
-    done(_Future(error=failure), *args)
+def _failed_creation(fixture):
+    fixture.controller.start()
+    created = fixture.project.terminals[0].id
+    fixture.complete(error=TmuxError("tmux command timed out after 5s"))
     return created
 
 
-def _run_probe(scheduled, result=None, error=None):
-    """Run the has-session probe the completion scheduled, with this answer."""
-    work, done, args = scheduled.pop(0)
-    return work, done, args
+def test_a_creation_timeout_keeps_the_record_and_requests_an_unknown_tab(tmp_path):
+    fixture = CreationFixture(tmp_path)
+    created = _failed_creation(fixture)
+
+    assert fixture.pending
+    assert fixture.saved_ids() == [created]
+    fixture.complete(error=TmuxError("timed out again"))
+
+    assert fixture.saved_ids() == [created]
+    assert fixture.unknown == [created]
 
 
-def _stored_terminals(app):
-    return [
-        terminal.id
-        for group in load_config(app.config_path).groups
-        for project in group.projects
-        for terminal in project.terminals
-    ]
+def test_an_exact_miss_removes_the_record(tmp_path):
+    fixture = CreationFixture(tmp_path)
+    _failed_creation(fixture)
+    fixture.complete(value=CommandResult(1, "", "can't find session: aterm_t_x"))
+
+    assert fixture.saved_ids() == []
 
 
-def test_a_creation_timeout_keeps_the_record_and_offers_retry(
-    tmp_path, monkeypatch
-):
-    app, project, scheduled = _app(tmp_path, monkeypatch)
+def test_an_unreachable_server_keeps_the_record(tmp_path):
+    fixture = CreationFixture(tmp_path)
+    created = _failed_creation(fixture)
+    fixture.complete(value=CommandResult(1, "", "no server running on the private socket"))
 
-    created = _failed_creation(app, project, scheduled)
-
-    assert scheduled, "the completion must ask the server instead of deleting"
-    assert _stored_terminals(app) == [created], "the record must survive a timeout"
-
-    _work, done, args = _run_probe(scheduled)
-    done(_Future(error=TmuxError("timed out again")), *args)
-
-    assert _stored_terminals(app) == [created]
-    tab = app.workspace.tab_for("p_1", created)
-    assert tab is not None
-    assert tab.state() == "unknown"
-    assert tab.reattach_visible() is True
+    assert fixture.saved_ids() == [created]
+    assert fixture.unknown == [created]
 
 
-def test_an_exact_miss_removes_the_record(tmp_path, monkeypatch):
-    app, project, scheduled = _app(tmp_path, monkeypatch)
+def test_a_failed_creation_probe_cannot_remove_the_record_from_a_new_layout(tmp_path):
+    fixture = CreationFixture(tmp_path)
+    created = _failed_creation(fixture)
+    replacement = deepcopy(fixture.store.layout)
+    fixture.store.bump_generation()
+    fixture.store.replace_layout(replacement)
 
-    _failed_creation(app, project, scheduled)
-    _work, done, args = _run_probe(scheduled)
-    done(_Future(_Result(1, "can't find session: aterm_t_x")), *args)
+    fixture.complete(value=CommandResult(1, "", "can't find session: aterm_t_x"))
 
-    assert _stored_terminals(app) == []
+    assert fixture.store.terminal(created) is not None
+    assert fixture.saved_ids() == [created]
+    assert not fixture.errors
 
 
-def test_an_unreachable_server_keeps_the_record(tmp_path, monkeypatch):
-    app, project, scheduled = _app(tmp_path, monkeypatch)
+def test_a_creation_failure_from_an_old_layout_is_dropped(tmp_path):
+    fixture = CreationFixture(tmp_path)
+    fixture.controller.start()
+    created, = fixture.project.terminals
+    replacement = deepcopy(fixture.store.layout)
+    fixture.store.release_operation()
+    fixture.store.bump_generation()
+    fixture.store.replace_layout(replacement)
+    fixture.persist(replacement)
 
-    created = _failed_creation(app, project, scheduled)
-    _work, done, args = _run_probe(scheduled)
-    done(_Future(_Result(1, "no server running on /tmp/tmux-1000/aterm")), *args)
+    fixture.complete(error=TmuxError("creation timed out"))
 
-    assert _stored_terminals(app) == [created]
-    tab = app.workspace.tab_for("p_1", created)
-    assert tab is not None and tab.state() == "unknown"
+    assert fixture.saved_ids() == [created.id]
+    assert not fixture.pending
+    assert not fixture.errors
+    assert not fixture.attached
+    assert not fixture.controller.is_pending(created.id)
+
+
+def test_creation_refused_during_layout_load_keeps_the_load_slot(tmp_path):
+    fixture = CreationFixture(tmp_path)
+    assert fixture.store.claim_operation("loading a layout")
+
+    fixture.controller.start()
+
+    assert fixture.store.operation == "loading a layout"
+    assert fixture.saved_ids() == []
+    assert not fixture.pending

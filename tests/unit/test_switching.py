@@ -1,36 +1,48 @@
 import gi
 
+gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 
 gi.require_version("Vte", "2.91")
 
-from gi.repository import Gtk
+import pytest
+from gi.repository import Gdk, Gtk
 
 from gui_helpers import build_test_window, wait_for_listed_file
-
-import aterm.app as app_module
 from display_marker import needs_display
 
+from tests.waiting import iterate_gtk, wait_until
+
+import aterm.app as app_module
 from aterm.app import create_application
 from aterm.config import save_config
+from aterm.files import COL_PATH
 from aterm.model import AppState, Group, Project, Terminal
 from aterm.navigator import KIND_PROJECT
 
 pytestmark = needs_display
 
-class _Click:
-    """A left-button press event, as GTK would hand it to the handler."""
 
-    def __init__(self, button: int = 1):
-        self.button = button
-        self.x = self.y = 1
+def _press_pointer(app, monkeypatch, project_id):
+    """Send a button press to the application's connected navigator handler."""
+    view = app.navigator.view
+    press = Gdk.Event.new(Gdk.EventType.BUTTON_PRESS)
+    press.window = view.get_bin_window()
+    press.button = 1
+    press.x = press.y = 1
+    pointer = view.get_display().get_default_seat().get_pointer()
+    if pointer is not None:
+        press.set_device(pointer)
+    # Selection in these tests is controlled separately from the button press.
+    selection_handled = view.connect("button-press-event", lambda *_args: True)
+    try:
+        with monkeypatch.context() as click:
+            node = (KIND_PROJECT, project_id) if project_id else (None, None)
+            click.setattr(app.navigator, "node_at", lambda *_: node)
+            view.emit("button-press-event", press)
+    finally:
+        view.disconnect(selection_handled)
 
-def _press_pointer(app, monkeypatch, project_id="p_2"):
-    """Drive the button handler with the selected fixture row under the pointer."""
-    with monkeypatch.context() as click:
-        node = (KIND_PROJECT, project_id) if project_id else (None, None)
-        click.setattr(app.navigator, "node_at", lambda *_: node)
-        app._on_navigator_button(app.navigator.view, _Click(1))
 
 def _pump_until(condition, milliseconds=600):
     """Run the main loop until ``condition`` holds, or the bound expires.
@@ -155,18 +167,28 @@ def test_switching_projects_preserves_terminal_tabs_and_aligns_the_tree(tmp_path
 
 def test_switching_projects_does_not_call_tmux(tmp_path, monkeypatch):
     app, project1, project2 = _app(tmp_path)
-    calls = []
-    monkeypatch.setattr(
-        app_module,
-        "run_metadata",
-        lambda *args, **kwargs: calls.append(args),
-    )
+    app.tmux_path = "/unused/tmux"
 
-    app.on_project_selected("p_1")
-    app.on_project_selected("p_2")
+    def unexpected_tmux(*_args, **_kwargs):
+        pytest.fail("Selecting a project scheduled tmux work")
+
+    monkeypatch.setattr(app.runner, "submit", unexpected_tmux)
+    monkeypatch.setattr(app.runner, "submit_callable", unexpected_tmux)
+    app.on_project_selected(project1.id)
+    app.on_project_selected(project2.id)
     app.on_project_selected(None)
 
-    assert calls == []
+def _open_listed_file(app, project_id, path):
+    assert wait_for_listed_file(app, path)
+    row = next(row for row in app.file_tree.store if row[COL_PATH] == path)
+    view = app.file_tree.view
+    view.row_activated(row.path, view.get_column(0))
+    assert wait_until(
+        lambda: app.workspace.tab_for_viewer(project_id, path) is not None,
+        timeout=3, iterate=iterate_gtk,
+    )
+    return app.workspace.tab_for_viewer(project_id, path)
+
 
 def test_switching_away_and_back_keeps_viewer_tabs(tmp_path):
     app, project1, project2 = _app(tmp_path)
@@ -174,20 +196,34 @@ def test_switching_away_and_back_keeps_viewer_tabs(tmp_path):
     with open(path, "w", encoding="utf-8") as handle:
         handle.write("hello")
 
-    app.on_project_selected("p_1")
-    app.on_open_file(path)
-    from gi.repository import GLib
+    app.on_project_selected(project1.id)
+    tab = _open_listed_file(app, project1.id, path)
 
-    loop = GLib.MainLoop()
-    GLib.timeout_add(600, loop.quit)
-    loop.run()
-    key = __import__("os").path.abspath(path)
-    assert app.workspace.tab_for_viewer("p_1", key) is not None
+    app.on_project_selected(project2.id)
+    assert app.workspace.tab_for_viewer(project1.id, path) is tab
+    app.on_project_selected(project1.id)
+    assert app.workspace.tab_for_viewer(project1.id, path) is tab
 
-    app.on_project_selected("p_2")
-    assert app.workspace.tab_for_viewer("p_1", key) is not None
-    app.on_project_selected("p_1")
-    assert app.workspace.tab_for_viewer("p_1", key) is not None
+
+def test_window_delete_is_blocked_when_a_dirty_viewer_cancels(tmp_path, monkeypatch):
+    app, project, _other = _app(tmp_path)
+    path = project.path + "/notes.txt"
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write("original")
+    window = build_test_window(app)
+    app.window = window
+    try:
+        app.on_project_selected(project.id)
+        tab = _open_listed_file(app, project.id, path)
+        buffer = tab.text_view.get_buffer()
+        buffer.insert(buffer.get_end_iter(), "unsaved")
+        monkeypatch.setattr(app_module.dialogs, "ask_save_changes", lambda *_: "cancel")
+
+        assert window.emit("delete-event", Gdk.Event.new(Gdk.EventType.DELETE))
+        assert tab.is_dirty()
+    finally:
+        window.destroy()
+
 
 def _focus_counts(app, project1, project2):
     tab1 = FakeTab()
@@ -250,18 +286,13 @@ def test_browsing_the_tree_with_arrow_keys_keeps_focus_out_of_the_terminal(
 def test_clicking_a_project_hands_its_terminal_the_keyboard(tmp_path, monkeypatch):
     """C-01: a click chooses a project, so its terminal takes the keyboard.
 
-    The press reaches the app's own button-1 handler, which marks the selection
-    as a choice; the focus itself is taken from the idle queue so the tree's
-    class handler, which grabs focus back after selection-changed, cannot undo
-    it. The real pointer is proven separately by the xdotool run under X11.
+    A pointer press marks the selection as a choice. Focus is deferred until
+    the tree's selection handlers have finished.
     """
     app, project1, project2 = _app(tmp_path)
     _view, _tab1, tab2 = _focus_counts(app, project1, project2)
-    # A click: the handler marks the next selection change as a choice.
-    _press_pointer(app, monkeypatch)
+    _press_pointer(app, monkeypatch, project2.id)
 
-    # GTK selects the row on the press; the focus is taken from the idle queue
-    # so the tree's own handler, which grabs focus back, cannot undo it.
     _move_cursor_to(app, "p_2")
 
     assert app.state.selected_project_id == "p_2"
@@ -340,7 +371,7 @@ def test_a_click_outrun_by_another_switch_does_not_steal_focus(tmp_path, monkeyp
     """
     app, project1, project2 = _app(tmp_path)
     _view, _tab1, tab2 = _focus_counts(app, project1, project2)
-    _press_pointer(app, monkeypatch)
+    app.navigator.note_pointer_selection(project2.id)
 
     _move_cursor_to(app, "p_2")  # a click selects p_2; its focus is deferred
     app.workspace.show_project("p_1")  # the user moves on before the idle runs
@@ -351,7 +382,7 @@ def test_a_click_outrun_by_another_switch_does_not_steal_focus(tmp_path, monkeyp
 def test_a_click_outrun_by_the_grid_does_not_steal_focus(tmp_path, monkeypatch):
     app, project1, project2 = _app(tmp_path)
     _view, _tab1, tab2 = _focus_counts(app, project1, project2)
-    _press_pointer(app, monkeypatch)
+    app.navigator.note_pointer_selection(project2.id)
 
     _move_cursor_to(app, "p_2")
     app.show_group_grid("g_1")  # the grid takes over before the idle runs
@@ -360,7 +391,7 @@ def test_a_click_outrun_by_the_grid_does_not_steal_focus(tmp_path, monkeypatch):
     assert tab2.focus_count == 0
 
 
-def test_a_click_then_an_arrow_key_does_not_hand_focus_to_a_terminal(tmp_path, monkeypatch):
+def test_a_click_then_an_arrow_key_does_not_hand_focus_to_a_terminal(tmp_path):
     """A deferred focus from a click must not fire after the user moved on.
 
     The click on B queues focus; the arrow that moves the selection has already
@@ -386,7 +417,7 @@ def test_a_click_then_an_arrow_key_does_not_hand_focus_to_a_terminal(tmp_path, m
     tab1.focus_count = 0
     tab2.focus_count = 0
 
-    _press_pointer(app, monkeypatch)
+    app.navigator.note_pointer_selection(project2.id)
     _move_cursor_to(app, "p_2")  # the click's selection change queues focus
     _move_cursor_to(app, "p_1")  # an arrow key moves away before the idle runs
 
@@ -394,3 +425,16 @@ def test_a_click_then_an_arrow_key_does_not_hand_focus_to_a_terminal(tmp_path, m
 
     assert tab2.focus_count == 0
     assert tab1.focus_count == 0
+
+
+def test_open_terminal_at_refuses_a_missing_directory(tmp_path, monkeypatch):
+    app, _project, _other = _app(tmp_path)
+    missing = str(tmp_path / "does-not-exist")
+    errors = []
+    monkeypatch.setattr(
+        app_module.dialogs, "show_error", lambda _parent, title, detail: errors.append((title, detail))
+    )
+
+    app.open_terminal_at(missing)
+
+    assert errors == [("Directory unavailable", f"{missing} is not an accessible directory.")]

@@ -99,6 +99,8 @@ class Workspace(Gtk.Stack):
         self._on_reset = None
         self._grid_group = None
         self._focus_source_id = None
+        self._focus_epoch = 0
+        self._automatic_focus_suspended = False
         self.add_named(self._grid, "grid")
         self.show_all()
         self.set_visible_child_name("none")
@@ -326,6 +328,29 @@ class Workspace(Gtk.Stack):
                 entry.popup(Gtk.get_current_event(), entry.label_box)
                 return True
         return False
+
+    @property
+    def focus_epoch(self) -> int:
+        """Identify the workspace focus context when an asynchronous job starts."""
+        return self._focus_epoch
+
+    def suspend_automatic_focus(self) -> None:
+        """Keep jobs started before or during a modal chooser from taking focus."""
+        self._focus_epoch += 1
+        self._automatic_focus_suspended = True
+        self.cancel_pending_focus()
+
+    def resume_automatic_focus(self) -> None:
+        """Allow new commands to reveal and focus their results."""
+        self._focus_epoch += 1
+        self._automatic_focus_suspended = False
+
+    def allows_automatic_focus(self, epoch: int | None = None) -> bool:
+        """Check whether a completion may still reveal or focus its result."""
+        return (
+            not self._automatic_focus_suspended
+            and (epoch is None or self._focus_epoch == epoch)
+        )
 
     def cancel_pending_focus(self) -> None:
         """Drop a focus request that has not run yet.

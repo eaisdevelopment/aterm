@@ -2,83 +2,137 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 
+import pytest
 from gi.repository import Gtk
 
 from display_marker import needs_display
 
-from aterm.gutter import LineNumberGutter, number_text
+from aterm.gutter import LEFT, LineNumberGutter
+from tests.waiting import iterate_gtk, wait_until
 
 
-def test_number_text_is_empty_for_an_empty_buffer():
-    assert number_text(0) == ""
+pytestmark = needs_display
 
 
-def test_number_text_lists_and_right_aligns_numbers():
-    assert number_text(3) == "1\n2\n3"
-    rows = number_text(10).split("\n")
-    assert rows[0] == " 1"
-    assert rows[-1] == "10"
-    assert len(rows) == 10
-
-
-@needs_display
-def test_the_gutter_follows_the_buffer_as_lines_are_added():
-    view = Gtk.TextView()
-    buffer = view.get_buffer()
-    buffer.set_text("one\ntwo\nthree")
-    gutter = LineNumberGutter(view)
-    row = Gtk.Box()
-    row.add(gutter)
-    row.add(view)
-    window = Gtk.Window()
-    window.add(row)
+@pytest.fixture
+def gutter_view():
+    view = Gtk.TextView(monospace=True, wrap_mode=Gtk.WrapMode.NONE)
+    scroller = Gtk.ScrolledWindow()
+    scroller.add(view)
+    gutter = LineNumberGutter(view, scroller.get_vadjustment())
+    window = Gtk.Window(default_width=440, default_height=250)
+    window.add(scroller)
     window.show_all()
-    numbers = gutter.get_buffer()
-    changes = []
-    numbers.connect("changed", lambda *_: changes.append(True))
+    gutter.set_visible(True)
     try:
-        assert numbers.get_text(numbers.get_start_iter(), numbers.get_end_iter(), True) == "1\n2\n3"
-
-        buffer.insert(buffer.get_end_iter(), "!")
-        assert changes == []
-
-        buffer.insert(buffer.get_end_iter(), "\nfour")
-        assert numbers.get_line_count() == 4
-        changes.clear()
-
-        gutter.hide()
-        buffer.insert(buffer.get_end_iter(), "\nfive")
-        assert changes == []
-
-        gutter.show()
-        assert numbers.get_line_count() == 5
+        yield view, gutter, scroller.get_vadjustment()
     finally:
         window.destroy()
 
 
-@needs_display
-def test_the_gutter_is_clipped_so_it_cannot_dictate_window_height(tmp_path):
-    """Regression: an unclipped gutter made a 2000-line file 32767px tall.
+def _numbers(view):
+    return sorted(
+        (child for child in view.get_children() if isinstance(child, Gtk.Label)),
+        key=lambda child: int(child.get_text()),
+    )
 
-    Measured before the fix: enabling line numbers on a 2000-line file grew a
-    900x600 window to height 32767, because the gutter's natural height was the
-    whole buffer. The gutter now lives in a scroller, which caps it.
-    """
+
+def _matches_visible_lines(view):
+    labels = _numbers(view)
+    if not labels:
+        return False
+    rectangle = view.get_visible_rect()
+    start, _ = view.get_line_at_y(rectangle.y)
+    end, _ = view.get_line_at_y(rectangle.y + rectangle.height - 1)
+    expected = list(range(start.get_line() + 1, end.get_line() + 2))
+    if [int(label.get_text()) for label in labels] != expected:
+        return False
+
+    for label in labels:
+        line = view.get_buffer().get_iter_at_line(int(label.get_text()) - 1)
+        top, height = view.get_line_yrange(line)
+        _, window_top = view.buffer_to_window_coords(LEFT, 0, top)
+        allocation = label.get_allocation()
+        if allocation.y != window_top or allocation.height != height:
+            return False
+    return True
+
+
+def test_mixed_unicode_line_heights_match_the_gutter_before_and_after_scroll(gutter_view):
+    view, _, scroll = gutter_view
+    view.get_buffer().set_text("ASCII words\n世界\n👨‍🚀\n" * 350)
+    assert wait_until(lambda: _matches_visible_lines(view), iterate=iterate_gtk)
+    first = _numbers(view)[0]
+    assert first.get_text() == "1"
+
+    # GTK validates the scroll range after laying out a large buffer.
+    assert wait_until(
+        lambda: scroll.get_upper() - scroll.get_page_size() >= 510, iterate=iterate_gtk
+    )
+    scroll.set_value(510)
+    assert wait_until(
+        lambda: int(_numbers(view)[0].get_text()) > 10 and _matches_visible_lines(view),
+        iterate=iterate_gtk,
+    )
+    assert _numbers(view)[0] is first
+    assert first.get_parent() is view
+    assert view.get_window(LEFT) is not None
+
+
+def test_gutter_visits_only_visible_rows_when_a_file_is_large(gutter_view, monkeypatch):
+    view, gutter, _ = gutter_view
+    visited = []
+    position = gutter._position_label
+
+    def count(index, number, top, height):
+        visited.append(number)
+        position(index, number, top, height)
+
+    monkeypatch.setattr(gutter, "_position_label", count)
+    counts = []
+    for lines in (200, 100_000):
+        view.get_buffer().set_text("sample\n" * (lines - 1) + "sample")
+        assert wait_until(lambda: _matches_visible_lines(view), iterate=iterate_gtk)
+        visited.clear()
+        gutter._refresh()
+        assert visited == list(range(1, len(_numbers(view)) + 1))
+        counts.append(len(visited))
+
+    assert counts[0] == counts[1]
+    _, line_height = view.get_line_yrange(view.get_buffer().get_start_iter())
+    viewport_height = view.get_visible_rect().height
+    # Both edges of the viewport can cut through a line.
+    assert 0 < counts[1] <= (viewport_height + line_height - 1) // line_height + 1
+
+
+def test_toggle_keeps_window_clipped_and_hides_numbers_through_show_all(tmp_path):
     from aterm.viewer import ViewerTab
 
-    path = tmp_path / "big.py"
-    path.write_text("\n".join(f"line {i}" for i in range(2000)), encoding="utf-8")
-    tab = ViewerTab(str(path), path.read_text(encoding="utf-8"))
+    path = tmp_path / "large.txt"
+    content = "\n".join(f"line {i}" for i in range(2000))
+    path.write_text(content, encoding="utf-8")
+    tab = ViewerTab(str(path), content)
+    window = Gtk.Window(default_width=470, default_height=260)
+    window.add(tab.widget)
+    window.show_all()
+    try:
+        tab.set_show_line_numbers(True)
+        view = tab.text_view
+        assert wait_until(lambda: _matches_visible_lines(view), iterate=iterate_gtk)
+        assert window.get_size()[1] <= window.get_screen().get_height()
+        assert tab.show_line_numbers()
+        tab.set_show_line_numbers(False)
+        tab.widget.show_all()
+        assert view.get_border_window_size(LEFT) == 0
+        assert _numbers(view) == []
+        assert not tab.show_line_numbers()
 
-    tab.set_show_line_numbers(True)
-
-    assert isinstance(tab.gutter_scroller, Gtk.ScrolledWindow)
-    horizontal, vertical = tab.gutter_scroller.get_policy()
-    assert horizontal == Gtk.PolicyType.NEVER
-    assert vertical == Gtk.PolicyType.EXTERNAL
-    assert tab.show_line_numbers() is True
-
-    tab.set_show_line_numbers(False)
-    tab.widget.show_all()
-    assert tab.show_line_numbers() is False
-    tab.destroy()
+        view.get_buffer().set_text("first\nsecond\n")
+        tab.set_show_line_numbers(True)
+        assert wait_until(
+            lambda: [label.get_text() for label in _numbers(view)] == ["1", "2", "3"],
+            iterate=iterate_gtk,
+        )
+    finally:
+        tab.destroy()
+        window.destroy()

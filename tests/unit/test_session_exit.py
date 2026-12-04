@@ -1,12 +1,16 @@
+from concurrent.futures import Future
+
 import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Vte", "2.91")
 
+from gi.repository import Gtk
 
 from gui_helpers import build_test_window
-
 from display_marker import needs_display
+
+from tests.waiting import iterate_gtk, visible_dialog, wait_until
 
 from aterm import dialogs
 from aterm.app import create_application
@@ -18,38 +22,16 @@ from aterm.model import AppState, Group, Project, Terminal
 pytestmark = needs_display
 
 
-class _Future:
-    def __init__(self, value):
-        self._value = value
-
-    def result(self):
-        return self._value
-
-
-class _Result:
-    def __init__(self, returncode=0, stderr=""):
-        self.returncode = returncode
-        self.stdout = ""
-        self.stderr = stderr
-
-
-def _app(tmp_path, terminals=2):
+def _app(tmp_path):
     app = create_application("/usr/bin/true")
     app.config_path = tmp_path / "aterm" / "config.json"
     project = Project(id="p_1", name="One", path=str(tmp_path))
     project.terminals = [
-        Terminal(id=f"t_{index}", name=f"T{index}") for index in range(terminals)
+        Terminal(id=f"t_{index}", name=f"T{index}") for index in range(2)
     ]
     app.state = AppState(groups=[Group(id="g_1", name="A", projects=[project])])
     save_config(app.config_path, app.state)
     return app, project
-
-
-def _run_inline(app, monkeypatch):
-    def runner(work, on_done, *args):
-        on_done(_Future(work()), *args)
-
-    monkeypatch.setattr(app, "_run_background", runner)
 
 
 def _labels(menu):
@@ -116,113 +98,93 @@ def test_quitting_without_touching_sessions_only_closes_the_window(monkeypatch):
     assert calls == ["close"]
 
 
-def test_close_all_sessions_refused_kills_nothing(tmp_path, monkeypatch):
-    app, _project = _app(tmp_path)
-    _run_inline(app, monkeypatch)
-    killed = []
-    monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: False)
-    monkeypatch.setattr("aterm.app.run_metadata", lambda argv: killed.append(argv) or _Result())
-
-    app._finish_close_all_sessions(_Future({}), app._owned_terminals())
-
-    assert killed == []
-
-
-def test_close_all_sessions_kills_each_session_and_clears_the_entries(tmp_path, monkeypatch):
+def test_file_menu_bulk_quit_runs_the_operator_confirmed_close(tmp_path, monkeypatch):
     app, project = _app(tmp_path)
-    _run_inline(app, monkeypatch)
-    killed = []
-    monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: True)
-    monkeypatch.setattr("aterm.app.run_metadata", lambda argv: killed.append(argv) or _Result())
-    monkeypatch.setattr(app, "window", type("W", (), {"destroy": lambda self: None})())
-    terminals = app._owned_terminals()
-
-    app._finish_close_all_sessions(_Future({"aterm_t_0": ["bash"]}), terminals)
-
-    flat = [" ".join(argv) for argv in killed]
-    assert len(flat) == len(terminals)
-    assert all("kill-session" in line for line in flat)
-    assert not any("kill-server" in line for line in flat)
-    assert app.state.groups[0].projects[0].terminals == []
-    assert load_config(app.config_path).groups[0].projects[0].terminals == []
-
-
-def test_bulk_quit_stops_when_unsaved_edits_are_kept(tmp_path, monkeypatch):
-    app, _project = _app(tmp_path)
-    _run_inline(app, monkeypatch)
-    killed = []
-    monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: True)
-    monkeypatch.setattr(app, "_confirm_dirty_viewers", lambda *a, **k: False)
-    monkeypatch.setattr("aterm.app.run_metadata", lambda argv: killed.append(argv) or _Result())
+    window = build_test_window(app)
+    app.window = window
+    confirmed = []
     destroyed = []
+
+    def confirm(_window, title, detail, _label):
+        confirmed.append((title, detail))
+        return True
+
+    def immediate(work):
+        result = Future()
+        result.set_result(work())
+        return result
+
+    monkeypatch.setattr(dialogs, "confirm", confirm)
+    monkeypatch.setattr(app.runner, "submit_callable", immediate)
+    monkeypatch.setattr(app.sessions, "collect_session_processes", lambda *_args, **_kwargs: {})
     monkeypatch.setattr(
-        app, "window", type("W", (), {"destroy": lambda self: destroyed.append(True)})()
+        app.sessions, "kill_sessions", lambda _path, names, **_kwargs: (set(names), [])
     )
+    window.connect("destroy", lambda *_: destroyed.append(True))
+    try:
+        file_menu = app.menu_bar.get_children()[0].get_submenu()
+        item = next(
+            item for item in file_menu.get_children()
+            if item.get_label() == "Quit and Close All Sessions…"
+        )
+        item.activate()
 
-    app._finish_close_all_sessions(_Future({}), app._owned_terminals())
+        assert wait_until(lambda: bool(destroyed), timeout=3, iterate=iterate_gtk)
+        assert len(confirmed) == 1
+        assert "2 terminal sessions" in confirmed[0][0]
+        assert project.terminals == []
+        assert load_config(app.config_path).groups[0].projects[0].terminals == []
+    finally:
+        if not destroyed:
+            window.destroy()
 
-    assert killed == [], "no session may be killed while edits are being kept"
-    assert destroyed == []
-    assert app._owned_terminals(), "terminal entries must survive a cancelled exit"
 
-
-def test_a_session_that_will_not_die_keeps_its_entry(tmp_path, monkeypatch):
+def test_bulk_quit_holds_admission_until_confirmation_is_cancelled(tmp_path, monkeypatch):
     app, project = _app(tmp_path)
-    _run_inline(app, monkeypatch)
-    terminals = app._owned_terminals()
-    doomed, stubborn = terminals[0].session_name, terminals[1].session_name
-    errors = []
-    monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: True)
-    monkeypatch.setattr(app, "_confirm_dirty_viewers", lambda *a, **k: True)
-    monkeypatch.setattr(dialogs, "show_error", lambda parent, title, detail: errors.append(detail))
-    monkeypatch.setattr(app, "window", type("W", (), {"destroy": lambda self: None})())
+    app.window = object()
+    app.state.selected_project_id = project.id
+    pending = []
+    loaded = []
+    monkeypatch.setattr(app.work, "submit_session", lambda *job: pending.append(job))
+    monkeypatch.setattr(dialogs, "confirm", lambda *_args: False)
+    monkeypatch.setattr(dialogs, "show_error", lambda *_args: None)
     monkeypatch.setattr(
-        "aterm.app.run_metadata",
-        lambda argv: _Result(0) if doomed in argv[-1] else _Result(1, "still alive"),
+        "aterm.layouts_controller.load_set", lambda *_args: loaded.append(True)
     )
 
-    app._finish_close_all_sessions(_Future({}), terminals)
+    app.on_quit_and_close_sessions()
+    _work, done, *args = pending.pop()
+    app.on_add_terminal()
+    assert app.layouts.load("set_123") is False
+    assert not loaded
+    assert not pending
+    assert len(project.terminals) == 2
 
-    remaining = [t.session_name for t in app.state.groups[0].projects[0].terminals]
-    assert remaining == [stubborn]
-    assert [t.session_name for t in load_config(app.config_path).groups[0].projects[0].terminals] == [stubborn]
-    assert errors and stubborn in errors[0]
+    inspected = Future()
+    inspected.set_result({})
+    done(inspected, *args)
 
-
-def test_an_already_ended_session_is_not_reported_as_a_failure(tmp_path, monkeypatch):
-    app, _project = _app(tmp_path, terminals=1)
-    _run_inline(app, monkeypatch)
-    errors = []
-    monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: True)
-    monkeypatch.setattr(app, "_confirm_dirty_viewers", lambda *a, **k: True)
-    monkeypatch.setattr(dialogs, "show_error", lambda parent, title, detail: errors.append(title))
-    monkeypatch.setattr(app, "window", type("W", (), {"destroy": lambda self: None})())
-    monkeypatch.setattr(
-        "aterm.app.run_metadata",
-        lambda argv: _Result(1, "can't find session: whatever"),
-    )
-
-    app._finish_close_all_sessions(_Future({}), app._owned_terminals())
-
-    assert app.state.groups[0].projects[0].terminals == []
-    assert errors == [], "an already-ended session is a success, not a failure"
+    app.on_add_terminal()
+    assert len(pending) == 1
+    assert len(project.terminals) == 3
 
 
-def test_the_kill_loop_is_scheduled_off_the_main_thread(tmp_path, monkeypatch):
-    app, _project = _app(tmp_path)
-    scheduled = []
-    monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: True)
-    monkeypatch.setattr(app, "_confirm_dirty_viewers", lambda *a, **k: True)
-    monkeypatch.setattr(
-        app, "_run_background", lambda work, done, *args: scheduled.append(work)
-    )
-    killed = []
-    monkeypatch.setattr("aterm.app.run_metadata", lambda argv: killed.append(argv))
+def test_tab_status_checks_still_run_during_bulk_quit(tmp_path, monkeypatch):
+    app, project = _app(tmp_path)
+    terminal = project.terminals[0]
+    tab = object()
+    pending = []
+    monkeypatch.setattr(dialogs, "show_error", lambda *_args: None)
+    monkeypatch.setattr(app.workspace, "tab_for", lambda _pid, _tid: tab)
+    monkeypatch.setattr(app.work, "submit_session", lambda *job: pending.append(job))
 
-    app._finish_close_all_sessions(_Future({}), app._owned_terminals())
+    app.on_quit_and_close_sessions()
+    app.attachment.exited(terminal.id, 0, tab)
+    app.attachment.check(terminal.id, tab)
 
-    assert scheduled, "the kill loop must be handed to the worker"
-    assert killed == [], "no tmux subprocess may run on the main thread"
+    assert len(pending) == 3, "both tab checks run alongside the bulk inspection"
+    app.on_quit_and_close_sessions()
+    assert len(pending) == 3, "a tab check did not release the bulk operation"
 
 
 def test_bulk_quit_is_refused_while_a_terminal_is_being_created(tmp_path, monkeypatch):
@@ -231,10 +193,72 @@ def test_bulk_quit_is_refused_while_a_terminal_is_being_created(tmp_path, monkey
     errors = []
     scheduled = []
     monkeypatch.setattr(dialogs, "show_error", lambda parent, title, detail: errors.append(title))
-    monkeypatch.setattr(app, "_run_background", lambda *a, **k: scheduled.append(a))
-    app._creating = True
+    monkeypatch.setattr(app.work, "submit_session", lambda *a, **k: scheduled.append(a))
+    app.window = object()
+    app.state.selected_project_id = app.state.groups[0].projects[0].id
+    app.on_add_terminal()
+    assert len(scheduled) == 1
+    scheduled.clear()
 
     app.on_quit_and_close_sessions()
 
     assert scheduled == [], "no work may be scheduled while a terminal is being created"
     assert errors, "the user must be told to wait"
+
+
+def test_about_resolves_git_description_once_on_a_worker(tmp_path, monkeypatch):
+    import threading
+    from functools import partial
+    from types import SimpleNamespace
+
+    from gi.repository import GLib
+
+    from aterm import app as app_module, version
+
+    (tmp_path / ".git").mkdir()
+    monkeypatch.setattr(app_module, "runtime_version", partial(version.runtime_version, tmp_path))
+    calls = []
+
+    def git(argv, **kwargs):
+        calls.append((argv, kwargs["cwd"], threading.get_ident()))
+        return SimpleNamespace(returncode=0, stdout="v0.2.2-7-g1234567-dirty\n")
+
+    monkeypatch.setattr(version.subprocess, "run", git)
+    app = create_application()
+    window = build_test_window(app)
+    app.window = window
+    window.show_all()
+    assert wait_until(window.get_mapped, iterate=iterate_gtk)
+    expected = "v0.2.2-7-g1234567-dirty"
+    descriptions = []
+
+    def close_about(require_version):
+        dialog = visible_dialog(window, Gtk.AboutDialog)
+        if dialog is None:
+            return GLib.SOURCE_CONTINUE
+        if require_version and dialog.get_version() != expected:
+            return GLib.SOURCE_CONTINUE
+        descriptions.append(dialog.get_version())
+        dialog.response(Gtk.ResponseType.CLOSE)
+        return GLib.SOURCE_REMOVE
+
+    try:
+        for _ in range(2):
+            watcher = GLib.timeout_add(25, close_about, True)
+            deadline = GLib.timeout_add_seconds(4, close_about, False)
+            try:
+                app.on_about()
+            finally:
+                context = GLib.MainContext.default()
+                for source in (watcher, deadline):
+                    if context.find_source_by_id(source) is not None:
+                        GLib.source_remove(source)
+        assert descriptions == [expected, expected]
+        assert len(calls) == 1
+        argv, cwd, thread = calls[0]
+        assert argv[:2] == ["git", "describe"]
+        assert cwd == tmp_path
+        assert thread != threading.get_ident()
+    finally:
+        window.destroy()
+        app.work.close()

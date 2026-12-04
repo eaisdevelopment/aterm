@@ -628,3 +628,28 @@ on Wayland), C6/C7 (automated on X11), D1–D7 (automated on X11/Xvfb with XTEST
 and a separate clipboard client), E1–E7, and S1–S3.
 Assumed/outstanding: F3 owner sign-off, the Constitution V physical-input requirement, and Wayland clipboard
 transfer. The single foreground-PID anomaly in C1 is recorded, not explained.
+
+## Growing-file reload at 15 MiB (PRF-04, 2026-12-03)
+
+The fixture uses the two file shapes from the PRF-07 measurement above. Each file reaches exactly
+15 MiB after a short UTF-8 append or a rewrite that changes the first byte. Each row is the median
+of three samples on this host. The sample starts at explicit reload and covers the bounded read,
+comparison and GTK buffer update in an unmapped viewer. The driver directly dispatches the
+worker's completed read so monitor timing, GTK idle scheduling and painting are outside the sample.
+Directory watches were available in all four runs. [Measurement driver](../tests/acceptance/viewer_append_measure.py)
+
+| Display | File shape | Change | STB-13 baseline `098dc20`, ms | PRF-04, ms |
+| --- | --- | --- | ---: | ---: |
+| X11 | Few long lines | Append | 1,630 | 106 |
+| X11 | Few long lines | Rewrite | 1,245 | 1,058 |
+| X11 | Many short lines | Append | 2,333 | 45 |
+| X11 | Many short lines | Rewrite | 849 | 1,286 |
+| Native Wayland | Few long lines | Append | 1,269 | 115 |
+| Native Wayland | Few long lines | Rewrite | 896 | 1,161 |
+| Native Wayland | Many short lines | Append | 991 | 43 |
+| Native Wayland | Many short lines | Rewrite | 1,978 | 2,093 |
+
+The X11 candidate was `14ccbeb` and the native Wayland candidate was `33fa937`. Both used the
+same viewer code and sampling method. The app still reads the bounded file to prove that the
+previous content is a prefix. The append inserts only the new text into the existing buffer.
+Rewrites replace the whole buffer and their measured times varied considerably.

@@ -8,21 +8,29 @@ bar up and needed a second click.
 
 from __future__ import annotations
 
+from concurrent.futures import Future
+
 import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Vte", "2.91")
 
+import pytest
 from gi.repository import Gtk
 
 from gui_helpers import build_test_window
-
 from display_marker import needs_display
 
+from tests.waiting import iterate_gtk, visible_dialog, wait_until
+
+from aterm import app as app_module
 from aterm.app import create_application
-from aterm.config import save_config
-from aterm.model import AppState, Group, Project, Terminal
-from aterm.tmux import CommandResult, Discovery
+from aterm.config import ConfigError, load_config, save_config
+from aterm.model import AppState, Group, OutsideTerminal, Project, Terminal
+from aterm.recovery import RecoveryDialog
+from aterm import recovery_controller
+from aterm.sets import SetError
+from aterm.tmux import CommandResult, Discovery, SessionIdentity
 
 
 pytestmark = needs_display
@@ -86,7 +94,7 @@ def _app(tmp_path):
 def test_a_successful_discovery_upgrades_an_unknown_tab(tmp_path):
     app, project, terminal, tab = _app(tmp_path)
     try:
-        app._reconcile(Discovery(True, {"aterm_t_1": False}))
+        app.reconciliation.reconcile(Discovery(True, {"aterm_t_1": False}))
 
         assert tab.reattached == 1, "the Unknown tab must be attached"
     finally:
@@ -96,7 +104,7 @@ def test_a_successful_discovery_upgrades_an_unknown_tab(tmp_path):
 def test_a_discovery_that_proves_the_session_gone_ends_the_unknown_tab(tmp_path):
     app, project, terminal, tab = _app(tmp_path)
     try:
-        app._reconcile(Discovery(True, {}))
+        app.reconciliation.reconcile(Discovery(True, {}))
 
         assert tab.state() == "ended"
         assert "not recovered" in tab.ended[0]
@@ -107,7 +115,7 @@ def test_a_discovery_that_proves_the_session_gone_ends_the_unknown_tab(tmp_path)
 def test_a_failed_discovery_leaves_the_unknown_tab_alone(tmp_path):
     app, project, terminal, tab = _app(tmp_path)
     try:
-        app._reconcile(Discovery(False, {}, error="timed out"))
+        app.reconciliation.reconcile(Discovery(False, {}, error="timed out"))
 
         assert tab.reattached == 0
         assert tab.state() == "unknown"
@@ -132,13 +140,13 @@ def test_the_tab_retry_attaches_and_clears_a_bar_with_nothing_left_to_say(
                 return self._value
 
         monkeypatch.setattr(
-            app, "_run_background", lambda work, done, *args: done(_Done(work()), *args)
+            app.work, "submit_session", lambda work, done, *args: done(_Done(work()), *args)
         )
         monkeypatch.setattr(
-            "aterm.app.discover_sessions", lambda path: Discovery(True, {"aterm_t_1": False})
+            "aterm.terminal_attachment.discover_sessions", lambda path: Discovery(True, {"aterm_t_1": False})
         )
 
-        app._check_session_state(project, terminal, tab, None, retry=True)
+        app.attachment.check(terminal.id, tab, retry=True)
 
         assert tab.reattached == 1, "Retry must attach, not offer another click"
         assert app.info_bar is None, "nothing is left to warn about"
@@ -160,19 +168,23 @@ def test_the_bar_retry_keeps_the_warning_until_the_tabs_recover(tmp_path, monkey
     """acodex in the real app: bar Retry cleared the bar while both tabs stayed Unknown."""
     app, project, terminal, tab = _app(tmp_path)
     try:
-        app._reconcile(None)
-        app.show_info_bar("Could not inspect tmux sessions", on_retry=app._start_reconciliation)
+        app.reconciliation.reconcile(None)
+        app.show_info_bar("Could not inspect tmux sessions", on_retry=app.reconciliation.start)
         # A retry whose upgrade cannot take effect: the tab stays Unknown.
         monkeypatch.setattr(tab, "reattach", lambda: None)
         monkeypatch.setattr(
-            app, "_run_background", lambda work, done, *args: done(_Done(work()), *args)
+            app.work, "submit_session", lambda work, done, *args: done(_Done(work()), *args)
         )
         monkeypatch.setattr(
-            "aterm.app.ensure_server_options",
+            "aterm.session_reconciliation.ensure_server_options",
             lambda path: CommandResult(0, "", ""),
         )
 
-        app._finish_discovery(_Done(Discovery(True, {"aterm_t_1": False})))
+        monkeypatch.setattr(
+            "aterm.session_reconciliation.discover_sessions",
+            lambda _path: Discovery(True, {"aterm_t_1": False}),
+        )
+        app.info_bar.emit("response", Gtk.ResponseType.OK)
 
         assert tab.state() == "unknown"
         assert app.info_bar is not None, "the bar must not clear while a tab is Unknown"
@@ -183,12 +195,133 @@ def test_the_bar_retry_keeps_the_warning_until_the_tabs_recover(tmp_path, monkey
 def test_the_bar_clears_once_every_tab_has_recovered(tmp_path):
     app, project, terminal, tab = _app(tmp_path)
     try:
-        app._reconcile(None)
-        app.show_info_bar("Could not inspect tmux sessions", on_retry=app._start_reconciliation)
+        app.reconciliation.reconcile(None)
+        app.show_info_bar("Could not inspect tmux sessions", on_retry=app.reconciliation.start)
 
-        app._reconcile(Discovery(True, {"aterm_t_1": False}))
+        app.reconciliation.reconcile(Discovery(True, {"aterm_t_1": False}))
 
         assert tab.state() == "terminal"
         assert app.info_bar is None
+    finally:
+        app.window.destroy()
+
+
+def _app_for_outside_layout(tmp_path, entry):
+    app = create_application()
+    app.config_path = tmp_path / "aterm" / "config.json"
+    app.state = AppState(
+        [Group("g_1", "Group", [Project("p_1", "One", str(tmp_path))])],
+        outside_layout=[entry],
+    )
+    save_config(app.config_path, app.state)
+    app.navigator.load(app.state)
+    return app
+
+
+def test_failed_ownership_cleanup_can_retry(tmp_path, monkeypatch):
+    entry = OutsideTerminal(Terminal("t_outside", "Outside"), "p_other", "Other")
+    app = _app_for_outside_layout(tmp_path, entry)
+    original = app.config_path.read_bytes()
+    discovery = Future()
+    discovery.set_result(Discovery(False, {}))
+    app.tmux_path = "/usr/bin/true"
+    monkeypatch.setattr(app.reconciliation, "reconcile", lambda _result, **_: None)
+    monkeypatch.setattr(app.work, "submit_session", lambda _work, done, *args: done(discovery, *args))
+    attempts = []
+
+    def fail_first(path, proposed):
+        attempts.append(path)
+        if len(attempts) == 1:
+            raise ConfigError(path, "Cannot write")
+        save_config(path, proposed)
+
+    monkeypatch.setattr(recovery_controller, "save_config", fail_first)
+    app.reconciliation.start()
+    assert len(app.state.outside_layout) == 1
+    assert app.config_path.read_bytes() == original
+    app.reconciliation.start()
+    assert app.state.outside_layout == []
+    assert load_config(app.config_path).outside_layout == []
+
+
+def test_recovery_lists_session_identity_when_saved_names_cannot_be_read(tmp_path, monkeypatch):
+    app = create_application("/usr/bin/true")
+    app.config_path = tmp_path / "config.json"
+    app.window = Gtk.Window()
+    name = "aterm_t_recoverable"
+    identity = SessionIdentity(name, 10, 11, "$0")
+    shown = []
+    show_listing = RecoveryDialog.show_listing
+
+    def record_listing(dialog, rows, projects, message):
+        shown.extend(rows)
+        show_listing(dialog, rows, projects, message)
+
+    def list_sessions(_work):
+        result = Future()
+        result.set_result(Discovery(True, {name: False}, identities={name: identity}))
+        return result
+
+    def fail_read(_work):
+        result = Future()
+        result.set_exception(SetError("Cannot read saved layouts"))
+        return result
+
+    monkeypatch.setattr(RecoveryDialog, "show_listing", record_listing)
+    monkeypatch.setattr(app.runner, "submit_callable", list_sessions)
+    monkeypatch.setattr(app.work.file_runner, "submit_callable", fail_read)
+    try:
+        app.show_terminal_recovery()
+
+        assert wait_until(lambda: bool(shown), timeout=3, iterate=iterate_gtk)
+        assert [(row.session_name, row.name, row.identity) for row in shown] == [
+            (name, name, identity)
+        ]
+    finally:
+        for window in Gtk.Window.list_toplevels():
+            if isinstance(window, RecoveryDialog) and window.get_transient_for() is app.window:
+                window.destroy()
+        app.window.destroy()
+
+
+@pytest.mark.parametrize("change", ["dismissed", "layout replaced", "session replaced"])
+def test_recovery_discards_stale_or_dismissed_verification(tmp_path, monkeypatch, change):
+    entry = OutsideTerminal(Terminal("t_outside", "Outside"), "p_1", "One")
+    app = _app_for_outside_layout(tmp_path, entry)
+    app.window = Gtk.Window()
+    app.tmux_path = "/test/tmux"
+    pending = []
+    monkeypatch.setattr(
+        app.work, "submit_session", lambda worker, callback, *args: pending.append((callback, args))
+    )
+    monkeypatch.setattr(app_module.dialogs, "show_info", lambda *_args: None)
+    original = app.config_path.read_bytes()
+    name = entry.terminal.session_name
+    identity = SessionIdentity(name, 10, 11, "$0")
+    try:
+        app.show_terminal_recovery()
+        listed, args = pending.pop()
+        discovery = Future()
+        discovery.set_result(Discovery(True, {name: False}, identities={name: identity}))
+        listed(discovery, *args)
+        dialog = visible_dialog(app.window, RecoveryDialog)
+        assert dialog is not None
+        dialog._views[0].get_selection().select_path(Gtk.TreePath.new_from_indices([0]))
+        assert dialog._action.get_sensitive()
+        dialog._action.clicked()
+        callback, args = pending.pop()
+        if change == "dismissed":
+            dialog.destroy()
+        elif change == "layout replaced":
+            app.workspace.reset()
+        future = Future()
+        future.set_result(change != "session replaced")
+        callback(future, *args)
+        assert app.config_path.read_bytes() == original
+        assert app.state.outside_layout == [entry]
+        assert not app.state.groups[0].projects[0].terminals
+        assert app.layouts.save("After recovery")
+        saved, = app.layouts.list_saved()
+        assert app.layouts.load(saved.id)
     finally:
         app.window.destroy()

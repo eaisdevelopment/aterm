@@ -13,8 +13,6 @@ import subprocess
 
 import pytest
 
-from display_marker import needs_display
-
 from aterm import tmux
 
 TMUX = "/home/dev/.local/bin/tmux"
@@ -196,105 +194,31 @@ def test_an_unclear_answer_is_not_a_definite_absence(monkeypatch):
     assert refused is None
 
 
-@needs_display
-def test_creation_is_scoped_again_after_the_last_session_exits(tmp_path, monkeypatch):
-    """The latch this replaces only ever became True (STB-15 review).
+@pytest.mark.parametrize(("scope_available", "plan"), [(True, "scope"), (False, "plain")])
+def test_creation_rechecks_scope_after_the_last_session_exits(
+    tmp_path, monkeypatch, scope_available, plan,
+):
+    """The next server gets the current plan even after a prior server exited."""
+    from creation_helpers import CreationFixture
 
-    Two creations in the same app, with the server absent both times because it
-    exited in between, must both be scoped. With a latch the second one bypasses
-    scoping and the next server inherits the launcher's scope.
-    """
-    from aterm import app as app_module
-    from aterm.config import save_config
-    from aterm.model import AppState, Group, Project
+    from aterm import terminal_creation
     from aterm.tmux import CommandResult
 
-    app = app_module.create_application("/usr/bin/tmux-synthetic")
-    app.tmux_path = "/usr/bin/tmux-synthetic"
-    app.config_path = tmp_path / "aterm" / "config.json"
-    project = Project(id="p_1", name="One", path=str(tmp_path))
-    app.state = AppState(groups=[Group(id="g_1", name="A", projects=[project])])
-    app.state.selected_project_id = project.id
-    save_config(app.config_path, app.state)
-    app.window = object()
-
+    fixture = CreationFixture(tmp_path, "/usr/bin/tmux-synthetic")
     scopes = []
-    # Deterministic in both environments: without a user manager the app
-    # correctly plans "plain", so the test forces the mode it is about. The
-    # plain mode has its own case below (STB-15, acodex X11 run).
-    monkeypatch.setattr(app_module, "systemd_run_available", lambda: True)
-    monkeypatch.setattr(app_module, "server_presence", lambda path: False)
+    monkeypatch.setattr(terminal_creation, "systemd_run_available", lambda: scope_available)
+    monkeypatch.setattr(terminal_creation, "server_presence", lambda _path: False)
     monkeypatch.setattr(
-        app_module,
+        terminal_creation,
         "create_session_command",
-        lambda path, name, target, *, plan=None, use_scope=None: scopes.append(plan) or ["true"],
+        lambda _path, _name, _target, *, plan: scopes.append(plan) or ["true"],
     )
     monkeypatch.setattr(
-        app_module, "run_metadata", lambda argv, timeout=5.0: CommandResult(0, "", "")
+        terminal_creation, "run_metadata", lambda _argv: CommandResult(0, "", ""),
     )
-    monkeypatch.setattr(
-        app, "_run_background",
-        lambda work, done, *args: done(_FakeFuture(work()), *args),
-    )
+    for _ in range(2):
+        fixture.controller.start()
+        work, *_ = fixture.pending[0]
+        fixture.complete(value=work())
 
-    app._create_terminal_tab(None)
-    # The session existed, then exited: nothing is running any more.
-    app._create_terminal_tab(None)
-
-    assert scopes == ["scope", "scope"], scopes
-
-
-class _FakeFuture:
-    def __init__(self, value=None, error=None):
-        self._value, self._error = value, error
-
-    def result(self):
-        if self._error:
-            raise self._error
-        return self._value
-
-
-@needs_display
-def test_creation_is_plain_in_both_attempts_without_a_user_manager(tmp_path, monkeypatch):
-    """The same scenario with scoping unavailable: both attempts are plain.
-
-    The point is that the decision is made per creation either way; it must not
-    depend on a latch, and it must not fail the creation when there is no user
-    manager to scope with.
-    """
-    from aterm import app as app_module
-    from aterm.config import save_config
-    from aterm.model import AppState, Group, Project
-    from aterm.tmux import CommandResult
-
-    app = app_module.create_application("/usr/bin/tmux-synthetic")
-    app.tmux_path = "/usr/bin/tmux-synthetic"
-    app.config_path = tmp_path / "aterm" / "config.json"
-    project = Project(id="p_1", name="One", path=str(tmp_path))
-    app.state = AppState(groups=[Group(id="g_1", name="A", projects=[project])])
-    app.state.selected_project_id = project.id
-    save_config(app.config_path, app.state)
-    app.window = object()
-
-    plans = []
-    monkeypatch.setattr(app_module, "systemd_run_available", lambda: False)
-    monkeypatch.setattr(app_module, "server_presence", lambda path: False)
-    monkeypatch.setattr(
-        app_module,
-        "create_session_command",
-        lambda path, name, target, *, plan=None, use_scope=None: plans.append(plan) or ["true"],
-    )
-    monkeypatch.setattr(
-        app_module, "run_metadata", lambda argv, timeout=5.0: CommandResult(0, "", "")
-    )
-    monkeypatch.setattr(
-        app, "_run_background",
-        lambda work, done, *args: done(_FakeFuture(work()), *args),
-    )
-
-    app._create_terminal_tab(None)
-    app._create_terminal_tab(None)
-
-    assert plans == ["plain", "plain"]
-
-
+    assert scopes == [plan, plan]

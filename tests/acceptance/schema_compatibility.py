@@ -31,6 +31,7 @@ RELEASES = (
     ("v0.2.1", 2, "8e294a109fa494e5ade0fe2e446fbee68e2bc03c"),
     ("v0.2.2", 2, "cbaef45f622dc3f637251b53baa86d8797aac54d"),
     ("v0.3.0", 3, "6c28a64b22a09274fff2c0bf1e94fbbc7eb73840"),
+    ("v0.4.0", 4, "043f83ee1b61db05b8abb528f63acce640ea10ac"),
 )
 
 
@@ -43,10 +44,10 @@ def historical_source(root: Path, tag: str, commit: str) -> tuple[Path, str]:
         ["git", "rev-parse", "--verify", "--quiet", f"refs/tags/{tag}^{{commit}}"],
         cwd=REPO, capture_output=True, text=True, timeout=15,
     )
+    # The older 0.3 review path may use its candidate pin outside a tag build.
     allow_candidate = tag == "v0.3.0" and os.environ.get("GITHUB_REF_TYPE") != "tag"
     if ref.returncode == 1 and allow_candidate:
-        # The pinned candidate supplies schema v3 until the release tag is available.
-        label = "0.3.0 candidate"
+        label = f"{tag[1:]} candidate"
     elif ref.returncode == 0 and ref.stdout.strip() == commit:
         label = tag
     else:

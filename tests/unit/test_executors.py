@@ -1,81 +1,74 @@
-"""tmux work keeps its own executor, so a slow file read cannot starve it (STB-06).
-
-The rest of SESS-03: one two-worker pool used to serve tmux metadata, directory
-scans and viewer reads. Two blocked reads - a stale mount, a huge file - then
-delayed every creation, close and reconnection behind them.
-"""
+"""Keep session work responsive when filesystem operations stall."""
 
 from __future__ import annotations
 
 import threading
-import time
+from queue import Queue
 
-import gi
+import pytest
 
-gi.require_version("Gtk", "3.0")
-gi.require_version("Vte", "2.91")
-
-
-from display_marker import needs_display
-
-from aterm.app import create_application
+from aterm.background_work import BackgroundWork
+from aterm.sessions import SessionService
+from tests.waiting import iterate_gtk, wait_until
 
 
-pytestmark = needs_display
+@pytest.fixture
+def work():
+    background = BackgroundWork(SessionService().runner)
+    yield background
+    background.close()
 
 
-def _app():
-    app = create_application("/usr/bin/true")
-    app.tmux_path = "/usr/bin/true"
-    return app
-
-
-def test_the_file_and_tmux_executors_are_separate():
-    app = _app()
-    try:
-        assert app.runner is not app.file_runner
-    finally:
-        app.runner.close()
-        app.file_runner.close()
-
-
-def test_a_saturated_file_executor_does_not_block_tmux_work():
-    """Two reads stuck in the file pool used to hold every tmux call behind them."""
-    app = _app()
+def test_a_saturated_file_executor_does_not_block_tmux_work(work):
+    started = Queue()
     release = threading.Event()
+    file_done = []
+    session_done = []
 
     def stuck():
+        started.put(True)
         release.wait(10)
-        return "done"
 
     try:
-        for _ in range(4):
-            app.file_runner.submit_callable(stuck)
+        scan = work.file_runner.submit_callable(stuck)
+        work.submit_file(stuck, file_done.append)
+        for _ in range(2):
+            started.get(timeout=3)
 
-        started = time.monotonic()
-        future = app.runner.submit_callable(lambda: "tmux ran")
-        assert future.result(timeout=5) == "tmux ran"
-        assert time.monotonic() - started < 2.0
+        work.submit_session(lambda: "tmux ran", session_done.append)
+        assert wait_until(lambda: bool(session_done), timeout=2, iterate=iterate_gtk)
+        assert session_done[0].result() == "tmux ran"
+        assert not scan.done()
+        assert file_done == []
     finally:
         release.set()
-        app.runner.close()
-        app.file_runner.close()
+
+    scan.result(timeout=3)
+    assert wait_until(lambda: bool(file_done), iterate=iterate_gtk)
 
 
-def test_viewer_reads_go_to_the_file_executor(monkeypatch):
-    app = _app()
-    seen = []
+def test_file_result_reaches_the_main_context(work, tmp_path):
+    path = tmp_path / "readme.txt"
+    path.write_text("project contents", encoding="utf-8")
+    main_thread = threading.get_ident()
+    received = []
 
-    class _Future:
-        def add_done_callback(self, _callback):
-            return None
+    def read():
+        return threading.get_ident(), path.read_text(encoding="utf-8")
 
-    monkeypatch.setattr(
-        app.file_runner, "submit_callable", lambda work: seen.append(work) or _Future()
-    )
-    try:
-        app._run_file_background(lambda: "read", lambda *args: None)
-        assert seen, "the viewer read must not share the tmux pool"
-    finally:
-        app.runner.close()
-        app.file_runner.close()
+    def opened(future, opened_path):
+        received.append((future.result(), threading.get_ident(), opened_path))
+
+    work.submit_file(read, opened, path)
+    assert wait_until(lambda: bool(received), iterate=iterate_gtk)
+    (worker_thread, contents), reply_thread, opened_path = received[0]
+    assert worker_thread != main_thread
+    assert reply_thread == main_thread
+    assert (contents, opened_path) == ("project contents", path)
+
+
+def test_closing_the_workers_refuses_new_operations(work):
+    work.close()
+    for submit in (work.submit_session, work.submit_file):
+        with pytest.raises(RuntimeError, match="cannot schedule new futures"):
+            submit(lambda: None, lambda _future: None)

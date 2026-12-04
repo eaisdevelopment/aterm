@@ -1,31 +1,32 @@
-"""A failed config write must not leave tab callbacks on detached objects.
+"""A failed config write must leave existing tab callbacks usable (ARCH-01)."""
 
-`_commit` replaces `AppState` with a deep copy when the write fails, so the
-objects a tab captured when it was built no longer belong to the live state.
-Acting on them reported success while the stored configuration kept the old
-value (ARCH-01).
-"""
+from types import SimpleNamespace
 
 import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Vte", "2.91")
 
+import pytest
 from gi.repository import Gtk
 
-import aterm.app as app_module
+from gui_helpers import make_viewer_controller
+
 from display_marker import needs_display
 
-from aterm.app import create_application
+from aterm import dialogs
 from aterm.config import ConfigError, load_config, save_config
+from aterm.layout_editor import LayoutEditor
 from aterm.model import AppState, Group, Project, Terminal
+from aterm.state import StateStore
+from aterm.terminal_close import TerminalClose
 
 
 pytestmark = needs_display
 
 
 class FakeTab:
-    """A stand-in for a terminal widget; the close path only reads its state."""
+    """A stand-in for a terminal widget with a known ended session."""
 
     def __init__(self):
         self.widget = Gtk.Label(label="tab")
@@ -43,79 +44,75 @@ class FakeTab:
         return None
 
 
-def _app_with_tab(tmp_path):
-    app = create_application()
-    app.config_path = tmp_path / "aterm" / "config.json"
-    terminal = Terminal(id="t_1", name="Terminal 1")
-    project = Project(
-        id="p_1", name="One", path=str(tmp_path), terminals=[terminal]
+@pytest.fixture
+def tab_edit(tmp_path, monkeypatch):
+    config_path = tmp_path / "aterm" / "config.json"
+    terminal = Terminal("t_1", "Terminal 1")
+    project = Project("p_1", "One", str(tmp_path), [terminal])
+    state = AppState([Group("g_1", "A", [project])])
+    store = StateStore(state)
+    save_config(config_path, state)
+    viewers = make_viewer_controller(state)
+    workspace = viewers.workspace
+    writes = 0
+
+    def persist(layout):
+        nonlocal writes
+        writes += 1
+        if writes == 1:
+            raise ConfigError(config_path, "disk full")
+        save_config(config_path, layout)
+
+    editor = LayoutEditor(
+        store, workspace, viewers,
+        persist=persist,
+        window=lambda: None,
+        closing=lambda: False,
+        submit=lambda *_args: pytest.fail("unexpected file work"),
     )
-    app.state = AppState(groups=[Group(id="g_1", name="A", projects=[project])])
-    save_config(app.config_path, app.state)
-    app.navigator.load(app.state)
-    tab = FakeTab()
-    # The callbacks the app really installs: they close over this project and
-    # terminal, exactly as a tab built before a rollback would.
-    app.workspace.add_terminal(
-        project,
-        terminal,
-        tab,
-        on_close=app.close_terminal,
-        on_rename=app._prompt_rename_terminal,
+    close = TerminalClose(
+        store, workspace,
+        persist=persist,
+        window=lambda: None,
+        tmux_path=lambda: None,
+        closing=lambda: False,
+        begin=store.claim_operation,
+        attach=lambda *_args: pytest.fail("unexpected attach"),
+        refresh_overview=lambda: None,
+        submit=lambda *_args: pytest.fail("unexpected session work"),
     )
-    return app, project, terminal, tab
-
-
-def _fail_the_first_save(monkeypatch):
-    real_save = save_config
-    result = {"attempts": 0}
-
-    def flaky_save(path, state):
-        result["attempts"] += 1
-        if result["attempts"] == 1:
-            raise ConfigError(path, "disk full")
-        return real_save(path, state)
-
-    monkeypatch.setattr(app_module, "save_config", flaky_save)
-    # The failure path reports through a modal dialog, which would block here.
-    monkeypatch.setattr(
-        app_module.dialogs, "show_error", lambda *args, **kwargs: None
+    monkeypatch.setattr(dialogs, "show_error", lambda *_args: None)
+    workspace.add_terminal(
+        project, terminal, FakeTab(),
+        on_close=lambda _project, record: close.start(record.id),
     )
-    return result
+    try:
+        yield SimpleNamespace(
+            config_path=config_path, terminal=terminal, workspace=workspace, editor=editor, close=close,
+        )
+    finally:
+        workspace.reset()
+        workspace.destroy()
 
 
-def _stored_names(app):
-    stored = load_config(app.config_path)
-    return [
-        terminal.name
-        for group in stored.groups
-        for project in group.projects
-        for terminal in project.terminals
-    ]
+def _stored_names(config_path):
+    return [terminal.name for terminal in load_config(config_path).groups[0].projects[0].terminals]
 
 
-def test_a_rename_retried_from_the_same_tab_reaches_disk(tmp_path, monkeypatch):
-    app, project, terminal, _tab = _app_with_tab(tmp_path)
-    _fail_the_first_save(monkeypatch)
+def test_a_rename_retried_from_the_same_tab_reaches_disk(tab_edit):
+    terminal = tab_edit.terminal
+    assert tab_edit.editor.rename_terminal(terminal.id, "First") is False
+    assert tab_edit.editor.rename_terminal(terminal.id, "Second") is True
 
-    assert app.rename_terminal(project, terminal, "First") is False
-    assert app.rename_terminal(project, terminal, "Second") is True
-
-    assert _stored_names(app) == ["Second"]
-    assert app.workspace.terminal_label_text("p_1", "t_1") == "Second"
+    assert _stored_names(tab_edit.config_path) == ["Second"]
+    assert tab_edit.workspace.terminal_label_text("p_1", terminal.id) == "Second"
 
 
-def test_a_close_after_a_failed_write_removes_the_entry(tmp_path, monkeypatch):
-    app, project, terminal, _tab = _app_with_tab(tmp_path)
-    _fail_the_first_save(monkeypatch)
-    monkeypatch.setattr(
-        app_module.dialogs, "confirm_close", lambda *args, **kwargs: True
-    )
+def test_a_close_after_a_failed_write_removes_the_entry(tab_edit, monkeypatch):
+    monkeypatch.setattr(dialogs, "confirm_close", lambda *_args, **_kwargs: True)
+    terminal = tab_edit.terminal
+    assert tab_edit.editor.rename_terminal(terminal.id, "First") is False
+    tab_edit.close.start(terminal.id)
 
-    assert app.rename_terminal(project, terminal, "First") is False
-    app.close_terminal(project, terminal)
-
-    # The tab is gone; the stored configuration must not still list it, or a
-    # restart would bring the terminal (and its session) back.
-    assert _stored_names(app) == []
-    assert app.workspace.tab_for("p_1", "t_1") is None
+    assert _stored_names(tab_edit.config_path) == []
+    assert tab_edit.workspace.tab_for("p_1", terminal.id) is None

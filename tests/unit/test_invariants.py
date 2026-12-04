@@ -16,9 +16,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "aterm"
 
-# Modules that own terminals and therefore may start a session; the rest must
-# not import subprocess at all, so a widget can never block on a process.
-SUBPROCESS_ALLOWED = {"tmux.py", "files.py", "deps.py", "config.py", "viewer.py"}
+# The existing command boundaries and the version worker may import subprocess.
+# Widget code schedules work through those boundaries so GTK stays responsive.
+SUBPROCESS_ALLOWED = {"tmux.py", "files.py", "deps.py", "config.py", "viewer.py", "version.py"}
 
 
 def _sources():
@@ -118,11 +118,11 @@ def test_widget_modules_do_not_import_subprocess():
 
 def test_terminal_creation_persists_before_it_runs_anything():
     """verify -> persist -> create -> attach; the order is the invariant."""
-    source = _text(PACKAGE / "app.py")
-    body = source[source.index("    def _create_terminal_tab("):]
+    source = _text(PACKAGE / "terminal_creation.py")
+    body = source[source.index("    def start("):]
     body = body[: body.index("\n    def ", 10)]
     persist = body.index("register_terminal(")
-    background = body.index("self._run_background(")
+    background = body.index("self._submit(")
     assert persist < background, "the identity must be persisted before the worker starts"
 
 
@@ -139,7 +139,7 @@ def test_every_reset_is_guarded_by_the_dirty_viewer_prompt():
     offenders = []
     for path, number in _callers("self.workspace.reset"):
         window = "\n".join(_text(path).splitlines()[max(0, number - 30):number])
-        if "_confirm_dirty_viewers" not in window:
+        if "self.viewers.confirm_dirty(" not in window:
             offenders.append(f"{path.name}:{number}")
     assert offenders == [], offenders
 
@@ -150,10 +150,39 @@ def test_every_viewer_destruction_is_guarded():
     for path, number in _callers("self.workspace.remove_viewer"):
         window = "\n".join(_text(path).splitlines()[max(0, number - 40):number])
         guarded = (
-            "_confirm_dirty_viewers" in window
+            "self.viewers.confirm_dirty(" in window
             or "ask_save_changes" in window
             or "discard_edits" in window
         )
         if not guarded:
             offenders.append(f"{path.name}:{number}")
     assert offenders == [], offenders
+
+
+def test_gui_tests_use_public_application_interfaces():
+    """Keep GTK shell tests at the public application boundary (ARC-06)."""
+    private = re.compile(
+        r"\bapp\s*\.\s*_[a-zA-Z]\w*"
+        r"|\b(?:getattr|setattr|delattr)\(\s*app\s*,\s*['\"]_[a-zA-Z]"
+    )
+    offenders = []
+    for path in sorted((ROOT / "tests").rglob("*.py")):
+        source = _text(path)
+        for match in private.finditer(source):
+            line = source.count("\n", 0, match.start()) + 1
+            offenders.append(f"{path.relative_to(ROOT)}:{line}")
+    assert not offenders, "\n".join(offenders)
+
+
+def test_full_application_is_built_in_at_most_six_unit_test_modules():
+    constructors = {"create_application", "AtermApplication"}
+    modules = []
+    for path in sorted((ROOT / "tests" / "unit").glob("test_*.py")):
+        calls = (
+            ast.unparse(node.func).rsplit(".", 1)[-1]
+            for node in ast.walk(ast.parse(_text(path)))
+            if isinstance(node, ast.Call)
+        )
+        if any(name in constructors for name in calls):
+            modules.append(path.name)
+    assert len(modules) <= 6, modules

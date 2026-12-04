@@ -17,9 +17,12 @@ import aterm.app as app_module
 from aterm.app import create_application
 from aterm import dialogs
 from aterm.config import ConfigError, load_config, resolve_config_path, save_config
-from aterm.model import AppState, Group, OutsideTerminal, Project, Terminal
+from aterm.model import AppState, Group, OutsideTerminal, Project, Terminal, iter_projects
+from aterm.recovery import RecoveryDialog
+from aterm import recovery_controller
 from aterm.sets import save_set
 from aterm.tmux import create_session_argv, resolve_tmux_path
+from tests.waiting import visible_dialog
 
 require_isolated_environment(__file__)
 parser = argparse.ArgumentParser(description=__doc__)
@@ -85,7 +88,7 @@ dialogs.ask_load_layout = lambda *_args: "load"
 
 def opened():
     app.show_terminal_recovery()
-    dialog = app._recovery_dialog
+    dialog = visible_dialog(window, RecoveryDialog)
     check("recovery.visible", dialog is not None and until(dialog.get_mapped))
     check("recovery.loaded", until(lambda: not dialog._busy))
     return dialog
@@ -104,7 +107,7 @@ def activate(button, parent):
 try:
     if phase == "load":
         check("fixture.visible", until(lambda: attached("p_recover", terminal.id)))
-        app.on_load_set(fixtures["empty"], "Empty")
+        app.layouts.request_load(fixtures["empty"], "Empty")
         check("ownership.retained", until(lambda: len(app.state.outside_layout) == 2 and not app.state.groups))
         persisted = load_config(config)
         entry = next(entry for entry in persisted.outside_layout if entry.terminal.id == terminal.id)
@@ -126,19 +129,22 @@ try:
         app.on_add_project = add_project
         activate(dialog._add_project, dialog)
         check("recovery.add-project", until(lambda: app.state.groups and app.state.groups[0].projects)
-              and add_project_calls == [True] and app._recovery_dialog is None)
+              and add_project_calls == [True] and visible_dialog(window, RecoveryDialog) is None)
         # Saved metadata supplies no ownership for a live session.
         notices = []
         dialogs.show_info = lambda _parent, title, detail: notices.append((title, detail))
-        app.on_load_set(fixtures["archive"], "Archive")
+        app.layouts.request_load(fixtures["archive"], "Archive")
         check("ownership.archive-loaded", until(lambda: app.state.groups[0].projects[0].id == "p_archive"))
         project = app.state.groups[0].projects[0]
+        durable = load_config(config)
+        owned = {record.session_name for item in iter_projects(durable) for record in item.terminals}
+        owned.update(item.terminal.session_name for item in durable.outside_layout)
         check("ownership.archive-not-adopted", notices and not project.terminals
-              and adopt.session_name not in app._store.owned_session_names())
+              and adopt.session_name not in owned)
 
         trace = []
-        original_verify = app_module.verify_recovery_session
-        original_attach = app._attach_terminal
+        original_verify = recovery_controller.verify_recovery_session
+        original_attach = app.attachment.attach
         blocked = set()
         def verify(path, identity):
             result = original_verify(path, identity)
@@ -156,9 +162,9 @@ try:
             assert record.session_name in {item.session_name for group in durable.groups for p in group.projects for item in p.terminals}
             trace.append(("attached", record.session_name))
             original_attach(destination, record)
-        app_module.verify_recovery_session = verify
+        recovery_controller.verify_recovery_session = verify
         app_module.save_config = record_write
-        app._attach_terminal = attached_after_write
+        app.attachment.attach = attached_after_write
         dialogs.show_error = lambda *_args: None
 
         for index, record in enumerate((terminal, adopt)):
@@ -182,7 +188,7 @@ try:
             trace.clear()
             activate(dialog._action, dialog)
             check("recovery.failed-write", until(lambda: len(trace) == 2 and not dialog._busy))
-            check("recovery.prior-association", config.read_bytes() == before and app._recovery_dialog is dialog
+            check("recovery.prior-association", config.read_bytes() == before and visible_dialog(window, RecoveryDialog) is dialog
                   and trace == [("verified", record.session_name, True), ("refused", [record.session_name])])
             blocked.clear()
             trace.clear()
@@ -197,7 +203,7 @@ try:
         confirmed = []
         dialogs.confirm = lambda parent, title, detail, button: confirmed.append(detail) or True
         app.on_quit_and_close_sessions()
-        check("bulk.confirmed", until(lambda: app._closing and not window.get_mapped(), 10))
+        check("bulk.confirmed", until(lambda: app.window is None and not window.get_mapped(), 10))
         check("bulk.scope", confirmed and kept.name not in confirmed[0] and decoy.name not in confirmed[0])
         for record in (terminal, adopt):
             check("bulk.visible-ended", query("has-session", "-t", f"={record.session_name}", must_succeed=False).returncode != 0)

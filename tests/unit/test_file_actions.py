@@ -8,16 +8,15 @@ gi.require_version("Vte", "2.91")
 
 import pytest
 
-from gui_helpers import wait_for_listed_file
+from gui_helpers import make_viewer_controller
 from monitor_probe import REASON, host_delivers_monitor_events
-from gi.repository import GLib, Gtk
+from gi.repository import GLib
 
 from display_marker import needs_display
 
-from aterm.app import create_application
-from aterm.config import save_config
-from aterm.model import AppState, Group, Project
-from aterm.viewer import SaveConflictError, read_text_snapshot
+from aterm.model import AppState, Group, Project, Terminal
+from aterm.terminal import TerminalTab
+from aterm.viewer import SaveConflictError
 
 
 def _pump(milliseconds=600):
@@ -34,53 +33,47 @@ monitor_gate = pytest.mark.skipif(
 )
 
 
-def _app(tmp_path):
-    app = create_application()
-    app.config_path = tmp_path / "aterm" / "config.json"
+def _project_layout(tmp_path):
     project_dir = tmp_path / "project"
     project_dir.mkdir()
     project = Project(id="p_1", name="One", path=str(project_dir))
     other = Project(id="p_2", name="Two", path=str(tmp_path / "other"))
     (tmp_path / "other").mkdir()
-    app.state = AppState(
-        groups=[Group(id="g_1", name="A", projects=[project, other])]
+    state = AppState(
+        groups=[Group(id="g_1", name="A", projects=[project, other])],
+        selected_project_id=project.id,
     )
-    save_config(app.config_path, app.state)
-    app.navigator.load(app.state)
-    return app, project
+    return state, project
 
 
 def test_opening_a_file_creates_a_viewer_and_deduplicates(tmp_path):
-    app, project = _app(tmp_path)
+    state, project = _project_layout(tmp_path)
+    viewers = make_viewer_controller(state)
     path = os.path.join(project.path, "readme.txt")
     with open(path, "w", encoding="utf-8") as handle:
         handle.write("hello")
 
-    app.on_project_selected(project.id)
-    app.on_open_file(path)
-    _pump()
+    viewers.open_file(path)
 
-    viewer = app.workspace.tab_for_viewer(project.id, os.path.abspath(path))
+    viewer = viewers.workspace.tab_for_viewer(project.id, os.path.abspath(path))
     assert viewer is not None
     assert viewer.text() == "hello"
-    assert app.workspace.notebook_for(project.id).get_n_pages() == 1
+    assert viewers.workspace.notebook_for(project.id).get_n_pages() == 1
 
-    app.on_open_file(path)
-    _pump(300)
-    assert app.workspace.notebook_for(project.id).get_n_pages() == 1
+    viewers.open_file(path)
+    assert viewers.workspace.notebook_for(project.id).get_n_pages() == 1
 
 
 @monitor_gate
 def test_viewer_reloads_after_an_external_change(tmp_path):
-    app, project = _app(tmp_path)
+    state, project = _project_layout(tmp_path)
+    viewers = make_viewer_controller(state)
     path = os.path.join(project.path, "readme.txt")
     with open(path, "w", encoding="utf-8") as handle:
         handle.write("one")
 
-    app.on_project_selected(project.id)
-    app.on_open_file(path)
-    _pump()
-    viewer = app.workspace.tab_for_viewer(project.id, os.path.abspath(path))
+    viewers.open_file(path)
+    viewer = viewers.workspace.tab_for_viewer(project.id, os.path.abspath(path))
 
     with open(path, "w", encoding="utf-8") as handle:
         handle.write("two")
@@ -89,40 +82,47 @@ def test_viewer_reloads_after_an_external_change(tmp_path):
 
 
 def test_binary_file_opens_an_error_tab_without_crashing(tmp_path):
-    app, project = _app(tmp_path)
+    state, project = _project_layout(tmp_path)
+    viewers = make_viewer_controller(state)
     path = os.path.join(project.path, "binary.bin")
     with open(path, "wb") as handle:
         handle.write(b"a\x00b")
 
-    app.on_project_selected(project.id)
-    app.on_open_file(path)
-    _pump()
+    viewers.open_file(path)
 
-    viewer = app.workspace.tab_for_viewer(project.id, os.path.abspath(path))
+    viewer = viewers.workspace.tab_for_viewer(project.id, os.path.abspath(path))
     assert viewer is not None
     assert viewer.text() == ""
     assert viewer.status_label.get_text()
 
 
 def test_closing_a_viewer_stops_monitoring_and_keeps_terminals(tmp_path):
-    app, project = _app(tmp_path)
+    state, project = _project_layout(tmp_path)
+    viewers = make_viewer_controller(state)
     path = os.path.join(project.path, "readme.txt")
     with open(path, "w", encoding="utf-8") as handle:
         handle.write("one")
 
-    app.on_project_selected(project.id)
-    app.on_open_file(path)
-    _pump()
-    key = os.path.abspath(path)
-    viewer = app.workspace.tab_for_viewer(project.id, key)
+    terminal = Terminal("t_keep", "Keeps running")
+    project.terminals.append(terminal)
+    terminal_tab = TerminalTab(project, terminal, "/usr/bin/true")
+    terminal_tab.show_ended("Fixture terminal")
+    viewers.workspace.add_terminal(project, terminal, terminal_tab, on_close=lambda *_args: None)
 
-    app.close_viewer(project, key)
-    assert app.workspace.tab_for_viewer(project.id, key) is None
+    viewers.open_file(path)
+    key = os.path.abspath(path)
+    viewer = viewers.workspace.tab_for_viewer(project.id, key)
+
+    viewers.close(project, key)
+    assert viewers.workspace.tab_for_viewer(project.id, key) is None
     count = viewer.reload_count
     with open(path, "w", encoding="utf-8") as handle:
         handle.write("two")
     _pump(500)
     assert viewer.reload_count == count
+    assert viewers.workspace.tab_for(project.id, terminal.id) is terminal_tab
+    viewers.workspace.reset()
+    viewers.workspace.destroy()
 
 
 class _Future:
@@ -134,32 +134,41 @@ class _Future:
 
 
 def test_late_file_open_does_not_switch_the_selected_project(tmp_path):
-    app, project = _app(tmp_path)
-    other = app.state.groups[0].projects[1]
-    app.on_project_selected(other.id)
+    state, project = _project_layout(tmp_path)
+    other = state.groups[0].projects[1]
+    pending = []
+    viewers = make_viewer_controller(state, submit=lambda *args: pending.append(args))
     key = os.path.join(project.path, "late.txt")
     Path(key).write_text("late content", encoding="utf-8")
 
-    app._finish_open_file(_Future(read_text_snapshot(key)), project, key)
+    viewers.open_file(key)
+    state.selected_project_id = other.id
+    viewers.workspace.ensure_project(other)
+    viewers.workspace.show_project(other.id)
+    read, completed, *args = pending.pop()
+    completed(_Future(read()), *args)
 
-    assert app.workspace.visible_project_id() == other.id
-    assert app.workspace.tab_for_viewer(project.id, key) is not None
+    assert viewers.workspace.visible_project_id() == other.id
+    assert viewers.workspace.tab_for_viewer(project.id, key) is not None
 
 
 def test_edit_after_atomic_replacement_between_open_and_monitor_is_a_conflict(tmp_path):
-    app, project = _app(tmp_path)
+    state, project = _project_layout(tmp_path)
+    pending = []
+    viewers = make_viewer_controller(state, submit=lambda *args: pending.append(args))
     target = Path(project.path) / "readme.txt"
     target.write_text("disk one", encoding="utf-8")
     key = str(target)
-    snapshot = read_text_snapshot(key)
+    viewers.open_file(key)
+    read, completed, *args = pending.pop()
+    snapshot = read()
     previous = target.stat()
     replacement = tmp_path / "replacement"
     replacement.write_text("disk two", encoding="utf-8")
     os.utime(replacement, ns=(previous.st_atime_ns, previous.st_mtime_ns))
     replacement.replace(target)
-    app.on_project_selected(project.id)
-    app._finish_open_file(_Future(snapshot), project, key)
-    tab = app.workspace.tab_for_viewer(project.id, key)
+    completed(_Future(snapshot), *args)
+    tab = viewers.workspace.tab_for_viewer(project.id, key)
 
     try:
         assert tab.text() == "disk one"
@@ -174,44 +183,36 @@ def test_edit_after_atomic_replacement_between_open_and_monitor_is_a_conflict(tm
         tab.destroy()
 
 
-def test_project_selection_reroots_the_file_tree_and_workspace(tmp_path):
-    app, project = _app(tmp_path)
+def test_old_file_read_cannot_open_or_unqueue_the_same_file_in_a_new_layout(tmp_path):
+    state, project = _project_layout(tmp_path)
+    pending = []
+    viewers = make_viewer_controller(state, submit=lambda *request: pending.append(request))
+    target = Path(project.path) / "readme.txt"
+    target.write_text("old read", encoding="utf-8")
+    key = str(target)
 
-    first = tmp_path / "project" / "first.txt"
-    second = tmp_path / "other" / "second.txt"
-    first.touch()
-    second.touch()
+    try:
+        viewers.open_file(key)
+        first_read, first_done, *first_args = pending.pop()
+        old_snapshot = first_read()
+        viewers.clear_pending()
+        viewers.workspace.reset()
+        replacement = Project(project.id, "Restored project", project.path)
+        state.groups[0].projects[0] = replacement
+        target.write_text("new read", encoding="utf-8")
 
-    app.on_project_selected("p_1")
-    assert wait_for_listed_file(app, str(first))
-    assert app.workspace.visible_project_id() == "p_1"
+        viewers.open_file(key)
+        current_read, current_done, *current_args = pending.pop()
+        first_done(_Future(old_snapshot), *first_args)
 
-    app.on_project_selected("p_2")
-    assert wait_for_listed_file(app, str(second))
-    assert app.workspace.visible_project_id() == "p_2"
+        assert viewers.workspace.tab_for_viewer(project.id, key) is None
+        viewers.open_file(key)
+        assert not pending, "the old result must not remove the current request"
+        current_done(_Future(current_read()), *current_args)
 
-
-def test_refresh_file_tree_reroots_only_with_a_selected_project(tmp_path):
-    app, project = _app(tmp_path)
-    app.on_project_selected(project.id)
-    calls = []
-    app.file_tree.set_root = lambda path: calls.append(path)
-
-    app.refresh_file_tree()
-    assert calls == [project.path]
-
-    app.on_project_selected(None)
-    calls.clear()
-    app.refresh_file_tree()
-    assert calls == []
-
-
-def test_refresh_button_tracks_project_selection(tmp_path):
-    app, project = _app(tmp_path)
-    app.refresh_files_button = Gtk.Button()
-
-    app.on_project_selected(None)
-    assert not app.refresh_files_button.get_sensitive()
-
-    app.on_project_selected(project.id)
-    assert app.refresh_files_button.get_sensitive()
+        viewer = viewers.workspace.tab_for_viewer(project.id, key)
+        assert viewer.text() == "new read"
+        assert viewers.workspace.ensure_project(replacement).project is replacement
+    finally:
+        viewers.workspace.reset()
+        viewers.workspace.destroy()

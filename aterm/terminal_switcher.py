@@ -8,9 +8,92 @@ from dataclasses import replace
 from gi.repository import Gdk, Gtk, Pango
 
 from aterm.accessibility import announce
-from aterm.state import TerminalState
-from aterm.switcher_rows import SwitcherRow, filter_rows
+from aterm.navigator import Navigator
+from aterm.state import StateStore, TerminalState
+from aterm.switcher_rows import SwitcherRow, build_rows, filter_rows
 from aterm.terminal_status import state_name
+from aterm.workspace import Workspace
+
+
+class SwitcherController:
+    """Own the chooser and validate the original tab before revealing it."""
+
+    def __init__(
+        self,
+        store: StateStore,
+        workspace: Workspace,
+        navigator: Navigator,
+        *,
+        window: Callable[[], Gtk.Window | None],
+        closing: Callable[[], bool],
+    ) -> None:
+        self._store = store
+        self._workspace = workspace
+        self._navigator = navigator
+        self._window = window
+        self._closing = closing
+        self._dialog: TerminalSwitcher | None = None
+
+    def show(self) -> None:
+        window = self._window()
+        if window is None or self._closing():
+            return
+        if self._dialog is not None:
+            self._dialog.present()
+            return
+
+        previous_focus = window.get_focus()
+        previous_project = self._store.layout.selected_project_id
+        generation = self._store.generation
+        targets = {}
+        self._workspace.suspend_automatic_focus()
+
+        def remember_tab(project_id: str, terminal_id: str) -> bool:
+            tab = self._workspace.tab_for(project_id, terminal_id)
+            if tab is None:
+                return False
+            targets[project_id, terminal_id] = tab
+            return True
+
+        def open_terminal(project_id: str, terminal_id: str) -> bool:
+            if self._closing() or generation != self._store.generation:
+                return False
+            terminal = self._store.terminal(terminal_id)
+            if terminal is None or terminal[0].id != project_id:
+                return False
+            expected = targets.get((project_id, terminal_id))
+            if expected is None or self._workspace.tab_for(project_id, terminal_id) is not expected:
+                return False
+            return self._navigator.select_project(project_id) and self._workspace.show_terminal(
+                project_id, terminal_id
+            )
+
+        def restore_focus(closed: TerminalSwitcher) -> None:
+            self._dialog = None
+            self._workspace.resume_automatic_focus()
+            if closed.switched or self._closing() or self._window() is not window:
+                return
+            if (previous_focus is not None and previous_focus.get_mapped()
+                    and previous_focus.get_toplevel() is window):
+                previous_focus.grab_focus()
+            elif self._workspace.grid_active():
+                self._workspace.focus_grid_available()
+            elif previous_project is not None and self._navigator.select_project(previous_project):
+                self._workspace.show_project(previous_project)
+            else:
+                self._navigator.view.grab_focus()
+
+        dialog = TerminalSwitcher(window, open_terminal)
+        self._dialog = dialog
+        dialog.connect("destroy", restore_focus)
+        dialog.show_rows(build_rows(self._store.layout, self._store.terminal_states, remember_tab))
+        dialog.show_all()
+        dialog.focus_filter()
+        dialog.present()
+
+    def state_changed(self, terminal_id: str, state: TerminalState) -> None:
+        if self._dialog is not None:
+            self._dialog.update_state(terminal_id, state)
 
 
 class TerminalSwitcher(Gtk.Dialog):

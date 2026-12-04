@@ -138,14 +138,14 @@ def test_no_terminal_is_created_while_the_grid_is_shown(tmp_path, monkeypatch):
     app.show_group_grid(group.id)
     created = []
     monkeypatch.setattr(
-        "aterm.app.register_terminal",
+        "aterm.terminal_creation.register_terminal",
         lambda *args, **kwargs: created.append(True),
     )
     # Nothing beyond the guard may run: this test asks only whether creation
     # was attempted at all.
-    monkeypatch.setattr(app, "_run_background", lambda *args, **kwargs: None)
+    monkeypatch.setattr(app.work, "submit_session", lambda *args, **kwargs: None)
 
-    app._create_terminal_tab(None)
+    app.on_add_terminal()
 
     assert created == []
     assert len(project.terminals) == 0
@@ -172,14 +172,16 @@ class _Future:
 
 def test_a_creation_finishing_during_a_grid_leaves_add_insensitive(tmp_path, monkeypatch):
     """The completion path set sensitivity directly and forgot the grid."""
-    from aterm.model import Terminal
+    app, group, _project = _built(tmp_path)
+    app.tmux_path = "/usr/bin/true"
+    pending = []
+    monkeypatch.setattr(app.work, "submit_session", lambda *job: pending.append(job))
+    monkeypatch.setattr(app.attachment, "attach", lambda *args, **kwargs: None)
+    app.on_add_terminal()
+    _work, done, *args = pending.pop(0)
 
-    app, group, project = _built(tmp_path)
     app.show_group_grid(group.id)
-    monkeypatch.setattr(app, "_attach_terminal", lambda *args, **kwargs: None)
-    terminal = Terminal(id="t_9", name="T9")
-
-    app._finish_terminal_creation(_Future(value=terminal), project, terminal)
+    done(_Future(), *args)
 
     assert app.add_terminal_button.get_sensitive() is False
 

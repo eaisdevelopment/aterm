@@ -1,116 +1,83 @@
-import gi
+"""The GUI persists before the worker creates anything."""
 
-gi.require_version("Gtk", "3.0")
-gi.require_version("Vte", "2.91")
+import pytest
 
+from creation_helpers import CreationFixture
 
-from display_marker import needs_display
-
-from aterm import dialogs
-from aterm.app import create_application
-from aterm.config import load_config, save_config
-from aterm.model import AppState, Group, Project
-
-
-pytestmark = needs_display
+from aterm.config import ConfigError
+from aterm.model import Terminal
+from aterm.sessions import TerminalCreationError
+from aterm import terminal_creation
+from aterm.tmux import CommandResult
+from aterm.terminal_creation import next_terminal_name
 
 
-class _Future:
-    def __init__(self, value=None, error=None):
-        self._value, self._error = value, error
+def test_the_terminal_is_persisted_before_any_worker_runs(tmp_path):
+    fixture = CreationFixture(tmp_path)
+    fixture.controller.start()
 
-    def result(self):
-        if self._error:
-            raise self._error
-        return self._value
-
-
-class _Result:
-    def __init__(self, returncode=0, stderr=""):
-        self.returncode = returncode
-        self.stderr = stderr
-        self.stdout = ""
-
-
-def _app(tmp_path):
-    app = create_application("/usr/bin/true")
-    app.tmux_path = "/usr/bin/true"
-    app.config_path = tmp_path / "aterm" / "config.json"
-    project = Project(id="p_1", name="One", path=str(tmp_path))
-    app.state = AppState(groups=[Group(id="g_1", name="A", projects=[project])])
-    app.state.selected_project_id = project.id
-    save_config(app.config_path, app.state)
-    app.window = object()  # only used as a dialog parent, which the tests stub
-    return app, project
-
-
-def test_the_terminal_is_persisted_before_any_worker_runs(tmp_path, monkeypatch):
-    app, project = _app(tmp_path)
-    scheduled = []
-    monkeypatch.setattr(
-        app, "_run_background", lambda work, done, *args: scheduled.append(work)
-    )
-
-    app._create_terminal_tab(None)
-
-    saved = load_config(app.config_path).groups[0].projects[0].terminals
-    assert [t.session_name for t in saved] == [t.session_name for t in project.terminals]
-    assert saved, "the identity must be on disk before the session is attempted"
-    assert len(scheduled) == 1, "exactly one worker is scheduled"
+    saved = fixture.saved_ids()
+    assert saved == [terminal.id for terminal in fixture.project.terminals]
+    assert saved
+    assert len(fixture.pending) == 1
 
 
 def test_the_worker_creates_the_session_without_saving(tmp_path, monkeypatch):
-    app, project = _app(tmp_path)
-    scheduled = []
-    monkeypatch.setattr(
-        app, "_run_background", lambda work, done, *args: scheduled.append(work)
-    )
-    app._create_terminal_tab(None)
+    fixture = CreationFixture(tmp_path)
+    fixture.controller.start()
     saves = []
-    monkeypatch.setattr(
-        "aterm.app.save_config",
-        lambda path, state: saves.append("save"),
-    )
+    monkeypatch.setattr(fixture, "persist", lambda state: saves.append(state))
     calls = []
     monkeypatch.setattr(
-        "aterm.app.run_metadata",
-        lambda argv: calls.append(argv) or _Result(0),
+        terminal_creation, "run_metadata", lambda argv: calls.append(argv) or CommandResult(0, "", ""),
     )
 
-    scheduled[0]()
+    work, *_ = fixture.pending[0]
+    work()
 
-    assert saves == [], "the worker must not persist state"
-    assert any("new-session" in " ".join(argv) for argv in calls)
-    assert any("has-session" in " ".join(argv) for argv in calls)
+    assert saves == []
+    assert any("new-session" in argv for argv in calls)
+    assert any("has-session" in argv for argv in calls)
 
 
 def test_a_failed_session_removes_the_persisted_terminal(tmp_path, monkeypatch):
-    app, project = _app(tmp_path)
-    scheduled = []
-    monkeypatch.setattr(
-        app, "_run_background", lambda work, done, *args: scheduled.append((work, done, args))
-    )
-    errors = []
-    monkeypatch.setattr(
-        dialogs, "show_error", lambda parent, title, detail: errors.append(title)
-    )
-    app._create_terminal_tab(None)
-    work, done, _args = scheduled.pop(0)
-    monkeypatch.setattr("aterm.app.run_metadata", lambda argv: _Result(1, "boom"))
+    fixture = CreationFixture(tmp_path)
+    fixture.controller.start()
+    monkeypatch.setattr(terminal_creation, "run_metadata", lambda argv: CommandResult(1, "", "boom"))
+    work, *_ = fixture.pending[0]
 
-    failure = None
-    try:
+    with pytest.raises(TerminalCreationError) as failure:
         work()
-    except Exception as exc:  # noqa: BLE001
-        failure = exc
-    done(_Future(error=failure), project, project.terminals[0])
 
-    # Since STB-07 a failure is not proof of absence: the completion asks the
-    # server. Only an exact miss removes the record, which is what this test
-    # now pins - the old assertion assumed every exception cleaned the config.
-    probe_work, probe_done, probe_args = scheduled.pop(0)
-    probe_done(_Future(_Result(1, "can't find session: aterm_t_x")), *probe_args)
+    fixture.complete(error=failure.value)
+    assert fixture.saved_ids()
+    fixture.complete(value=CommandResult(1, "", "can't find session: aterm_t_x"))
 
-    assert project.terminals == []
-    assert load_config(app.config_path).groups[0].projects[0].terminals == []
-    assert errors, "the failure must be reported"
+    assert fixture.project.terminals == []
+    assert fixture.saved_ids() == []
+    assert fixture.errors
+
+
+def test_a_failed_save_never_schedules_creation(tmp_path, monkeypatch):
+    fixture = CreationFixture(tmp_path)
+
+    def fail_save(_layout):
+        raise ConfigError(fixture.config_path, "disk full")
+
+    monkeypatch.setattr(fixture, "persist", fail_save)
+    fixture.controller.start()
+
+    assert fixture.project.terminals == []
+    assert fixture.saved_ids() == []
+    assert fixture.pending == []
+    assert not fixture.controller.busy
+    assert fixture.errors[0][0] == "Could not create terminal"
+
+
+def test_next_terminal_name_fills_the_first_gap(tmp_path):
+    fixture = CreationFixture(tmp_path)
+    fixture.project.terminals.extend([
+        Terminal("t_1", "Terminal 1"),
+        Terminal("t_3", "Terminal 3"),
+    ])
+    assert next_terminal_name(fixture.project) == "Terminal 2"

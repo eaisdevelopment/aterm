@@ -1,51 +1,71 @@
+from unittest.mock import Mock
+
 import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Vte", "2.91")
 
+import pytest
 
 from display_marker import needs_display
 
 from aterm import dialogs
-from aterm.app import create_application
 from aterm.config import load_config, save_config
+from aterm.layout_editor import LayoutEditor
 from aterm.model import AppState, Group, Project
+from aterm.navigator import Navigator
+from aterm.state import StateStore
 
 
 pytestmark = needs_display
 
 
-def _app(tmp_path, *, empty_group=True):
-    app = create_application()
-    app.config_path = tmp_path / "aterm" / "config.json"
+@pytest.fixture
+def layout(tmp_path):
+    config_path = tmp_path / "aterm" / "config.json"
     project = Project(id="p_1", name="One", path=str(tmp_path / "one"))
     (tmp_path / "one").mkdir()
-    groups = [Group(id="g_1", name="A", projects=[project])]
-    if empty_group:
-        groups.append(Group(id="g_2", name="banana", projects=[]))
-    app.state = AppState(groups=groups)
-    save_config(app.config_path, app.state)
-    app.navigator.load(app.state)
-    return app
+    state = AppState(
+        groups=[
+            Group(id="g_1", name="A", projects=[project]),
+            Group(id="g_2", name="banana"),
+        ]
+    )
+    save_config(config_path, state)
+    navigator = Navigator(lambda _project_id: None)
+    navigator.load(state)
+    editor = LayoutEditor(
+        StateStore(state, on_layout_change=lambda _selected: navigator.load(state)),
+        Mock(),
+        Mock(),
+        persist=lambda layout: save_config(config_path, layout),
+        window=lambda: None,
+        closing=lambda: False,
+        submit=lambda *_args: pytest.fail("unexpected file work"),
+    )
+    try:
+        yield editor, state, config_path, navigator
+    finally:
+        navigator.destroy()
 
 
 def test_deleting_an_empty_group_removes_it_from_config_and_navigator(
-    tmp_path, monkeypatch
+    layout, monkeypatch
 ):
-    app = _app(tmp_path)
+    editor, state, config_path, navigator = layout
     monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: True)
 
-    assert app.delete_group("g_2") is True
+    assert editor.delete_group("g_2") is True
 
-    assert [g.name for g in app.state.groups] == ["A"]
-    reloaded = load_config(app.config_path)
+    assert [g.name for g in state.groups] == ["A"]
+    reloaded = load_config(config_path)
     assert [g.name for g in reloaded.groups] == ["A"]
-    rows = [row[2] for row in app.navigator.store]
+    rows = [row[2] for row in navigator.store]
     assert "banana" not in rows
 
 
-def test_deleting_a_group_with_projects_is_refused(tmp_path, monkeypatch):
-    app = _app(tmp_path)
+def test_deleting_a_group_with_projects_is_refused(layout, monkeypatch):
+    editor, state, _config_path, _navigator = layout
     errors = []
     monkeypatch.setattr(
         dialogs,
@@ -54,25 +74,25 @@ def test_deleting_a_group_with_projects_is_refused(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: True)
 
-    assert app.delete_group("g_1") is False
+    assert editor.delete_group("g_1") is False
 
-    assert [g.name for g in app.state.groups] == ["A", "banana"]
+    assert [g.name for g in state.groups] == ["A", "banana"]
     assert errors and "not empty" in errors[0][0].lower()
 
 
-def test_cancelling_the_confirmation_keeps_the_group(tmp_path, monkeypatch):
-    app = _app(tmp_path)
+def test_cancelling_the_confirmation_keeps_the_group(layout, monkeypatch):
+    editor, state, config_path, _navigator = layout
     monkeypatch.setattr(dialogs, "confirm", lambda *a, **k: False)
 
-    assert app.delete_group("g_2") is False
+    assert editor.delete_group("g_2") is False
 
-    assert [g.name for g in app.state.groups] == ["A", "banana"]
-    assert [g.name for g in load_config(app.config_path).groups] == ["A", "banana"]
+    assert [g.name for g in state.groups] == ["A", "banana"]
+    assert [g.name for g in load_config(config_path).groups] == ["A", "banana"]
 
 
-def test_deleting_an_unknown_group_changes_nothing(tmp_path):
-    app = _app(tmp_path)
+def test_deleting_an_unknown_group_changes_nothing(layout):
+    editor, state, _config_path, _navigator = layout
 
-    assert app.delete_group("g_missing") is False
+    assert editor.delete_group("g_missing") is False
 
-    assert [g.name for g in app.state.groups] == ["A", "banana"]
+    assert [g.name for g in state.groups] == ["A", "banana"]

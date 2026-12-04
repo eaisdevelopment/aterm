@@ -1,5 +1,6 @@
 import os
 import stat
+from concurrent.futures import Future
 
 import gi
 
@@ -9,20 +10,20 @@ gi.require_version("Vte", "2.91")
 import pytest
 from gi.repository import Gio, GLib, Gtk
 
-from gui_helpers import build_test_window
-from tests.waiting import iterate_gtk, wait_until
-
+from gui_helpers import build_test_window, wait_for_listed_file
 from display_marker import needs_display
+
+from tests.waiting import iterate_gtk, wait_until
 
 from aterm import dialogs
 from aterm.app import (
     APP_ID,
     CONFIG_RECOVERY_URL,
     create_application,
-    next_terminal_name,
 )
-from aterm.config import save_config
+from aterm.config import load_config, save_config
 from aterm.model import AppState, Group, OutsideTerminal, Project, Terminal
+from aterm.sets import save_set
 from aterm.viewer import ViewerTab
 
 
@@ -233,7 +234,85 @@ def test_selecting_a_project_shows_it_and_enables_new_terminal():
     window.destroy()
 
 
-def test_window_destroy_disconnects_tabs_without_killing_sessions():
+def test_project_selection_and_refresh_use_the_selected_file_root(tmp_path, monkeypatch):
+    app = create_application()
+    app.config_path = tmp_path / "config.json"
+    first_dir = tmp_path / "first"
+    second_dir = tmp_path / "second"
+    first_dir.mkdir()
+    second_dir.mkdir()
+    first = first_dir / "first.txt"
+    second = second_dir / "second.txt"
+    first.touch()
+    second.touch()
+    app.state = AppState([Group("g_files", "Work", [
+        Project("p_first", "First", str(first_dir)),
+        Project("p_second", "Second", str(second_dir)),
+    ])])
+    window = build_test_window(app)
+    app.window = window
+    app.navigator.load(app.state)
+    try:
+        assert not app.refresh_files_button.get_sensitive()
+        app.navigator.select_project("p_first")
+        assert wait_for_listed_file(app, str(first))
+        assert app.workspace.visible_project_id() == "p_first"
+        assert app.refresh_files_button.get_sensitive()
+
+        app.navigator.select_project("p_second")
+        assert wait_for_listed_file(app, str(second))
+        assert app.workspace.visible_project_id() == "p_second"
+
+        new_file = second_dir / "after-refresh.txt"
+        new_file.touch()
+        app.refresh_files_button.clicked()
+        assert wait_for_listed_file(app, str(new_file))
+        assert app.workspace.visible_project_id() == "p_second"
+
+        app.on_project_selected(None)
+        assert not app.refresh_files_button.get_sensitive()
+        roots = []
+        monkeypatch.setattr(app.file_tree, "set_root", roots.append)
+        app.refresh_file_tree()
+        assert roots == []
+    finally:
+        window.destroy()
+
+
+def test_add_project_button_checks_directory_and_selects_saved_project(tmp_path, monkeypatch):
+    app = create_application()
+    app.config_path = tmp_path / "config.json"
+    directory = tmp_path / "workspace"
+    directory.mkdir()
+
+    class Chooser:
+        def run(self):
+            return Gtk.ResponseType.ACCEPT
+
+        def get_filename(self):
+            return str(directory)
+
+        def destroy(self):
+            pass
+
+    monkeypatch.setattr(Gtk, "FileChooserNative", lambda **_options: Chooser())
+    window = build_test_window(app)
+    app.window = window
+    try:
+        app.add_project_button.clicked()
+        assert wait_until(
+            lambda: app.workspace.visible_project_id() is not None,
+            timeout=3,
+            iterate=iterate_gtk,
+        )
+        project = load_config(app.config_path).groups[0].projects[0]
+        assert project.path == str(directory)
+        assert app.workspace.visible_project_id() == project.id
+    finally:
+        window.destroy()
+
+
+def test_window_destroy_disconnects_tabs_without_killing_sessions(tmp_path, monkeypatch):
     class FakeTab:
         def __init__(self):
             self.widget = Gtk.Label(label="terminal")
@@ -249,29 +328,174 @@ def test_window_destroy_disconnects_tabs_without_killing_sessions():
             self.disconnected += 1
 
     app = create_application()
-    project = Project(id="p_1", name="One", path="/tmp/one")
+    app.config_path = tmp_path / "config.json"
+    window = Gtk.Window()
+    window.add(app.workspace)
+    monkeypatch.setattr("aterm.app.build_window", lambda _app: window)
+    app.do_activate()
+    project = Project(id="p_1", name="One", path=str(tmp_path))
     terminal = Terminal(id="t_1", name="Terminal 1")
     tab = FakeTab()
     app.workspace.add_terminal(
         project, terminal, tab, on_close=lambda *_: None
     )
 
-    app._on_window_destroyed()
-
-    assert tab.disconnected == 1
-
-
-def test_next_terminal_name_fills_the_first_gap():
-    project = Project(
-        id="p_1",
-        name="One",
-        path="/tmp/one",
-        terminals=[
-            Terminal(id="t_1", name="Terminal 1"),
-            Terminal(id="t_2", name="Terminal 3"),
-        ],
+    effects = []
+    monkeypatch.setattr(
+        "aterm.tmux.subprocess.run", lambda *args, **kwargs: effects.append(("tmux", args)),
     )
-    assert next_terminal_name(project) == "Terminal 2"
+    monkeypatch.setattr("aterm.app.save_config", lambda *args: effects.append(("save", args)))
+
+    window.destroy()
+
+    assert app.window is None
+    assert tab.disconnected == 1
+    assert not effects
+
+
+def test_creation_timeout_shows_a_retryable_tab(tmp_path, monkeypatch):
+    from aterm.tmux import TmuxError
+
+    app = create_application("/usr/bin/true")
+    app.config_path = tmp_path / "config.json"
+    project = Project("p_create", "Creation", str(tmp_path))
+    app.state = AppState([Group("g_create", "Work", [project])], project.id)
+    window = build_test_window(app)
+    app.window = window
+    app.navigator.load(app.state)
+    app.on_project_selected(project.id)
+    errors = []
+
+    def timeout(_work):
+        future = Future()
+        future.set_exception(TmuxError("timed out"))
+        return future
+
+    monkeypatch.setattr(app.runner, "submit_callable", timeout)
+    monkeypatch.setattr(dialogs, "show_error", lambda *args: errors.append(args))
+    try:
+        app.add_terminal_button.clicked()
+        terminal = project.terminals[0]
+        assert wait_until(
+            lambda: app.workspace.tab_for(project.id, terminal.id) is not None,
+            timeout=3,
+            iterate=iterate_gtk,
+        )
+        tab = app.workspace.tab_for(project.id, terminal.id)
+        assert tab.state() == "unknown"
+        assert tab.reattach_visible()
+        assert errors
+    finally:
+        window.destroy()
+
+
+def test_create_close_and_load_share_the_lifecycle_slot(tmp_path, monkeypatch):
+    from aterm.tmux import CommandResult, Discovery
+
+    app = create_application("/usr/bin/true")
+    app.config_path = tmp_path / "config.json"
+    saved_terminal = Terminal("t_saved", "Saved terminal")
+    first = Project("p_first", "First", str(tmp_path), [saved_terminal])
+    app.state = AppState([Group("g_first", "Current", [first])], first.id)
+    window = build_test_window(app)
+    app.window = window
+    app.navigator.load(app.state)
+    app.navigator.select_project(first.id)
+    jobs = []
+    errors = []
+    attached = []
+    ended = []
+    monkeypatch.setattr(app.work, "submit_session", lambda *job: jobs.append(job))
+    monkeypatch.setattr(dialogs, "confirm_close", lambda *args, **kwargs: True)
+    monkeypatch.setattr(dialogs, "show_error", lambda _window, *message: errors.append(message))
+    monkeypatch.setattr(app.attachment, "attach", lambda _project, record, **_: attached.append(record.id))
+    monkeypatch.setattr(
+        app.attachment, "show_ended", lambda _project, record, _reason, **_: ended.append(record.id)
+    )
+
+    def finish(job, value=None):
+        _work, done, *args = job
+        future = Future()
+        future.set_result(value)
+        done(future, *args)
+
+    destination = Project("p_saved", "Saved", str(tmp_path), [saved_terminal])
+    layout = save_set(app.config_path, "Other", AppState([Group("g_saved", "Other", [destination])]))
+    try:
+        app.add_terminal_button.clicked()
+        saved, first_terminal = first.terminals
+        assert saved is saved_terminal
+        finish(jobs.pop(0))
+        assert attached == [first_terminal.id]
+
+        app.close_terminal(first, first_terminal)
+        finish(jobs.pop(0), ["bash"])
+        assert len(jobs) == 1
+        assert not app.layouts.load(layout.id)
+        assert "closing a terminal" in errors[0][1]
+        assert load_config(app.config_path).groups[0].projects[0].id == first.id
+
+        finish(jobs.pop(0), CommandResult(0, "", ""))
+        assert first.terminals == [saved_terminal]
+        app.reconciliation.start()
+        old_discovery = jobs.pop(0)
+
+        assert app.layouts.load(layout.id)
+        assert load_config(app.config_path).groups[0].projects[0].id == destination.id
+        finish(old_discovery, Discovery(False, {}))
+        assert not ended
+
+        finish(jobs.pop(0), Discovery(False, {}))
+        assert ended == [saved_terminal.id]
+        assert app.navigator.select_project(destination.id)
+        app.add_terminal_button.clicked()
+        finish(jobs.pop(0))
+        terminals = load_config(app.config_path).groups[0].projects[0].terminals
+        assert [record.id for record in terminals] == [saved_terminal.id, attached[-1]]
+        assert len(attached) == 2
+        assert not jobs
+        assert len(errors) == 1
+    finally:
+        window.destroy()
+        app.work.close()
+
+
+def test_discovery_retry_recovers_without_blocking_the_window(tmp_path, monkeypatch):
+    from aterm.tmux import Discovery
+
+    app = create_application("/usr/bin/true")
+    app.config_path = tmp_path / "config.json"
+    terminal = Terminal("t_retry", "Retry")
+    project = Project("p_retry", "Discovery", str(tmp_path), [terminal])
+    app.state = AppState([Group("g_retry", "Work", [project])], project.id)
+    window = build_test_window(app)
+    app.window = window
+    errors = []
+    results = iter([Discovery(False, {}, error="tmux is unreachable"), Discovery(False, {})])
+
+    def discover(_work):
+        future = Future()
+        future.set_result(next(results))
+        return future
+
+    monkeypatch.setattr(app.runner, "submit_callable", discover)
+    monkeypatch.setattr(dialogs, "show_error", lambda *args: errors.append(args))
+    try:
+        app.reconciliation.start()
+        assert wait_until(lambda: app.info_bar is not None, timeout=3, iterate=iterate_gtk)
+        assert app.info_bar.get_visible()
+        tab = app.workspace.tab_for(project.id, terminal.id)
+        assert tab.state() == "unknown"
+        assert tab.reattach_visible()
+        assert not errors
+
+        app.info_bar.emit("response", Gtk.ResponseType.OK)
+        assert wait_until(lambda: app.info_bar is None, timeout=3, iterate=iterate_gtk)
+        assert app.workspace.tab_for(project.id, terminal.id) is tab
+        assert tab.state() == "ended"
+        assert not errors
+    finally:
+        window.destroy()
 
 
 def test_navigator_pane_reserves_room_for_several_projects():
@@ -318,5 +542,96 @@ def test_the_left_panes_share_the_height_equally():
             and abs(top.get_allocated_height() - bottom.get_allocated_height()) <= 40,
             iterate=iterate_gtk,
         ), f"pane heights were {top.get_allocated_height()} and {bottom.get_allocated_height()}"
+    finally:
+        window.destroy()
+
+
+def test_file_menu_loads_readable_layout_and_disables_unreadable_one(
+    tmp_path, monkeypatch, write_non_utf8_layout,
+):
+    app = create_application()
+    app.config_path = tmp_path / "aterm" / "config.json"
+    current = Project("p_current", "Current", str(tmp_path))
+    app.state = AppState([Group("g_1", "Group", [current])])
+    app.navigator.load(app.state)
+    target = AppState([Group("g_1", "Group", [Project("p_good", "Good", str(tmp_path))])])
+    saved = save_set(app.config_path, "Good", target)
+    write_non_utf8_layout(saved.path.parent / "set_ffffffffffffffff.json")
+    window = build_test_window(app)
+    try:
+        app.navigator.select_project(current.id)
+        file_menu = app.menu_bar.get_children()[0].get_submenu()
+        load_item = next(item for item in file_menu.get_children() if item.get_label() == "Load Layout")
+        entries = {item.get_label(): item for item in load_item.get_submenu().get_children()}
+        broken = entries["set_ffffffffffffffff (unreadable)"]
+        assert not broken.get_sensitive()
+        assert "could not be read" in (broken.get_tooltip_text() or "")
+
+        monkeypatch.setattr(dialogs, "ask_load_layout", lambda *_: "load")
+        good = entries["Good"]
+        assert good.get_sensitive()
+        good.activate()
+
+        assert app.state == target
+        assert load_config(app.config_path) == target
+        assert app.workspace.visible_project_id() is None
+        app.navigator.select_project("p_good")
+        assert app.workspace.visible_project_id() == "p_good"
+    finally:
+        window.destroy()
+
+
+def test_discovery_of_absent_server_builds_ended_tabs_with_no_project_selected(tmp_path):
+    from aterm.tmux import Discovery
+
+    app = create_application("/usr/bin/true")
+    app.config_path = tmp_path / "config.json"
+    first = Project("p_a", "One", str(tmp_path), [Terminal("t_a", "Alpha")])
+    second = Project("p_b", "Two", str(tmp_path), [Terminal("t_b", "Beta")])
+    app.state = AppState([Group("g_a", "Work", [first, second])])
+    window = build_test_window(app)
+    app.window = window
+    try:
+        app.reconciliation.reconcile(Discovery(False, {}))
+
+        for project in (first, second):
+            tab = app.workspace.tab_for(project.id, project.terminals[0].id)
+            assert tab.state() == "ended"
+            assert "not recovered" in tab.status_text()
+        assert app.workspace.visible_project_id() is None
+    finally:
+        window.destroy()
+
+
+def test_reconnect_announces_once_after_attachment_finishes(tmp_path, monkeypatch):
+    from aterm.state import TerminalState
+    from aterm.tmux import Discovery
+
+    app = create_application("/usr/bin/true")
+    app.config_path = tmp_path / "config.json"
+    project = Project("p_notice", "Work", str(tmp_path), [
+        Terminal("t_a", "Alpha"), Terminal("t_b", "Beta"),
+    ])
+    app.state = AppState([Group("g_notice", "Work", [project])])
+    window = build_test_window(app)
+    app.window = window
+    messages = []
+
+    def record_announcement(widget, message):
+        if widget is window:
+            messages.append(message)
+
+    monkeypatch.setattr("aterm.app.announce", record_announcement)
+    monkeypatch.setattr("aterm.terminal_attachment.TerminalTab.attach", lambda self: None)
+    try:
+        app.reconciliation.reconcile(Discovery(True, {"aterm_t_a": False}))
+        iterate_gtk()
+        assert messages == []
+        tab = app.workspace.tab_for(project.id, "t_a")
+        tab.on_state_changed(TerminalState.ATTACHED)
+        assert wait_until(lambda: bool(messages), timeout=3, iterate=iterate_gtk)
+        tab.on_state_changed(TerminalState.ATTACHED)
+        iterate_gtk()
+        assert messages == ["Terminal reconnect. 1 attached, 1 ended."]
     finally:
         window.destroy()

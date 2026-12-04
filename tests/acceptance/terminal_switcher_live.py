@@ -57,18 +57,27 @@ def _focus_is(window, widget) -> bool:
     return focus is not None and (focus is widget or focus.is_ancestor(widget))
 
 
+def _switcher_dialog(window):
+    from gi.repository import Gtk
+
+    from aterm.terminal_switcher import TerminalSwitcher
+
+    return next((item for item in Gtk.Window.list_toplevels()
+                 if isinstance(item, TerminalSwitcher)
+                 and item.get_transient_for() is window), None)
+
+
 def _open_switcher(app, backend: str, keyboard: list[str]):
     key(app.window, "ctrl+shift+p", backend, keyboard)
     check("switcher.opens-with-key", until(
-        lambda: (dialog := app._terminal_switcher) is not None
+        lambda: (dialog := _switcher_dialog(app.window)) is not None
         and dialog.get_mapped() and dialog.get_focus() is dialog._filter,
     ))
-    return app._terminal_switcher
+    return _switcher_dialog(app.window)
 
 
 def _exercise(app, state, backend: str, keyboard: list[str]) -> None:
     from aterm.model import iter_projects, project_path_context
-    from aterm.state import TerminalState
 
     window = app.window
     targets = [
@@ -78,8 +87,9 @@ def _exercise(app, state, backend: str, keyboard: list[str]) -> None:
     ]
     check("fixture.targets-attached", until(
         lambda: all(
-            app._store.terminal_states.get(terminal.id) is TerminalState.ATTACHED
-            for _, terminal in targets
+            (tab := app.workspace.tab_for(project.id, terminal.id)) is not None
+            and tab.state() == "terminal"
+            for project, terminal in targets
         ), 30,
     ), targets=len(targets))
     first = app.workspace.tab_for("p_0", "t_0_0")
@@ -121,7 +131,7 @@ def _exercise(app, state, backend: str, keyboard: list[str]) -> None:
         non_text_keys.append("Enter")
         tab = app.workspace.tab_for(*target)
         checks = until(
-            lambda: app._terminal_switcher is None
+            lambda: _switcher_dialog(app.window) is None
             and app.workspace.visible_project_id() == project.id
             and app.workspace.current_workspace_terminal(window.get_focus()) == terminal.id
             and _focus_is(window, tab.widget),
@@ -135,7 +145,7 @@ def _exercise(app, state, backend: str, keyboard: list[str]) -> None:
         dialog = _open_switcher(app, backend, keyboard)
         key(dialog, "Escape", backend, keyboard)
         check("SC-004.escape-restores-exact-widget", until(
-            lambda: app._terminal_switcher is None and window.get_focus() is focus
+            lambda: _switcher_dialog(app.window) is None and window.get_focus() is focus
             and app.workspace.visible_project_id() == project.id,
         ), target=list(target))
 

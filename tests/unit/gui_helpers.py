@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from concurrent.futures import Future
 from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 if TYPE_CHECKING:
     from gi.repository import Gtk
     from aterm.app import AtermApplication
+    from aterm.model import AppState
+    from aterm.viewer_controller import ViewerController
 
 
 def build_test_window(app: AtermApplication) -> Gtk.ApplicationWindow:
@@ -32,4 +36,29 @@ def wait_for_listed_file(app: AtermApplication, path: str) -> bool:
         lambda: any(row[COL_PATH] == path for row in app.file_tree.store),
         timeout=2,
         iterate=iterate_gtk,
+    )
+
+
+def make_viewer_controller(
+    state: AppState, *, submit: Callable[..., None] | None = None,
+) -> ViewerController:
+    """Exercise viewer actions with real widgets and a controllable file-read callback."""
+    from aterm.viewer_controller import ViewerController
+    from aterm.workspace import Workspace
+
+    def complete(function, on_done, *args):
+        future = Future()
+        try:
+            future.set_result(function())
+        except Exception as error:
+            future.set_exception(error)
+        on_done(future, *args)
+
+    return ViewerController(
+        Workspace(),
+        state=lambda: state,
+        window=lambda: None,
+        submit=submit if submit is not None else complete,
+        open_terminal_at=lambda _directory: None,
+        is_closing=lambda: False,
     )

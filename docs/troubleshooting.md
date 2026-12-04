@@ -1,0 +1,96 @@
+# ATerm support and recovery
+
+ATerm 1.0 supports Ubuntu 24.04 on X11 and native
+Wayland with the system Python 3.12, PyGObject, GTK 3, VTE 2.91 and distribution tmux. CI uses
+Ubuntu 24.04. Report the exact distribution version and display backend when asking about another
+environment.
+
+## ATerm does not start
+
+Run the checked out release from the repository root with `/usr/bin/python3 -m aterm`. Startup
+reports missing GTK, VTE, tmux or display dependencies. Confirm the system packages in the
+[user guide](user-guide.md#start-aterm) and start inside your graphical desktop session.
+
+If the desktop menu opens an older version, first choose **Quit (sessions keep running)** in the
+existing window. Run `bin/install-desktop --tag <release-tag>` in the checkout, reopen from the
+menu, and verify the version in **Help → About ATerm**. A pinned desktop entry launches its
+exported release files. An unpinned entry follows the repository checkout.
+
+## A terminal disappeared or cannot reconnect
+
+Check the terminal label and the scope of the currently loaded layout. A live terminal hidden by
+the layout can be shown from **View → Recover Terminals**. A **Detached** tab offers **Reattach**.
+An **Unknown** tab means ATerm could not verify the session. Keep the config in place
+and retry when the tmux server is responsive.
+
+If the problem started after switching launchers or desktop sessions, compare the value of
+`TMUX_TMPDIR` with the environment that created the server. A different socket shows a different
+set of sessions. ATerm can show **Ended** on that socket while the original pane is still running.
+To inspect the current environment's dedicated server, use `tmux -L aterm list-sessions`. If the
+original server is still running, reopen ATerm with the environment that reaches its socket.
+Existing processes survive a GUI restart while their tmux server and panes stay alive. Host reboot,
+tmux server exit and an explicit close can end them. A new terminal starts a new process.
+
+## Protect a profile before upgrading
+
+Close the GUI with **Quit (sessions keep running)**. Copy the profile directory, including named
+layouts, before starting the newer release. The command below places the copy in a new private
+directory in your home directory.
+
+```sh
+case ${XDG_CONFIG_HOME:-} in
+  /*) aterm_profile="$XDG_CONFIG_HOME/aterm" ;;
+  *) aterm_profile="$HOME/.config/aterm" ;;
+esac
+aterm_backup=$(mktemp -d "$HOME/aterm-profile.XXXXXX") &&
+  cp -a -- "$aterm_profile/." "$aterm_backup/aterm" &&
+  printf '%s\n' "$aterm_backup/aterm"
+```
+
+The command prints the backup path after the copy succeeds. If your profile links to files
+outside it, include those files in your backup as well.
+
+Install or launch the newer release on the same socket and check that your terminals reattach.
+The [compatibility contract](stability.md#upgrade-and-rollback) maps source versions to the
+automatic pre-migration copies.
+
+### Return to an earlier release
+
+1. Quit ATerm with sessions running. Make a fresh copy of the current profile using the
+   procedure above. This preserves terminal associations added since the upgrade.
+2. For a return from ATerm 1.0 to 0.4.0, keep the active profile. Both releases use schema 4 and
+   can reopen its saved layouts, marks and terminal ownership records.
+   For a return to a release that uses an earlier schema, restore the earlier profile from your
+   pre-upgrade copy. To restore only `config.json`, copy the matching `config.json.pre-vN` to
+   `config.json` within the active profile after saving its current contents. Find the matching
+   backup in the [compatibility table](stability.md#upgrade-and-rollback).
+3. Pin or launch the older release with the same socket environment. For example, run
+   `bin/install-desktop --tag v0.4.0` from a checkout with the pinned installer and that tag.
+   Confirm **Help → About ATerm** and reattach to the expected live panes.
+
+If you restored an earlier profile, a terminal added after that copy was saved may still be live.
+Use the newer profile copy to recover its association when you return to the newer release.
+
+### Recover a damaged configuration
+
+The **Cannot read configuration** dialog lists readable copies and record counts. Quit ATerm,
+preserve the damaged file under a different name, and restore the copy that matches the state you
+want. `config.json.bak` represents the previous save when available. A pre-migration copy
+represents the state before the schema change. If the list is empty, keep the damaged file aside
+before starting a fresh profile.
+
+## A file cannot be saved
+
+Check the viewer's message and **File Info…**. Read-only permissions, hard links, decoding
+errors and the edit-size limit can restrict saving the original. **Save As…** can preserve edits
+when the buffer is writable and the destination can be chosen. If a file changed on disk while
+you edited it, use the conflict dialog to keep your buffer, reload, or confirm overwriting the
+disk copy.
+
+## Report a problem
+
+Include the exact ATerm version or revision from **About ATerm**, the distribution, the display
+backend, `tmux -V`, and the steps that reproduce the problem. For recovery reports, note whether
+the app quit, the host restarted, or a layout changed, and which state the terminal label showed.
+Share an anonymised excerpt when you include a config, logs or screenshots. Terminal output,
+paths, credentials, and file contents may be private. [ATerm issues](https://github.com/eaisdevelopment/aterm/issues)
