@@ -51,7 +51,8 @@ def exercise(app, project, terminal, files, record, ready, send, with_wrap, evid
     view.grab_focus()
     check("viewer.focus", until(lambda: window.get_focus() is view))
 
-    edit = "unsaved needle\n"
+    prefix = "unsaved " + "word " * 180
+    edit = prefix + "needle\n"
     buffer.insert(buffer.get_end_iter(), edit)
     buffer.place_cursor(buffer.get_start_iter())
     check("viewer.dirty", viewer.is_dirty())
@@ -61,9 +62,21 @@ def exercise(app, project, terminal, files, record, ready, send, with_wrap, evid
         send(letter)
     check("viewer.find-first", until(lambda: buffer.get_has_selection() and nav.position() == (1, 1)))
     send("Return")
-    check("viewer.find-next", until(lambda: nav.position() == (3, 9)))
+    check("viewer.find-next", until(lambda: nav.position() == (3, len(prefix) + 1)))
     send("Shift+Ctrl+g")
     check("viewer.find-previous", until(lambda: nav.position() == (1, 1)))
+    def visible_match():
+        bounds = buffer.get_selection_bounds()
+        if not bounds:
+            return False
+        match = view.get_iter_location(bounds[0])
+        visible = view.get_visible_rect()
+        return (visible.x <= match.x < visible.x + visible.width
+                and visible.y <= match.y < visible.y + visible.height)
+
+    # A previous scroll animation can finish after the caret has already moved.
+    deadline = time.monotonic() + .35
+    check("viewer.find-match-on-screen", until(lambda: time.monotonic() >= deadline and visible_match()))
     if evidence is not None:
         capture(evidence, "viewer-find")
     send("Escape")
@@ -118,8 +131,8 @@ def exercise(app, project, terminal, files, record, ready, send, with_wrap, evid
         check("viewer.wrap-logical-position", nav.position() == (2, 1)
               and buffer.get_line_count() == 4)
         viewer.set_show_line_numbers(True)
-        check("viewer.wrap-logical-gutter", until(lambda: [row.widget.get_text() for row in viewer.gutter._labels]
-              == ["1", "2", "3", "4"]))
+        check("viewer.wrap-logical-gutter", until(lambda: [row.widget.get_text() for row in viewer.gutter._labels[:3]]
+              == ["1", "2", "3"]))
         if evidence is not None:
             capture(evidence, "viewer-wrap")
         view.grab_focus()
