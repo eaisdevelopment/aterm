@@ -256,16 +256,9 @@ class ViewerController:
         if tab is None or project is None:
             return False
         path = tab.path
-        if action_id == tabmenu.COPY_FILE_NAME:
-            clipboard.copy_text(filepaths.file_name(path))
-        elif action_id == tabmenu.COPY_RELATIVE:
-            clipboard.copy_text(filepaths.relative_path(path, project.path))
-        elif action_id == tabmenu.COPY_ABSOLUTE:
-            clipboard.copy_text(path)
-        elif action_id == tabmenu.COPY_DIRECTORY:
-            clipboard.copy_text(filepaths.directory(path))
-        elif action_id == tabmenu.COPY_URI:
-            clipboard.copy_text(filepaths.file_uri(path))
+        copied_path = tabmenu.copy_path_value(action_id, path, project.path)
+        if copied_path is not None:
+            clipboard.copy_text(copied_path)
         elif action_id == tabmenu.COPY_TEXT:
             clipboard.copy_text(tab.text())
         elif action_id == tabmenu.SAVE:

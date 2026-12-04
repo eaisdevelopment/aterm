@@ -1,4 +1,4 @@
-"""Keep terminal search in memory and present tabs in layout order."""
+"""Keep terminal search in memory and present tabs in navigator order."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 
-from aterm.model import AppState, project_path_context
+from aterm.model import AppState, project_path_context, projects_in_display_order
 from aterm.state import TerminalState
 
 
@@ -31,7 +31,7 @@ def build_rows(
     contexts = project_path_context(layout)
     rows = []
     for group in layout.groups:
-        for project in group.projects:
+        for project in projects_in_display_order(group):
             project_name = project.name
             if context := contexts.get(project.id):
                 project_name += f" · {context}"

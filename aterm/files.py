@@ -15,7 +15,10 @@ from typing import Callable, TypeVar
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gtk, GLib  # noqa: E402
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, GLib, Gtk  # noqa: E402
+
+from aterm import clipboard, tabmenu  # noqa: E402
 
 COL_NAME = 0
 COL_PATH = 1
@@ -414,17 +417,40 @@ class FileTree(Gtk.ScrolledWindow):
             self.view.expand_row(path, False)
 
     def _on_button_press(self, view, event) -> bool:
-        self._on_position_input(view, event)
-        if event.button != 1:
+        if event.button != Gdk.BUTTON_SECONDARY:
+            self._on_position_input(view, event)
+        if event.button not in (Gdk.BUTTON_PRIMARY, Gdk.BUTTON_SECONDARY):
             return False
         info = view.get_path_at_pos(int(event.x), int(event.y))
         if info is None:
             return False
-        path = info[0]
-        model_iter = self.store.get_iter(path)
+        row = info[0]
+        model_iter = self.store.get_iter(row)
+        if event.button == Gdk.BUTTON_SECONDARY:
+            path = self._entry_path(model_iter)
+            if path is None or self._root is None:
+                return False
+            self._show_path_menu(path, self._root[1], event)
+            return True
         if self.store.get_value(model_iter, COL_KIND) == KIND_DIR:
-            self._expand_directory(path)
+            self._expand_directory(row)
         return False
+
+    def _show_path_menu(self, path: str, project_root: str, event) -> None:
+        """Copy paths from the clicked row, independent of the tree selection."""
+        def copy_path(_item, action_id: str) -> None:
+            if (value := tabmenu.copy_path_value(action_id, path, project_root)) is not None:
+                clipboard.copy_text(value)
+
+        menu = Gtk.Menu()
+        menu.attach_to_widget(self.view, None)
+        menu.connect("selection-done", lambda widget: widget.destroy())
+        for action in tabmenu.copy_path_actions():
+            item = Gtk.MenuItem(label=action.label)
+            item.connect("activate", copy_path, action.id)
+            menu.append(item)
+        menu.show_all()
+        menu.popup_at_pointer(event)
 
     def _on_position_input(self, _widget, *_args) -> bool:
         if self._restoration is not None:

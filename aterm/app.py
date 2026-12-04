@@ -519,6 +519,16 @@ class AtermApplication(Gtk.Application):
         if live is None:
             return
         menu = Gtk.Menu()
+        rename = Gtk.MenuItem(label="Rename Terminal…")
+
+        def rename_clicked_terminal(_item) -> None:
+            target = find_terminal(self.state, terminal_id)
+            if target is not None:
+                self._prompt_rename_terminal(*target)
+
+        rename.connect("activate", rename_clicked_terminal)
+        menu.append(rename)
+        menu.append(Gtk.SeparatorMenuItem())
         monitor = Gtk.CheckMenuItem(label="Monitor activity")
         monitor.set_active(live[1].monitor_activity)
         monitor.connect(
@@ -840,8 +850,9 @@ class AtermApplication(Gtk.Application):
                 "Rename Project",
                 lambda: self._prompt_rename_project(node_id),
             )
-            add("Move Up", lambda: self.layout_editor.move_project(node_id, -1))
-            add("Move Down", lambda: self.layout_editor.move_project(node_id, 1))
+            alphabetical = "Projects are sorted alphabetically in this pane."
+            add("Move Up", lambda: self.layout_editor.move_project(node_id, -1), alphabetical)
+            add("Move Down", lambda: self.layout_editor.move_project(node_id, 1), alphabetical)
 
             current_group = None
             for group in self.state.groups:

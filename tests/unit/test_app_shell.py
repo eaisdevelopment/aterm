@@ -4,11 +4,12 @@ from concurrent.futures import Future
 
 import gi
 
+gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 gi.require_version("Vte", "2.91")
 
 import pytest
-from gi.repository import Gio, GLib, Gtk
+from gi.repository import Gdk, Gio, GLib, Gtk
 
 from gui_helpers import build_test_window, wait_for_listed_file
 from display_marker import needs_display
@@ -28,6 +29,44 @@ from aterm.viewer import ViewerTab
 
 
 pytestmark = needs_display
+
+
+
+def test_context_menu_renames_the_clicked_inactive_terminal(tmp_path, monkeypatch):
+    app = create_application()
+    app.config_path = tmp_path / "config.json"
+    first, second = Terminal("t_first", "First"), Terminal("t_second", "Second")
+    project = Project("p_context", "Context", str(tmp_path), [first, second])
+    app.state = AppState([Group("g_menu", "Menu", [project])])
+    app.window = build_test_window(app)
+    app.navigator.load(app.state)
+    app.navigator.select_project(project.id)
+    app.attachment.show_unknown(project, first)
+    app.attachment.show_unknown(project, second)
+
+    notebook = app.workspace.notebook_for(project.id)
+    notebook.set_current_page(1)
+    handlers = []
+    monkeypatch.setattr(Gtk.Menu, "popup_at_pointer", lambda menu, event: handlers.append(menu))
+    tab_widget = notebook.get_tab_label(notebook.get_nth_page(0)).get_children()[0]
+    event = Gdk.Event.new(Gdk.EventType.BUTTON_PRESS)
+    event.button = Gdk.BUTTON_SECONDARY
+    try:
+        assert tab_widget.emit("button-press-event", event)
+        menu, = handlers
+        rename = next(item for item in menu.get_children() if item.get_label() == "Rename Terminal…")
+        answers = iter([None, "Renamed first"])
+        monkeypatch.setattr(dialogs, "ask_display_name", lambda *_args: next(answers))
+        rename.activate()
+        assert first.name == "First"
+        rename.activate()
+        assert first.name == "Renamed first"
+        assert second.name == "Second"
+        assert first.session_name == "aterm_t_first"
+        assert notebook.get_current_page() == 1
+        assert load_config(app.config_path).groups[0].projects[0].terminals[0].name == first.name
+    finally:
+        app.window.destroy()
 
 
 def test_application_id_is_valid_and_handles_command_line():
