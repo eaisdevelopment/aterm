@@ -341,18 +341,103 @@ def _label_in_tab(box):
     return None
 
 
-def test_tab_label_requests_enough_width_for_its_text():
+def test_terminal_tab_strip_displays_short_names_and_keeps_full_long_names_accessible():
+    window = Gtk.Window()
+    window.set_default_size(720, 320)
     workspace = Workspace()
-    workspace.add_terminal(
-        _project(), _terminal(), FakeTab(), on_close=lambda *_: None
-    )
-    notebook = workspace.notebook_for("p_1")
-    box = notebook.get_tab_label(notebook.get_nth_page(0))
-    label = _label_in_tab(box)
-    assert label is not None
-    assert label.get_text() == "Terminal 1"
-    text_width, _height = label.create_pango_layout(label.get_text()).get_pixel_size()
-    assert label.get_preferred_width().natural_width >= text_width
+    window.add(workspace)
+    project = _project()
+    notebook = workspace.ensure_project(project).notebook
+    try:
+        for index, name in enumerate(("Terminal 1", "Terminal 2"), start=1):
+            terminal = _terminal(f"t_{index}", name)
+            workspace.add_terminal(
+                project, terminal, FakeTab(), on_close=lambda *_: None,
+                on_rename=lambda *_: None,
+            )
+            workspace.set_terminal_state(project.id, terminal.id, TerminalState.ATTACHED)
+            workspace.set_terminal_mark(project.id, terminal.id, True)
+
+        window.show_all()
+        boxes = [notebook.get_tab_label(notebook.get_nth_page(index)) for index in range(2)]
+        labels = [_label_in_tab(box) for box in boxes]
+        assert wait_until(lambda: all(label.get_mapped() for label in labels), iterate=iterate_gtk)
+        for box, label in zip(boxes, labels):
+            assert not label.get_layout().is_ellipsized()
+            assert _close_buttons(box)[0].get_mapped()
+            controls = [child for child in box.get_children() if isinstance(child, Gtk.Label)]
+            assert [control.get_text() for control in controls if control.get_mapped()] == [
+                "● Attached", "Marked",
+            ]
+
+        long_name = "Monitor the very long terminal job name while preserving its tab controls"
+        workspace.rename_terminal(project.id, "t_2", long_name)
+        assert wait_until(labels[1].get_layout().is_ellipsized, iterate=iterate_gtk)
+        assert labels[1].get_tooltip_text() == long_name
+        page_tab = notebook.get_accessible().ref_accessible_child(1)
+        assert page_tab.get_name() == f"{long_name} in {project.name}. Attached"
+        assert _close_buttons(boxes[1])[0].get_mapped()
+    finally:
+        window.destroy()
+
+
+def test_tab_order_restores_known_pages_without_changing_selection_or_notifying():
+    window = Gtk.Window()
+    changes = []
+    workspace = Workspace(on_tab_order_changed=changes.append)
+    window.add(workspace)
+    project = _project()
+    first_file = FakeTab()
+    first_file.widget = Gtk.Entry()
+    first_key, second_key = "/tmp/notes.txt", "/tmp/plan.txt"
+    try:
+        workspace.add_terminal(project, _terminal(), FakeTab(), on_close=lambda *_: None)
+        workspace.add_viewer(project, first_key, first_file, "Notes", on_close=lambda *_: None)
+        workspace.add_terminal(project, _terminal("t_2"), FakeTab(), on_close=lambda *_: None)
+        workspace.add_viewer(project, second_key, FakeTab(), "Plan", on_close=lambda *_: None)
+        workspace.show_viewer(project.id, first_key)
+        window.show_all()
+        assert wait_until(first_file.widget.get_mapped, iterate=iterate_gtk)
+        first_file.widget.grab_focus()
+        selected_page = first_file.widget.get_parent()
+
+        workspace.apply_tab_order(project.id, [
+            ("terminal", "t_2"), ("file", "/tmp/missing"), ("terminal", "t_2"),
+            ("file", second_key),
+        ])
+
+        notebook = workspace.notebook_for(project.id)
+        assert workspace.tab_order(project.id) == [
+            ("terminal", "t_2"), ("file", second_key),
+            ("terminal", "t_1"), ("file", first_key),
+        ]
+        assert notebook.get_nth_page(notebook.get_current_page()) is selected_page
+        assert window.get_focus() is first_file.widget
+        assert changes == []
+    finally:
+        window.destroy()
+
+
+def test_mixed_notebook_pages_are_reorderable_and_report_the_project():
+    changes = []
+    workspace = Workspace(on_tab_order_changed=changes.append)
+    project, other = _project(), _project("p_2")
+    key = "/tmp/notes.txt"
+    workspace.add_terminal(project, _terminal(), FakeTab(), on_close=lambda *_: None)
+    workspace.add_terminal(other, _terminal("t_2"), FakeTab(), on_close=lambda *_: None)
+    workspace.add_viewer(project, key, FakeTab(), "Notes", on_close=lambda *_: None)
+    notebook = workspace.notebook_for(project.id)
+    terminal_page, file_page = (notebook.get_nth_page(index) for index in range(2))
+    for page in (terminal_page, file_page):
+        assert notebook.get_tab_reorderable(page)
+        assert not notebook.get_tab_detachable(page)
+
+    notebook.reorder_child(file_page, 0)
+
+    assert changes == [project.id]
+    assert workspace.tab_order(project.id) == [("file", key), ("terminal", "t_1")]
+    assert workspace.tab_order(other.id) == [("terminal", "t_2")]
+    assert workspace.tab_order("unknown") == []
 
 
 def test_reset_destroys_every_tab_and_returns_to_the_blank_page():

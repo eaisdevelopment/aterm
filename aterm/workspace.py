@@ -7,8 +7,9 @@ reparents notebooks, so terminal attachments and tabs survive.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Callable, Protocol
+from typing import Callable, Literal, Protocol
 
 import gi
 
@@ -24,12 +25,28 @@ from aterm.viewer import DIRTY_MARK  # noqa: E402
 
 TAB_LABEL_MAX_WIDTH_CHARS = 24
 TAB_LABEL_MIN_WIDTH_CHARS = 6
+TabOrderKey = tuple[Literal["terminal", "file"], str]
+
+
+class _TerminalName(Gtk.Label):
+    """Keep normal names readable in a notebook's minimum-width tab strip."""
+
+    def do_get_preferred_width(self) -> tuple[int, int]:
+        minimum, natural = Gtk.Label.do_get_preferred_width(self)
+        text = self.get_text()
+        if len(text) > TAB_LABEL_MAX_WIDTH_CHARS:
+            return minimum, natural
+        width, _height = self.create_pango_layout(text).get_pixel_size()
+        natural = max(natural, width)
+        return natural, natural
 
 
 def _set_tab_label_text(label: Gtk.Label, text: str) -> None:
     """Keep the label's requested width in step with its text."""
     label.set_text(text)
     label.set_width_chars(max(1, min(len(text), TAB_LABEL_MIN_WIDTH_CHARS)))
+    if isinstance(label, _TerminalName):
+        label.set_tooltip_text(text)
 
 
 class TabLike(Protocol):
@@ -69,13 +86,19 @@ class ProjectWorkspace:
         self.notebook.set_scrollable(True)
         self.tabs: dict[str, _TerminalEntry] = {}
         self.viewers: dict[str, _TabEntry] = {}
+        self.reorder_handler: int
+        self.tab_drag_origin: tuple[Gtk.Widget, Gtk.Widget | None] | None = None
 
 
 class Workspace(Gtk.Stack):
-    def __init__(self, *, on_add_project: Callable[[], None] | None = None) -> None:
+    def __init__(
+        self, *, on_add_project: Callable[[], None] | None = None,
+        on_tab_order_changed: Callable[[str], None] | None = None,
+    ) -> None:
         super().__init__()
         self._projects: dict[str, ProjectWorkspace] = {}
         self._visible_project_id: str | None = None
+        self._on_tab_order_changed = on_tab_order_changed
         blank = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         blank.set_valign(Gtk.Align.CENTER)
         blank.set_halign(Gtk.Align.CENTER)
@@ -202,10 +225,16 @@ class Workspace(Gtk.Stack):
         workspace = self._projects.get(project.id)
         if workspace is None:
             workspace = ProjectWorkspace(project)
-            workspace.notebook.connect("popup-menu", self._on_viewer_popup, workspace)
+            notebook = workspace.notebook
+            notebook.connect("popup-menu", self._on_viewer_popup, workspace)
+            notebook.connect("button-press-event", self._remember_tab_drag_origin, workspace)
+            notebook.connect("event-after", self._clear_tab_drag_origin, workspace)
+            workspace.reorder_handler = notebook.connect(
+                "page-reordered", self._on_page_reordered, workspace,
+            )
             self._projects[project.id] = workspace
-            self.add_named(workspace.notebook, project.id)
-            workspace.notebook.show_all()
+            self.add_named(notebook, project.id)
+            notebook.show_all()
         return workspace
 
     def add_terminal(
@@ -243,6 +272,7 @@ class Workspace(Gtk.Stack):
             ),
             close_tooltip="Close terminal",
             on_context_menu=on_context_menu,
+            terminal_name=True,
         )
         status = Gtk.Label()
         status.set_no_show_all(True)
@@ -254,6 +284,7 @@ class Workspace(Gtk.Stack):
         label_box.pack_start(mark, False, False, 0)
         label_box.reorder_child(mark, 2)
         index = workspace.notebook.append_page(page, label_box)
+        workspace.notebook.set_tab_reorderable(page, True)
         page.show_all()
         label_box.show_all()
         if select:
@@ -300,6 +331,7 @@ class Workspace(Gtk.Stack):
             ),
         )
         index = workspace.notebook.append_page(page, label_box)
+        workspace.notebook.set_tab_reorderable(page, True)
         page.show_all()
         label_box.show_all()
         if select:
@@ -420,6 +452,74 @@ class Workspace(Gtk.Stack):
 
     def notebook_for(self, project_id: str) -> Gtk.Notebook:
         return self._projects[project_id].notebook
+
+    @staticmethod
+    def _tab_pages(workspace: ProjectWorkspace) -> dict[TabOrderKey, Gtk.Widget]:
+        return {
+            **{("terminal", key): entry.page for key, entry in workspace.tabs.items()},
+            **{("file", key): entry.page for key, entry in workspace.viewers.items()},
+        }
+
+    def tab_order(self, project_id: str) -> list[TabOrderKey]:
+        """Return the existing terminal and file identities in notebook order."""
+        workspace = self._projects.get(project_id)
+        if workspace is None:
+            return []
+        notebook = workspace.notebook
+        keys = {page: key for key, page in self._tab_pages(workspace).items()}
+        return [
+            keys[page] for index in range(notebook.get_n_pages())
+            if (page := notebook.get_nth_page(index)) in keys
+        ]
+
+    def apply_tab_order(self, project_id: str, order: Iterable[TabOrderKey]) -> None:
+        """Apply known identities first and leave omitted tabs in relative order."""
+        workspace = self._projects.get(project_id)
+        if workspace is None:
+            return
+        notebook = workspace.notebook
+        pages = self._tab_pages(workspace)
+        wanted = dict.fromkeys(key for key in order if key in pages)
+        wanted.update(dict.fromkeys(self.tab_order(project_id)))
+        with notebook.handler_block(workspace.reorder_handler):
+            for index, key in enumerate(wanted):
+                page = pages[key]
+                if notebook.page_num(page) != index:
+                    notebook.reorder_child(page, index)
+
+    @staticmethod
+    def _remember_tab_drag_origin(
+        notebook: Gtk.Notebook, event: Gdk.EventButton, workspace: ProjectWorkspace,
+    ) -> bool:
+        if event.type == Gdk.EventType.BUTTON_PRESS and event.button == 1:
+            index = notebook.get_current_page()
+            window = notebook.get_toplevel()
+            if index >= 0 and isinstance(window, Gtk.Window):
+                workspace.tab_drag_origin = notebook.get_nth_page(index), window.get_focus()
+        return False
+
+    @staticmethod
+    def _clear_tab_drag_origin(
+        _notebook: Gtk.Notebook, event: Gdk.Event, workspace: ProjectWorkspace,
+    ) -> None:
+        if event.type == Gdk.EventType.BUTTON_RELEASE and event.button == 1:
+            workspace.tab_drag_origin = None
+
+    def _on_page_reordered(
+        self, notebook: Gtk.Notebook, _page: Gtk.Widget, _index: int, workspace: ProjectWorkspace,
+    ) -> None:
+        # GTK selects the pressed tab before it knows whether the press is a drag.
+        # Restore the page and keyboard target once GTK commits the new order.
+        if workspace.tab_drag_origin is not None:
+            page, focus = workspace.tab_drag_origin
+            workspace.tab_drag_origin = None
+            index = notebook.page_num(page)
+            if index >= 0 and index != notebook.get_current_page():
+                notebook.set_current_page(index)
+            if focus is not None and focus.get_mapped() and focus.get_toplevel() == notebook.get_toplevel():
+                focus.grab_focus()
+        if self._on_tab_order_changed is not None:
+            self._on_tab_order_changed(workspace.project.id)
 
     def tabs(self):
         """Yield every open terminal and viewer tab across all projects."""
@@ -708,9 +808,11 @@ class Workspace(Gtk.Stack):
         on_rename: Callable[[], object] | None = None,
         close_tooltip: str = "Close",
         on_context_menu: Callable[[object], object] | None = None,
+        *,
+        terminal_name: bool = False,
     ) -> tuple[Gtk.Box, Gtk.Label, Gtk.Button]:
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
-        label = Gtk.Label()
+        label = _TerminalName() if terminal_name else Gtk.Label()
         label.set_ellipsize(Pango.EllipsizeMode.END)
         label.set_max_width_chars(TAB_LABEL_MAX_WIDTH_CHARS)
         # Reserve space for a short name while letting long names yield to
