@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 import sys
-from collections import Counter
+from collections import Counter, deque
 from concurrent.futures import Future
 
 import gi
@@ -73,6 +73,9 @@ from aterm.version import runtime_version  # noqa: E402
 from aterm.viewer_controller import ViewerController  # noqa: E402
 from aterm.window_geometry import WindowGeometryTracker  # noqa: E402
 from aterm.workspace import Workspace  # noqa: E402
+from aterm.workspace_state import (  # noqa: E402
+    WorkspaceTabs, load_workspace_tabs, save_workspace_tabs, workspace_tabs_path,
+)
 
 APP_ID = "io.github.aterm.Aterm"
 WINDOW_TITLE = "ATerm"
@@ -98,6 +101,8 @@ class AtermApplication(Gtk.Application):
         self.sessions = SessionService()
         self.work = BackgroundWork(self.sessions.runner)
         self._about_version: Future | None = None
+        self._restoring_files: dict[str, deque[str]] = {}
+        self._workspace_started = False
         self.navigator = Navigator(
             self.on_project_selected, on_show_grid=self.show_group_grid
         )
@@ -308,12 +313,80 @@ class AtermApplication(Gtk.Application):
             self.activity.refresh()
             self.reconciliation.start()
             self.window.show_all()
+            self._restore_open_files()
         self.window.present()
+
+    def _restore_open_files(self) -> None:
+        self._workspace_started = True
+        saved = load_workspace_tabs(workspace_tabs_path(self.config_path))
+        for project in iter_projects(self.state):
+            paths = deque(value for kind, value in saved.get(project.id, ()) if kind == "file")
+            if paths:
+                self._restoring_files[project.id] = paths
+                self._restore_next_file(project.id)
+
+    def _restore_next_file(self, project_id: str) -> None:
+        paths = self._restoring_files[project_id]
+        project = find_project(self.state, project_id)
+        if project is None:
+            del self._restoring_files[project_id]
+            return
+
+        def restored() -> None:
+            if self._restoring_files.get(project_id) is not paths:
+                return
+            paths.popleft()
+            if paths:
+                self._restore_next_file(project_id)
+            else:
+                del self._restoring_files[project_id]
+
+        self.viewers.open_in_project(project, paths[0], restored=restored)
+
+    def _snapshot_open_files(self) -> WorkspaceTabs:
+        projects = {project.id for project in iter_projects(self.state)}
+        tabs: WorkspaceTabs = {}
+        for project_id, key, _viewer in self.workspace.viewer_entries():
+            if project_id in projects:
+                tabs.setdefault(project_id, []).append(("file", key))
+        for project_id, paths in self._restoring_files.items():
+            if project_id not in projects:
+                continue
+            order = tabs.setdefault(project_id, [])
+            opened = {path for _, path in order}
+            order.extend(("file", path) for path in paths if path not in opened)
+        return tabs
+
+    def _close_with_workspace_snapshot(self) -> None:
+        if self.window is None or self._closing:
+            return
+        self._closing = True
+        if not self._workspace_started:
+            self.window.destroy()
+            return
+        path = workspace_tabs_path(self.config_path)
+        tabs = self._snapshot_open_files()
+        self.window.set_sensitive(False)
+        self.work.submit_file(lambda: save_workspace_tabs(path, tabs), self._finish_window_close)
+
+    def _finish_window_close(self, future: Future[None]) -> bool:
+        if self.window is not None:
+            try:
+                future.result()
+            except OSError as exc:
+                dialogs.show_error(self.window, "Could not remember open file tabs", str(exc))
+            self.window.destroy()
+        return GLib.SOURCE_REMOVE
+
+    def _on_window_close_requested(self, *_args) -> bool:
+        if not self._closing and self.viewers.confirm_dirty():
+            self._close_with_workspace_snapshot()
+        return True
 
     def _on_window_destroyed(self, *_args) -> None:
         self._closing = True
         self.activity.shutdown()
-        # No tmux kill and no state persistence here: sessions belong to tmux.
+        # No tmux kill here: sessions belong to tmux.
         # GTK will destroy the VTE widgets and SIGKILL their attach clients;
         # disconnect first so that teardown is not reported as a session exit.
         for tab in self.workspace.tabs():
@@ -451,6 +524,7 @@ class AtermApplication(Gtk.Application):
     def _bump_generation(self) -> None:
         """Invalidate every completion that belongs to the previous world."""
         self._store.bump_generation()
+        self._restoring_files.clear()
         self._reconnect_summary.clear()
         self.recovery.dismiss()
         self.marks.dismiss()
@@ -839,9 +913,7 @@ class AtermApplication(Gtk.Application):
         self.bulk_session_close.start()
 
     def _destroy_after_session_close(self) -> None:
-        self._closing = True
-        if self.window is not None:
-            self.window.destroy()
+        self._close_with_workspace_snapshot()
 
     # ---- add terminal -------------------------------------------------
 
@@ -1055,7 +1127,7 @@ def _route_terminal_f10(window: Gtk.Window, event: Gdk.EventKey) -> bool:
 def build_window(app: AtermApplication) -> Gtk.ApplicationWindow:
     """Build the single primary window: navigator | files, and the workspace."""
     window = Gtk.ApplicationWindow(application=app, title=WINDOW_TITLE)
-    window.connect("delete-event", lambda *_: not app.viewers.confirm_dirty())
+    window.connect("delete-event", app._on_window_close_requested)
     window.set_default_size(DEFAULT_WIDTH, DEFAULT_HEIGHT)
     window.connect("key-press-event", _route_terminal_f10)
 
