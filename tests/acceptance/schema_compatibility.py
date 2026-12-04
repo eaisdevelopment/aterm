@@ -31,7 +31,7 @@ RELEASES = (
     ("v0.2.1", 2, "8e294a109fa494e5ade0fe2e446fbee68e2bc03c"),
     ("v0.2.2", 2, "cbaef45f622dc3f637251b53baa86d8797aac54d"),
     ("v0.3.0", 3, "6c28a64b22a09274fff2c0bf1e94fbbc7eb73840"),
-    ("v0.4.0", 4, "7077aa4b9bd44951cd7f6cfe438c37a757cb9a44"),
+    ("v0.4.0", 4, "043f83ee1b61db05b8abb528f63acce640ea10ac"),
 )
 
 
@@ -44,12 +44,8 @@ def historical_source(root: Path, tag: str, commit: str) -> tuple[Path, str]:
         ["git", "rev-parse", "--verify", "--quiet", f"refs/tags/{tag}^{{commit}}"],
         cwd=REPO, capture_output=True, text=True, timeout=15,
     )
-    # Review the stacked 1.0 build against the pinned 0.4 rehearsal.
-    # The tag-triggered release workflow requires both predecessor tags.
-    allow_candidate = os.environ.get("GITHUB_REF_TYPE") != "tag" and (
-        tag == "v0.3.0"
-        or (tag == "v0.4.0" and os.environ.get("GITHUB_EVENT_NAME") == "pull_request")
-    )
+    # The older 0.3 review path may use its candidate pin outside a tag build.
+    allow_candidate = tag == "v0.3.0" and os.environ.get("GITHUB_REF_TYPE") != "tag"
     if ref.returncode == 1 and allow_candidate:
         label = f"{tag[1:]} candidate"
     elif ref.returncode == 0 and ref.stdout.strip() == commit:
