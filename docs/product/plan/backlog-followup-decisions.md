@@ -4,11 +4,11 @@ Each row has its own owner decision. The [follow-up ledger](../backlog-followup-
 
 | ID | Recommendation | Status |
 | --- | --- | --- |
-| BL-D11 | Add a full-workspace terminal overview with status and jump. | Pending owner decision |
-| BL-P3 | Close the Files-only proposal. Consider an explicit grid sidebar collapse when more width is needed. | Pending owner decision |
-| BL-P1 | Add a Find in Terminal History action using tmux's existing history mode. | Pending owner decision |
-| BL-D7 | Prepare a release-pinned `.deb` pilot for Ubuntu 24.04. | Pending owner decision |
-| BL-P2 | Add an explicit restore choice to the unreadable-configuration startup dialog. | Pending owner decision |
+| BL-D11 | Add a full-workspace terminal overview with status and jump. | Owner approved implementation on 2026-12-04. |
+| BL-P3 | Close the Files-only proposal. A full-sidebar change has its own scope. | Owner approved closure of the Files-only proposal on 2026-12-04. |
+| BL-P1 | Add a Find in Terminal History action using tmux's existing history mode. | Owner approved implementation on 2026-12-04. |
+| BL-D7 | Prepare a release-pinned `.deb` pilot for Ubuntu 24.04. | Owner approved pilot engineering on 2026-12-04. Publication has a separate release decision. |
+| BL-P2 | Add an explicit restore choice to the unreadable-configuration startup dialog. | Owner approved implementation on 2026-12-04. |
 
 ## BL-D11 · All-project terminal view
 
