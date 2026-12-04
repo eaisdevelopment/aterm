@@ -1,6 +1,6 @@
 # ATerm user guide
 
-This guide covers ATerm 1.0.
+This guide covers ATerm 1.1.
 
 ## Start ATerm
 
@@ -10,13 +10,13 @@ On Ubuntu 24.04 with a desktop session, install the system packages.
 sudo apt install git python3 python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91 tmux
 ```
 
-Clone the repository and install a desktop launcher pinned to the 1.0 tag. The installer
+Clone the repository and install a desktop launcher pinned to the 1.1 tag. The installer
 reads release tags from the Git checkout.
 
 ```sh
 git clone https://github.com/eaisdevelopment/aterm.git
 cd aterm
-bin/install-desktop --tag v1.0.0
+bin/install-desktop --tag v1.1.0
 ```
 
 If you already have a checkout, run `git fetch --tags` there before installing.
@@ -38,6 +38,10 @@ use the full path to the checkout's `bin/aterm`. See
    project list. Click a project row or press Enter on it to give its terminal the keyboard.
 4. To leave terminals working while you close the window, choose
    **File → Quit (sessions keep running)**. Return to ATerm on the same tmux socket to reconnect.
+
+Projects appear alphabetically within each group. Drag a terminal or file tab within its
+project to change its position. Right-click a terminal tab and choose **Rename Terminal…**
+to rename that tab. Hover over a shortened tab label to read the full name.
 
 Use **View → Go to Terminal…** or **Ctrl+Shift+P** to find a terminal in the current layout.
 Type parts of its group, project or terminal name. The results show each terminal's state and
@@ -112,6 +116,12 @@ Click a folder in **Files** to open its listing and open a file to read it. **Re
 rereads the project root and open folders. A long directory has a **more (show all)** row.
 Expanded folders, the selected entry and the scroll position are remembered for each project
 during the current run.
+
+Right-click a file or folder in **Files** to copy its name, project-relative path,
+absolute path, directory path, or file URI. The clicked entry supplies the path.
+On a normal quit, ATerm remembers open file tabs and the tab order for each project.
+It restores them on the next launch. Unsaved edits follow the viewer's usual
+Save, Discard, and Cancel prompts.
 
 In an editable text file, **Ctrl+S** saves and **Ctrl+Shift+S** opens **Save As…**. When an
 external change conflicts with an unsaved edit, the viewer asks how to proceed. Use **Save As…**
