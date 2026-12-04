@@ -25,6 +25,8 @@ its own PR), then use it.
 All scripts source `_lib.sh`: they fail fast, address `eaisdevelopment/aterm`
 (override with `OPS_REPO`), and never switch the shared main checkout's branch.
 
+For terminal ownership and recovery changes, use the [JevMCP review pilot](../../docs/jevmcp.md).
+
 After the release PR merges, complete the [release checklist](../../docs/release-checklist.md)
 and obtain owner approval. Run `release.sh X.Y.Z EVIDENCE.json CHECKLIST.md`.
 The tag workflow validates the version and changelog, runs the tests, smoke
