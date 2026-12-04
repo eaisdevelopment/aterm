@@ -354,9 +354,11 @@ The integration reached `main` in #139. The release verifier now requires
 148 exact-revision results, including all five spec 008 rows on both
 displays. The isolated Wayland screenshot exposed shortened State labels
 at the default switcher width. The correction verified complete Attached
-and Detached labels on both displays. The current release candidate is
-`043f83ee1b61db05b8abb528f63acce640ea10ac`. Exact release verification and
-owner sign-off precede publication. [Release gate #148](https://github.com/eaisdevelopment/aterm/pull/148)
+and Detached labels on both displays. Release candidate
+`043f83ee1b61db05b8abb528f63acce640ea10ac` passed all 138 technical
+results with no failures or stale entries. The four comprehension
+observations on each display and the linked spec 008 row await owner
+sign-off and publication approval. [Release gate #148](https://github.com/eaisdevelopment/aterm/pull/148)
 [State label correction #149](https://github.com/eaisdevelopment/aterm/pull/149)
 [Exact candidate CI](https://github.com/eaisdevelopment/aterm/actions/runs/47316873486)
 
