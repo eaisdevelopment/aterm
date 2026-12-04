@@ -41,7 +41,6 @@ def main() -> None:
     from aterm.app import create_application
     from aterm.config import save_config
     from aterm.model import OutsideTerminal, Terminal, iter_projects
-    from aterm.state import TerminalState
     from aterm.tmux import TMUX_SERVER, create_session_argv, kill_session_argv, resolve_tmux_path
     from terminal_switcher_live import _fixture, _focus_is
     from gi.repository import Gtk
@@ -58,6 +57,8 @@ def main() -> None:
         project.terminals[1].name = project.terminals[0].name
     first, second = projects[0].terminals[:2]
     other = projects[3].terminals[0]
+    detached = projects[0].terminals[2]
+    unknown = projects[3].terminals[1]
     ended = projects[-1].terminals[-1]
     outside = Terminal("t_outside", "Outside fixture")
     state.outside_layout.append(OutsideTerminal(outside, projects[0].id, projects[0].name))
@@ -144,12 +145,12 @@ def main() -> None:
         press("Down")
         check("overview.second-target", until(
             lambda: overview._selection() == (projects[0].id, second.id)))
-        app._store.set_terminal_state(other.id, TerminalState.UNKNOWN)
-        app._store.set_terminal_state(second.id, TerminalState.DETACHED)
+        app.workspace.tab_for(projects[3].id, unknown.id).show_unknown(lambda: None)
+        app.workspace.tab_for(projects[0].id, detached.id).show_detached(lambda: None)
         check("overview.status-with-focus", window.get_focus() is overview.view
               and overview._selection() == (projects[0].id, second.id)
-              and {row[1]: row[5] for row in overview.rows}[other.id] == "Unknown"
-              and {row[1]: row[5] for row in overview.rows}[second.id] == "Detached")
+              and {row[1]: row[5] for row in overview.rows}[unknown.id] == "Unknown"
+              and {row[1]: row[5] for row in overview.rows}[detached.id] == "Detached")
         if args.screenshot is not None:
             from navigator_search_live import screenshot
             screenshot(args.screenshot)

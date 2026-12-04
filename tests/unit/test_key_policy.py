@@ -7,6 +7,7 @@ from pathlib import Path
 
 KEY_EVENTS = {"key-press-event", "key-release-event"}
 KEY_ROUTES = {
+    ("all_terminals.py", "self.page", "key-press-event", "self._on_key_press"),
     ("app.py", "window", "key-press-event", "_route_terminal_f10"),
     ("navigator.py", "self.view", "key-press-event", "self._on_key_press"),
     ("terminal.py", "vte", "key-press-event", "self._on_key_press"),
