@@ -38,6 +38,7 @@ def record_input(record: Path, ready: Path) -> None:
 def main() -> None:
     from activity_dashboard_live import check, key, until
     from isolation import require_isolated_environment
+    from terminal_switcher_live import _switcher_dialog
 
     from aterm.app import create_application
     from aterm.config import load_config, resolve_config_path, save_config
@@ -151,22 +152,22 @@ def main() -> None:
             offset = len(record.read_bytes())
             original_focus = window.get_focus()
             key(window, "ctrl+shift+p", backend, keyboard)
-            check("switcher.shortcut", until(lambda: app._terminal_switcher is not None))
-            switcher = app._terminal_switcher
+            check("switcher.shortcut", until(lambda: _switcher_dialog(window) is not None))
+            switcher = _switcher_dialog(window)
             check("switcher.filter", until(lambda: isinstance(switcher.get_focus(), Gtk.Entry)))
             key(switcher, "Escape", backend, keyboard)
             check("switcher.escape-restores-focus", until(
-                lambda: app._terminal_switcher is None and window.get_focus() is original_focus
+                lambda: _switcher_dialog(window) is None and window.get_focus() is original_focus
             ))
             check("switcher.escape-no-pty-input", not until(
                 lambda: len(record.read_bytes()) != offset, duration=0.25,
             ))
 
             key(window, "ctrl+shift+p", backend, keyboard)
-            check("switcher.shortcut-again", until(lambda: app._terminal_switcher is not None))
-            key(app._terminal_switcher, "Return", backend, keyboard)
+            check("switcher.shortcut-again", until(lambda: _switcher_dialog(window) is not None))
+            key(_switcher_dialog(window), "Return", backend, keyboard)
             check("switcher.enter-target", until(
-                lambda: app._terminal_switcher is None and window.get_focus() is original_focus
+                lambda: _switcher_dialog(window) is None and window.get_focus() is original_focus
                 and app.workspace.current_workspace_terminal(window.get_focus()) == terminal.id
             ))
             check("switcher.enter-no-pty-input", not until(
