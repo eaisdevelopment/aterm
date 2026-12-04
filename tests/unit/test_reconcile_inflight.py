@@ -110,7 +110,7 @@ def test_closing_an_ended_tab_reattaches_when_the_session_is_alive(tmp_path, mon
         "aterm.app.run_metadata", lambda argv, timeout=5.0: CommandResult(0, "", "")
     )
     attached = []
-    monkeypatch.setattr(app, "_attach_terminal", lambda p, t: attached.append(t.id))
+    monkeypatch.setattr(app, "_attach_terminal", lambda p, t, **kwargs: attached.append(t.id))
     dialogs_seen = []
     monkeypatch.setattr(
         dialogs, "confirm_close", lambda *a, **k: dialogs_seen.append(a) or True
@@ -184,7 +184,7 @@ def test_a_creation_interleaved_with_reconciliation_ends_attached(tmp_path, monk
         app, "_show_ended_terminal", lambda p, t, reason: ended.append(t.id)
     )
     attached = []
-    monkeypatch.setattr(app, "_attach_terminal", lambda p, t: attached.append(t.id))
+    monkeypatch.setattr(app, "_attach_terminal", lambda p, t, **kwargs: attached.append(t.id))
     app._creating_terminals = {terminal.id}
 
     app._reconcile(Discovery(True, {}))
