@@ -1,0 +1,956 @@
+{
+  "_readme": [
+    "A map says which code each spec requirement is about. One entry per spec sentence.",
+    "Review EVERY entry, then run:  spec_drift.py --map <this file> --dry-run --strict   and then without --dry-run.",
+    "text        - the requirement that will be checked. Edit it only to make it clearer.",
+    "code        - where the code for it is. One of these, or a list of several:",
+    "                route:GET /api/orders/{id}           an endpoint (its handler, wherever it lives)",
+    "                config:app.orders.max-items          a setting: its definitions, defaults, and the places that",
+    "                                                     name the key (@Value, process.env.X, os.environ[...]);",
+    "                                                     uses through a settings object are NOT found",
+    "                src/Orders.java:OrderService.place   a method, class, function or constant in a file",
+    "                src/app.ts:120-160                   a line range (any language)",
+    "                src/config.py                        a whole file (small files only)",
+    "              For a setting, also point at the code that ENFORCES it, not just the setting.",
+    "status      - 'named in the sentence' and 'suggested' are the tool's guesses ('suggested' ones are",
+    "              often wrong). Set it to 'reviewed' once you have checked the entry, or to 'excluded'",
+    "              if the sentence is not a requirement (rationale, history, plans, examples).",
+    "              An excluded entry needs no code and is never sent; it records that someone decided,",
+    "              so --strict does not report the sentence as unchecked. Say why in 'why'.",
+    "why         - your note: why this code, or why the sentence is excluded. Not sent anywhere.",
+    "alternatives- other candidates, for your information. Not sent anywhere.",
+    "spec, line, spec_text - where the sentence came from. spec_text is a copy of the spec text you",
+    "              reviewed, used to find the sentence again when it moves and to notice when the spec changes. If the tool says the",
+    "              spec changed, re-check the entry, then paste the current spec paragraph (or the lines",
+    "              of a code block) into spec_text - markdown and line breaks are fine.",
+    "Deleting an entry also works, but --strict then reports its sentence as not in the map.",
+    "specs       - (top level) the spec file(s) or folder(s) the user named. They are checked as they are -",
+    "              which spec is current is the user's call, never the tool's. A folder stays the source: a",
+    "              file added to it later is reported as sentences not in the map (a problem with --strict)."
+  ],
+  "specs": [
+    "specs/010-terminal-ownership/spec.md"
+  ],
+  "entries": [
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 3,
+      "text": "Status** — The owner approved D-07(b) on 2 December 2026 for ATerm 0.4.0.",
+      "status": "excluded",
+      "spec_text": "status — the owner approved d-07(b) on 2 december 2026 for aterm 0.4.0. doc-50 records the approved specification during h1. feat-09 implements it during h2.",
+      "why": "Owner approval and release history."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 3,
+      "text": "DOC-50 records the approved specification during H1.",
+      "status": "excluded",
+      "spec_text": "status — the owner approved d-07(b) on 2 december 2026 for aterm 0.4.0. doc-50 records the approved specification during h1. feat-09 implements it during h2.",
+      "why": "Historical documentation task attribution."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 3,
+      "text": "FEAT-09 implements it during H2.",
+      "status": "excluded",
+      "spec_text": "status — the owner approved d-07(b) on 2 december 2026 for aterm 0.4.0. doc-50 records the approved specification during h1. feat-09 implements it during h2.",
+      "why": "Historical implementation milestone attribution."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 5,
+      "text": "Loading a saved layout can hide a live terminal that was created after the layout was saved.",
+      "code": [
+        "aterm/layouts_controller.py:92-95",
+        "aterm/layouts_controller.py:104-118",
+        "aterm/state.py:143-163"
+      ],
+      "status": "reviewed",
+      "spec_text": "loading a saved layout can hide a live terminal that was created after the layout was saved. a named layout replaces the visible hierarchy. aterm keeps the omitted terminal's ownership record so the operator can bring its existing session back into view."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 5,
+      "text": "A named layout replaces the visible hierarchy.",
+      "status": "excluded",
+      "spec_text": "loading a saved layout can hide a live terminal that was created after the layout was saved. a named layout replaces the visible hierarchy. aterm keeps the omitted terminal's ownership record so the operator can bring its existing session back into view.",
+      "why": "Introduction repeats the exact load behavior mapped under FR-001 and spec 002 FR-4."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 5,
+      "text": "ATerm keeps the omitted terminal's ownership record so the operator can bring its existing session back into view.",
+      "code": [
+        "aterm/layouts_controller.py:104-118",
+        "aterm/state.py:143-163",
+        "aterm/recovery_controller.py:262-271"
+      ],
+      "status": "reviewed",
+      "spec_text": "loading a saved layout can hide a live terminal that was created after the layout was saved. a named layout replaces the visible hierarchy. aterm keeps the omitted terminal's ownership record so the operator can bring its existing session back into view."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 9,
+      "text": "D-07(a) approved keeping records across a load.",
+      "status": "excluded",
+      "spec_text": "d-07(a) approved keeping records across a load. the d-07(b) approval covers the recovery surface as a new capability under constitution principle i, the change to spec 002 fr-4, and the configuration version bump. the design follows principles ii and iii because tmux manages session lifetime and aterm persists ownership before attaching.",
+      "why": "Owner decision history. Retention behavior is mapped under FR-001 and FR-003."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 9,
+      "text": "The D-07(b) approval covers the recovery surface as a new capability under constitution principle I, the change to spec 002 FR-4, and the configuration version bump.",
+      "status": "excluded",
+      "spec_text": "d-07(a) approved keeping records across a load. the d-07(b) approval covers the recovery surface as a new capability under constitution principle i, the change to spec 002 fr-4, and the configuration version bump. the design follows principles ii and iii because tmux manages session lifetime and aterm persists ownership before attaching.",
+      "why": "Historical approval scope. The behavior and schema are mapped in the functional requirements."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 9,
+      "text": "The design follows principles II and III because tmux manages session lifetime and ATerm persists ownership before attaching.",
+      "status": "excluded",
+      "spec_text": "d-07(a) approved keeping records across a load. the d-07(b) approval covers the recovery surface as a new capability under constitution principle i, the change to spec 002 fr-4, and the configuration version bump. the design follows principles ii and iii because tmux manages session lifetime and aterm persists ownership before attaching.",
+      "why": "Design summary duplicates the enforced ownership-before-attach and same-session requirements mapped under FR-005, FR-006, and FR-007."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 11,
+      "text": "Approved replacement for [spec 002 FR-4](../002-saved-sets/spec.md#functional-requirements) when FEAT-09 ships.",
+      "status": "excluded",
+      "spec_text": "approved replacement for [spec 002 fr-4](../002-saved-sets/spec.md#functional-requirements) when feat-09 ships.",
+      "why": "Cross-reference introducing the approved requirement in the following paragraph."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 13,
+      "text": "Loading replaces the visible groups, projects and terminals with the named layout.",
+      "code": [
+        "aterm/layouts_controller.py:LayoutsController.load",
+        "aterm/app.py:AtermApplication._install_saved_layout"
+      ],
+      "status": "reviewed",
+      "spec_text": "loading replaces the visible groups, projects and terminals with the named layout. the same atomic configuration write keeps ownership records for omitted terminals whose sessions are live or unknown. after persistence succeeds, aterm detaches the old vte clients and reconciles the loaded layout on the dedicated tmux server."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 13,
+      "text": "The same atomic configuration write keeps ownership records for omitted terminals whose sessions are live or unknown.",
+      "code": [
+        "aterm/state.py:143-163",
+        "aterm/layouts_controller.py:104-118",
+        "aterm/config.py:451-459",
+        "aterm/config.py:468-475",
+        "aterm/tmux.py:95-104"
+      ],
+      "status": "reviewed",
+      "spec_text": "loading replaces the visible groups, projects and terminals with the named layout. the same atomic configuration write keeps ownership records for omitted terminals whose sessions are live or unknown. after persistence succeeds, aterm detaches the old vte clients and reconciles the loaded layout on the dedicated tmux server."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 13,
+      "text": "After persistence succeeds, ATerm detaches the old VTE clients and reconciles the loaded layout on the dedicated tmux server.",
+      "code": [
+        "aterm/layouts_controller.py:LayoutsController.load",
+        "aterm/app.py:AtermApplication._install_saved_layout",
+        "aterm/workspace.py:Workspace.reset",
+        "aterm/tmux.py:TMUX_SERVER"
+      ],
+      "status": "reviewed",
+      "spec_text": "loading replaces the visible groups, projects and terminals with the named layout. the same atomic configuration write keeps ownership records for omitted terminals whose sessions are live or unknown. after persistence succeeds, aterm detaches the old vte clients and reconciles the loaded layout on the dedicated tmux server."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 15,
+      "text": "A saved layout entry can restore a terminal already owned by the current configuration.",
+      "code": [
+        "aterm/state.py:StateStore.exclude_unverified_load_records",
+        "aterm/state.py:StateStore.owned_session_names",
+        "aterm/app.py:AtermApplication._install_saved_layout"
+      ],
+      "status": "reviewed",
+      "spec_text": "a saved layout entry can restore a terminal already owned by the current configuration. a fresh observation of absence also allows a saved entry to return as ended. live or unverified sessions with only a saved layout match still require adopt."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 15,
+      "text": "A fresh observation of absence also allows a saved entry to return as Ended.",
+      "code": [
+        "aterm/state.py:StateStore.exclude_unverified_load_records",
+        "aterm/tmux.py:Discovery.definitely_ended",
+        "aterm/sessions.py:reconcile_action"
+      ],
+      "status": "reviewed",
+      "spec_text": "a saved layout entry can restore a terminal already owned by the current configuration. a fresh observation of absence also allows a saved entry to return as ended. live or unverified sessions with only a saved layout match still require adopt."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 15,
+      "text": "Live or unverified sessions with only a saved layout match still require Adopt.",
+      "code": [
+        "aterm/state.py:StateStore.exclude_unverified_load_records",
+        "aterm/state.py:StateStore.owned_session_names",
+        "aterm/recovery_controller.py:RecoveryController._save_recovered_terminal"
+      ],
+      "status": "reviewed",
+      "spec_text": "a saved layout entry can restore a terminal already owned by the current configuration. a fresh observation of absence also allows a saved entry to return as ended. live or unverified sessions with only a saved layout match still require adopt."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 23,
+      "text": "I created a terminal after saving a layout.",
+      "status": "excluded",
+      "spec_text": "i created a terminal after saving a layout. i can load that layout, restart aterm, and find the terminal under outside this layout. show here adds it to its original project if that project exists in the layout. if the project is missing, i choose an existing destination project. i return to the same session and pane.",
+      "why": "User-story setup for an omitted terminal. Retention behavior is mapped under FR-001."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 23,
+      "text": "I can load that layout, restart ATerm, and find the terminal under **Outside this layout**.",
+      "code": [
+        "aterm/state.py:143-163",
+        "aterm/layouts_controller.py:104-118",
+        "aterm/recovery_controller.py:159-171",
+        "aterm/config.py:248-257"
+      ],
+      "status": "reviewed",
+      "spec_text": "i created a terminal after saving a layout. i can load that layout, restart aterm, and find the terminal under outside this layout. show here adds it to its original project if that project exists in the layout. if the project is missing, i choose an existing destination project. i return to the same session and pane."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 23,
+      "text": "Show here** adds it to its original project if that project exists in the layout.",
+      "code": [
+        "aterm/recovery.py:RecoveryDialog._choose_row",
+        "aterm/recovery_controller.py:RecoveryController._save_recovered_terminal"
+      ],
+      "status": "reviewed",
+      "spec_text": "i created a terminal after saving a layout. i can load that layout, restart aterm, and find the terminal under outside this layout. show here adds it to its original project if that project exists in the layout. if the project is missing, i choose an existing destination project. i return to the same session and pane."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 23,
+      "text": "If the project is missing, I choose an existing destination project.",
+      "code": [
+        "aterm/recovery.py:113-140",
+        "aterm/recovery_controller.py:239-253"
+      ],
+      "status": "reviewed",
+      "spec_text": "i created a terminal after saving a layout. i can load that layout, restart aterm, and find the terminal under outside this layout. show here adds it to its original project if that project exists in the layout. if the project is missing, i choose an existing destination project. i return to the same session and pane."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 23,
+      "text": "I return to the same session and pane.",
+      "code": [
+        "aterm/recovery_controller.py:219-229",
+        "aterm/tmux.py:792-809",
+        "aterm/recovery_controller.py:262-271",
+        "aterm/tmux.py:392-404"
+      ],
+      "status": "reviewed",
+      "spec_text": "i created a terminal after saving a layout. i can load that layout, restart aterm, and find the terminal under outside this layout. show here adds it to its original project if that project exists in the layout. if the project is missing, i choose an existing destination project. i return to the same session and pane."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 27,
+      "text": "I can open **Sessions without a tab**, review a compatible session on ATerm's server, and choose a project for **Adopt**.",
+      "code": [
+        "aterm/recovery.py:46-59",
+        "aterm/recovery_controller.py:172-184",
+        "aterm/recovery.py:122-133",
+        "aterm/recovery.py:142-146"
+      ],
+      "status": "reviewed",
+      "spec_text": "i can open sessions without a tab, review a compatible session on aterm's server, and choose a project for adopt. aterm saves the association before it attaches. if saving fails, the session stays in sessions without a tab. the list gives me identity hints without granting ownership."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 27,
+      "text": "ATerm saves the association before it attaches.",
+      "code": [
+        "aterm/recovery_controller.py:262-271",
+        "aterm/layout_editor.py:178-205"
+      ],
+      "status": "reviewed",
+      "spec_text": "i can open sessions without a tab, review a compatible session on aterm's server, and choose a project for adopt. aterm saves the association before it attaches. if saving fails, the session stays in sessions without a tab. the list gives me identity hints without granting ownership."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 27,
+      "text": "If saving fails, the session stays in **Sessions without a tab**.",
+      "code": [
+        "aterm/recovery_controller.py:255-271",
+        "aterm/layout_editor.py:193-205",
+        "aterm/recovery_controller.py:172-184"
+      ],
+      "status": "reviewed",
+      "spec_text": "i can open sessions without a tab, review a compatible session on aterm's server, and choose a project for adopt. aterm saves the association before it attaches. if saving fails, the session stays in sessions without a tab. the list gives me identity hints without granting ownership."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 27,
+      "text": "The list gives me identity hints without granting ownership.",
+      "code": [
+        "aterm/recovery_controller.py:124-144",
+        "aterm/recovery_controller.py:172-184",
+        "aterm/state.py:90-96"
+      ],
+      "status": "reviewed",
+      "spec_text": "i can open sessions without a tab, review a compatible session on aterm's server, and choose a project for adopt. aterm saves the association before it attaches. if saving fails, the session stays in sessions without a tab. the list gives me identity hints without granting ownership."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 31,
+      "text": "I can handle an unavailable server or a failed configuration write without losing track of sessions.",
+      "code": [
+        "aterm/tmux.py:95-104",
+        "aterm/state.py:83-88",
+        "aterm/recovery_controller.py:273-285",
+        "aterm/layouts_controller.py:104-118"
+      ],
+      "status": "reviewed",
+      "spec_text": "i can handle an unavailable server or a failed configuration write without losing track of sessions. close sessions and quit still names and acts on the current layout's terminals."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 31,
+      "text": "Close Sessions and Quit** still names and acts on the current layout's terminals.",
+      "code": [
+        "aterm/bulk_session_close.py:BulkSessionClose._finish_inspection",
+        "aterm/sessions.py:owned_terminals"
+      ],
+      "status": "reviewed",
+      "spec_text": "i can handle an unavailable server or a failed configuration write without losing track of sessions. close sessions and quit still names and acts on the current layout's terminals."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 35,
+      "text": "FR-001** Layout load replaces the visible hierarchy.",
+      "code": [
+        "aterm/layouts_controller.py:92-95",
+        "aterm/layouts_controller.py:104-118",
+        "aterm/app.py:439-449",
+        "aterm/app.py:265-271",
+        "aterm/state.py:65-68"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-001 layout load replaces the visible hierarchy. in the same atomic write, aterm carries forward existing outside-layout records and keeps each newly omitted terminal with live or unknown liveness. a terminal id and session name each have one durable record across both collections. a record present in the new visible layout leaves the outside-layout collection. failed persistence leaves the prior layout and attachments in place."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 35,
+      "text": "In the same atomic write, ATerm carries forward existing outside-layout records and keeps each newly omitted terminal with live or unknown liveness.",
+      "code": [
+        "aterm/state.py:143-163",
+        "aterm/layouts_controller.py:104-118",
+        "aterm/config.py:451-459",
+        "aterm/config.py:468-475",
+        "aterm/tmux.py:95-104"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-001 layout load replaces the visible hierarchy. in the same atomic write, aterm carries forward existing outside-layout records and keeps each newly omitted terminal with live or unknown liveness. a terminal id and session name each have one durable record across both collections. a record present in the new visible layout leaves the outside-layout collection. failed persistence leaves the prior layout and attachments in place."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 35,
+      "text": "A terminal ID and session name each have one durable record across both collections.",
+      "code": [
+        "aterm/config.py:161-186",
+        "aterm/config.py:207-220",
+        "aterm/config.py:247-257"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-001 layout load replaces the visible hierarchy. in the same atomic write, aterm carries forward existing outside-layout records and keeps each newly omitted terminal with live or unknown liveness. a terminal id and session name each have one durable record across both collections. a record present in the new visible layout leaves the outside-layout collection. failed persistence leaves the prior layout and attachments in place."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 35,
+      "text": "A record present in the new visible layout leaves the outside-layout collection.",
+      "code": [
+        "aterm/state.py:StateStore.outside_after_load",
+        "aterm/layouts_controller.py:LayoutsController.load"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-001 layout load replaces the visible hierarchy. in the same atomic write, aterm carries forward existing outside-layout records and keeps each newly omitted terminal with live or unknown liveness. a terminal id and session name each have one durable record across both collections. a record present in the new visible layout leaves the outside-layout collection. failed persistence leaves the prior layout and attachments in place."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 35,
+      "text": "Failed persistence leaves the prior layout and attachments in place.",
+      "code": [
+        "aterm/layouts_controller.py:104-118",
+        "aterm/config.py:451-459",
+        "aterm/config.py:468-475"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-001 layout load replaces the visible hierarchy. in the same atomic write, aterm carries forward existing outside-layout records and keeps each newly omitted terminal with live or unknown liveness. a terminal id and session name each have one durable record across both collections. a record present in the new visible layout leaves the outside-layout collection. failed persistence leaves the prior layout and attachments in place."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 36,
+      "text": "FR-002** Configuration adds a top-level `outside_layout` list.",
+      "code": [
+        "aterm/config.py:296-309",
+        "aterm/config.py:240-257"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-002 configuration adds a top-level outsidelayout list. each entry stores the terminal id, sessionname, name, original projectid, and projectname. the terminal's existing activity preferences travel with it. liveness stays in memory. named layouts continue to snapshot the visible hierarchy. the new config field uses the next configversion, currently planned as version 4, with a migration from its predecessor, an empty-list default, an original-byte rollback copy and arc-01(b) write protection."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 36,
+      "text": "Each entry stores the terminal `id`, `session_name`, `name`, original `project_id`, and `project_name`.",
+      "code": [
+        "aterm/config.py:296-309",
+        "aterm/config.py:260-270",
+        "aterm/config.py:168-179",
+        "aterm/config.py:247-257"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-002 configuration adds a top-level outsidelayout list. each entry stores the terminal id, sessionname, name, original projectid, and projectname. the terminal's existing activity preferences travel with it. liveness stays in memory. named layouts continue to snapshot the visible hierarchy. the new config field uses the next configversion, currently planned as version 4, with a migration from its predecessor, an empty-list default, an original-byte rollback copy and arc-01(b) write protection."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 36,
+      "text": "The terminal's existing activity preferences travel with it.",
+      "code": [
+        "aterm/config.py:168-179",
+        "aterm/config.py:260-270",
+        "aterm/state.py:143-163"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-002 configuration adds a top-level outsidelayout list. each entry stores the terminal id, sessionname, name, original projectid, and projectname. the terminal's existing activity preferences travel with it. liveness stays in memory. named layouts continue to snapshot the visible hierarchy. the new config field uses the next configversion, currently planned as version 4, with a migration from its predecessor, an empty-list default, an original-byte rollback copy and arc-01(b) write protection."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 36,
+      "text": "ATerm keeps observed session liveness in memory and does not serialize it into config.json.",
+      "spec_text": "fr-002 configuration adds a top-level outsidelayout list. each entry stores the terminal id, sessionname, name, original projectid, and projectname. the terminal's existing activity preferences travel with it. liveness stays in memory. named layouts continue to snapshot the visible hierarchy. the new config field uses the next configversion, currently planned as version 4, with a migration from its predecessor, an empty-list default, an original-byte rollback copy and arc-01(b) write protection.",
+      "code": [
+        "aterm/state.py:65-68",
+        "aterm/state.py:170-177",
+        "aterm/config.py:260-270",
+        "aterm/config.py:296-309",
+        "aterm/tmux.py:85-104"
+      ],
+      "status": "reviewed"
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 36,
+      "text": "Named layouts continue to snapshot the visible hierarchy.",
+      "code": [
+        "aterm/sets.py:_write",
+        "aterm/config.py:serialize_groups"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-002 configuration adds a top-level outsidelayout list. each entry stores the terminal id, sessionname, name, original projectid, and projectname. the terminal's existing activity preferences travel with it. liveness stays in memory. named layouts continue to snapshot the visible hierarchy. the new config field uses the next configversion, currently planned as version 4, with a migration from its predecessor, an empty-list default, an original-byte rollback copy and arc-01(b) write protection."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 36,
+      "text": "The new config field uses the next `CONFIG_VERSION`, currently planned as version 4, with a migration from its predecessor, an empty-list default, an original-byte rollback copy and ARC-01(b) write protection.",
+      "code": [
+        "aterm/config.py:CONFIG_VERSION",
+        "aterm/config.py:_migrate_3_to_4",
+        "aterm/config.py:419-438",
+        "aterm/config.py:468-475"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-002 configuration adds a top-level outsidelayout list. each entry stores the terminal id, sessionname, name, original projectid, and projectname. the terminal's existing activity preferences travel with it. liveness stays in memory. named layouts continue to snapshot the visible hierarchy. the new config field uses the next configversion, currently planned as version 4, with a migration from its predecessor, an empty-list default, an original-byte rollback copy and arc-01(b) write protection."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 37,
+      "text": "FR-003** ATerm retains up to 256 outside-layout records.",
+      "code": [
+        "aterm/model.py:MAX_OUTSIDE_LAYOUT",
+        "aterm/config.py:240-246"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-003 aterm retains up to 256 outside-layout records. a fresh discovery with a definitive missing or ended result permits removal. timeout, error, or incomplete discovery keeps the record. if a load would exceed capacity after pruning verified ended records, aterm reports the count and limit before persisting and leaves the old layout active. if a cleanup write fails, the durable records remain and cleanup can retry."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 37,
+      "text": "A fresh discovery with a definitive missing or ended result permits removal.",
+      "code": [
+        "aterm/tmux.py:Discovery.definitely_ended",
+        "aterm/state.py:StateStore.retained_ownership",
+        "aterm/recovery_controller.py:RecoveryController.prune"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-003 aterm retains up to 256 outside-layout records. a fresh discovery with a definitive missing or ended result permits removal. timeout, error, or incomplete discovery keeps the record. if a load would exceed capacity after pruning verified ended records, aterm reports the count and limit before persisting and leaves the old layout active. if a cleanup write fails, the durable records remain and cleanup can retry."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 37,
+      "text": "Timeout, error, or incomplete discovery keeps the record.",
+      "code": [
+        "aterm/tmux.py:Discovery.definitely_ended",
+        "aterm/state.py:StateStore.retained_ownership",
+        "aterm/recovery_controller.py:RecoveryController._show_recovery_listing"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-003 aterm retains up to 256 outside-layout records. a fresh discovery with a definitive missing or ended result permits removal. timeout, error, or incomplete discovery keeps the record. if a load would exceed capacity after pruning verified ended records, aterm reports the count and limit before persisting and leaves the old layout active. if a cleanup write fails, the durable records remain and cleanup can retry."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 37,
+      "text": "If a load would exceed capacity after pruning verified ended records, ATerm reports the count and limit before persisting and leaves the old layout active.",
+      "code": [
+        "aterm/layouts_controller.py:104-118",
+        "aterm/state.py:143-163",
+        "aterm/config.py:240-246",
+        "aterm/config.py:451-459",
+        "aterm/model.py:MAX_OUTSIDE_LAYOUT"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-003 aterm retains up to 256 outside-layout records. a fresh discovery with a definitive missing or ended result permits removal. timeout, error, or incomplete discovery keeps the record. if a load would exceed capacity after pruning verified ended records, aterm reports the count and limit before persisting and leaves the old layout active. if a cleanup write fails, the durable records remain and cleanup can retry."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 37,
+      "text": "If a cleanup write fails, the durable records remain and cleanup can retry.",
+      "code": [
+        "aterm/recovery_controller.py:RecoveryController.prune",
+        "aterm/config.py:save_config"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-003 aterm retains up to 256 outside-layout records. a fresh discovery with a definitive missing or ended result permits removal. timeout, error, or incomplete discovery keeps the record. if a load would exceed capacity after pruning verified ended records, aterm reports the count and limit before persisting and leaves the old layout active. if a cleanup write fails, the durable records remain and cleanup can retry."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 38,
+      "text": "FR-004** One recovery surface has a known section called **Outside this layout** and an unverified section called **Sessions without a tab**.",
+      "code": [
+        "aterm/recovery.py:46-59",
+        "aterm/recovery.py:86-100"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-004 one recovery surface has a known section called outside this layout and an unverified section called sessions without a tab. the known section reads durable outside-layout records and displays live or unknown liveness. the unverified section reads one off-thread discovery of live sessions on tmux -l aterm that match sessionpattern and have no active or outside-layout ownership record. the unverified list uses the saved-layout name when available and the tmux session name otherwise. the recovery dialog opens from view → recover terminals."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 38,
+      "text": "The known section reads durable outside-layout records and displays live or unknown liveness.",
+      "code": [
+        "aterm/recovery_controller.py:159-171",
+        "aterm/state.py:83-88",
+        "aterm/config.py:296-309"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-004 one recovery surface has a known section called outside this layout and an unverified section called sessions without a tab. the known section reads durable outside-layout records and displays live or unknown liveness. the unverified section reads one off-thread discovery of live sessions on tmux -l aterm that match sessionpattern and have no active or outside-layout ownership record. the unverified list uses the saved-layout name when available and the tmux session name otherwise. the recovery dialog opens from view → recover terminals."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 38,
+      "text": "The unverified section reads one off-thread discovery of live sessions on `tmux -L aterm` that match `SESSION_PATTERN` and have no active or outside-layout ownership record.",
+      "code": [
+        "aterm/recovery_controller.py:98-110",
+        "aterm/recovery_controller.py:122-126",
+        "aterm/tmux.py:763-770",
+        "aterm/state.py:90-96",
+        "aterm/model.py:SESSION_PATTERN",
+        "aterm/tmux.py:TMUX_SERVER"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-004 one recovery surface has a known section called outside this layout and an unverified section called sessions without a tab. the known section reads durable outside-layout records and displays live or unknown liveness. the unverified section reads one off-thread discovery of live sessions on tmux -l aterm that match sessionpattern and have no active or outside-layout ownership record. the unverified list uses the saved-layout name when available and the tmux session name otherwise. the recovery dialog opens from view → recover terminals."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 38,
+      "text": "The unverified list uses the saved-layout name when available and the tmux session name otherwise.",
+      "code": [
+        "aterm/recovery_controller.py:124-132",
+        "aterm/recovery_controller.py:136-147",
+        "aterm/recovery_controller.py:172-184",
+        "aterm/sets.py:saved_terminal_hints"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-004 one recovery surface has a known section called outside this layout and an unverified section called sessions without a tab. the known section reads durable outside-layout records and displays live or unknown liveness. the unverified section reads one off-thread discovery of live sessions on tmux -l aterm that match sessionpattern and have no active or outside-layout ownership record. the unverified list uses the saved-layout name when available and the tmux session name otherwise. the recovery dialog opens from view → recover terminals."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 38,
+      "text": "The recovery dialog opens from **View → Recover Terminals**.",
+      "code": [
+        "aterm/app.py:1029-1035",
+        "aterm/app.py:AtermApplication.show_terminal_recovery",
+        "aterm/recovery_controller.py:68-83"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-004 one recovery surface has a known section called outside this layout and an unverified section called sessions without a tab. the known section reads durable outside-layout records and displays live or unknown liveness. the unverified section reads one off-thread discovery of live sessions on tmux -l aterm that match sessionpattern and have no active or outside-layout ownership record. the unverified list uses the saved-layout name when available and the tmux session name otherwise. the recovery dialog opens from view → recover terminals."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 39,
+      "text": "FR-005** **Show here** makes a known terminal visible.",
+      "code": [
+        "aterm/recovery_controller.py:248-254",
+        "aterm/recovery_controller.py:262-271",
+        "aterm/recovery.py:113-140"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-005 show here makes a known terminal visible. aterm verifies that the exact session is live and still has the creation timestamp shown by discovery. it persists the visible project association and removal from the outside-layout collection together, and attaches only after the write. if verification fails, the entry keeps its prior association until reconciliation confirms an end. a failed write leaves the record in its previous location."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 39,
+      "text": "ATerm verifies that the exact session is live and still has the creation timestamp shown by discovery.",
+      "code": [
+        "aterm/recovery_controller.py:RecoveryController._begin_recovery",
+        "aterm/recovery_controller.py:RecoveryController._finish_recovery",
+        "aterm/tmux.py:verify_recovery_session"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-005 show here makes a known terminal visible. aterm verifies that the exact session is live and still has the creation timestamp shown by discovery. it persists the visible project association and removal from the outside-layout collection together, and attaches only after the write. if verification fails, the entry keeps its prior association until reconciliation confirms an end. a failed write leaves the record in its previous location."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 39,
+      "text": "It persists the visible project association and removal from the outside-layout collection together, and attaches only after the write.",
+      "code": [
+        "aterm/recovery_controller.py:262-271",
+        "aterm/layout_editor.py:178-205",
+        "aterm/config.py:468-475"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-005 show here makes a known terminal visible. aterm verifies that the exact session is live and still has the creation timestamp shown by discovery. it persists the visible project association and removal from the outside-layout collection together, and attaches only after the write. if verification fails, the entry keeps its prior association until reconciliation confirms an end. a failed write leaves the record in its previous location."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 39,
+      "text": "If verification fails, the entry keeps its prior association until reconciliation confirms an end.",
+      "code": [
+        "aterm/recovery_controller.py:RecoveryController._finish_recovery",
+        "aterm/state.py:StateStore.retained_ownership",
+        "aterm/recovery_controller.py:RecoveryController.prune"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-005 show here makes a known terminal visible. aterm verifies that the exact session is live and still has the creation timestamp shown by discovery. it persists the visible project association and removal from the outside-layout collection together, and attaches only after the write. if verification fails, the entry keeps its prior association until reconciliation confirms an end. a failed write leaves the record in its previous location."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 39,
+      "text": "A failed write leaves the record in its previous location.",
+      "code": [
+        "aterm/recovery_controller.py:262-271",
+        "aterm/layout_editor.py:178-205"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-005 show here makes a known terminal visible. aterm verifies that the exact session is live and still has the creation timestamp shown by discovery. it persists the visible project association and removal from the outside-layout collection together, and attaches only after the write. if verification fails, the entry keeps its prior association until reconciliation confirms an end. a failed write leaves the record in its previous location."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 40,
+      "text": "FR-006** **Adopt** requires an explicitly chosen existing project, a compatible derived terminal identity and a fresh check of the live session and its creation timestamp.",
+      "code": [
+        "aterm/recovery.py:122-146",
+        "aterm/recovery_controller.py:239-243",
+        "aterm/recovery_controller.py:255-260",
+        "aterm/tmux.py:792-809"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-006 adopt requires an explicitly chosen existing project, a compatible derived terminal identity and a fresh check of the live session and its creation timestamp. matching a saved layout or a session-name pattern provides a hint. an otherwise eligible session whose name cannot yield a valid terminal id stays visible with an explanation of the unavailable action. successful adoption persists ownership before attach. failed persistence keeps the session unverified. if attach fails after persistence, the normal terminal reconciliation rules apply. for either recovery action, an empty layout prompts the operator to add a destination using the existing add project flow."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 40,
+      "text": "Matching a saved layout or a session-name pattern provides a hint.",
+      "code": [
+        "aterm/recovery_controller.py:172-184",
+        "aterm/sets.py:saved_terminal_hints",
+        "aterm/model.py:SESSION_PATTERN"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-006 adopt requires an explicitly chosen existing project, a compatible derived terminal identity and a fresh check of the live session and its creation timestamp. matching a saved layout or a session-name pattern provides a hint. an otherwise eligible session whose name cannot yield a valid terminal id stays visible with an explanation of the unavailable action. successful adoption persists ownership before attach. failed persistence keeps the session unverified. if attach fails after persistence, the normal terminal reconciliation rules apply. for either recovery action, an empty layout prompts the operator to add a destination using the existing add project flow."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 40,
+      "text": "An otherwise eligible session whose name cannot yield a valid terminal ID stays visible with an explanation of the unavailable action.",
+      "code": [
+        "aterm/recovery_controller.py:172-184",
+        "aterm/recovery.py:122-139"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-006 adopt requires an explicitly chosen existing project, a compatible derived terminal identity and a fresh check of the live session and its creation timestamp. matching a saved layout or a session-name pattern provides a hint. an otherwise eligible session whose name cannot yield a valid terminal id stays visible with an explanation of the unavailable action. successful adoption persists ownership before attach. failed persistence keeps the session unverified. if attach fails after persistence, the normal terminal reconciliation rules apply. for either recovery action, an empty layout prompts the operator to add a destination using the existing add project flow."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 40,
+      "text": "Successful adoption persists ownership before attach.",
+      "code": [
+        "aterm/recovery_controller.py:255-271",
+        "aterm/layout_editor.py:178-205"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-006 adopt requires an explicitly chosen existing project, a compatible derived terminal identity and a fresh check of the live session and its creation timestamp. matching a saved layout or a session-name pattern provides a hint. an otherwise eligible session whose name cannot yield a valid terminal id stays visible with an explanation of the unavailable action. successful adoption persists ownership before attach. failed persistence keeps the session unverified. if attach fails after persistence, the normal terminal reconciliation rules apply. for either recovery action, an empty layout prompts the operator to add a destination using the existing add project flow."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 40,
+      "text": "Failed persistence keeps the session unverified.",
+      "code": [
+        "aterm/recovery_controller.py:255-271",
+        "aterm/layout_editor.py:178-205",
+        "aterm/recovery_controller.py:172-184"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-006 adopt requires an explicitly chosen existing project, a compatible derived terminal identity and a fresh check of the live session and its creation timestamp. matching a saved layout or a session-name pattern provides a hint. an otherwise eligible session whose name cannot yield a valid terminal id stays visible with an explanation of the unavailable action. successful adoption persists ownership before attach. failed persistence keeps the session unverified. if attach fails after persistence, the normal terminal reconciliation rules apply. for either recovery action, an empty layout prompts the operator to add a destination using the existing add project flow."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 40,
+      "text": "If attach fails after persistence, the normal terminal reconciliation rules apply.",
+      "code": [
+        "aterm/recovery_controller.py:262-271",
+        "aterm/app.py:206-216",
+        "aterm/terminal_attachment.py:121-132",
+        "aterm/terminal_attachment.py:172-189"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-006 adopt requires an explicitly chosen existing project, a compatible derived terminal identity and a fresh check of the live session and its creation timestamp. matching a saved layout or a session-name pattern provides a hint. an otherwise eligible session whose name cannot yield a valid terminal id stays visible with an explanation of the unavailable action. successful adoption persists ownership before attach. failed persistence keeps the session unverified. if attach fails after persistence, the normal terminal reconciliation rules apply. for either recovery action, an empty layout prompts the operator to add a destination using the existing add project flow."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 40,
+      "text": "For either recovery action, an empty layout prompts the operator to add a destination using the existing **Add Project** flow.",
+      "code": [
+        "aterm/recovery.py:76-82",
+        "aterm/recovery.py:130-139",
+        "aterm/recovery_controller.py:94-96",
+        "aterm/app.py:214-216"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-006 adopt requires an explicitly chosen existing project, a compatible derived terminal identity and a fresh check of the live session and its creation timestamp. matching a saved layout or a session-name pattern provides a hint. an otherwise eligible session whose name cannot yield a valid terminal id stays visible with an explanation of the unavailable action. successful adoption persists ownership before attach. failed persistence keeps the session unverified. if attach fails after persistence, the normal terminal reconciliation rules apply. for either recovery action, an empty layout prompts the operator to add a destination using the existing add project flow."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 41,
+      "text": "FR-007** Recovery and adoption use read-only discovery and attachment to existing sessions.",
+      "code": [
+        "aterm/tmux.py:763-770",
+        "aterm/tmux.py:792-809",
+        "aterm/recovery_controller.py:262-271",
+        "aterm/terminal.py:475-489",
+        "aterm/tmux.py:392-404"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-007 recovery and adoption use read-only discovery and attachment to existing sessions. the two sections expose only their recovery actions and retry when appropriate. the confirmed bulk-close target set comes from the current visible layout. an outside-layout or unverified session is excluded from that set."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 41,
+      "text": "The two sections expose only their recovery actions and retry when appropriate.",
+      "code": [
+        "aterm/recovery.py:69-82",
+        "aterm/recovery.py:122-140",
+        "aterm/recovery_controller.py:98-110"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-007 recovery and adoption use read-only discovery and attachment to existing sessions. the two sections expose only their recovery actions and retry when appropriate. the confirmed bulk-close target set comes from the current visible layout. an outside-layout or unverified session is excluded from that set."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 41,
+      "text": "The confirmed bulk-close target set comes from the current visible layout.",
+      "code": [
+        "aterm/sessions.py:owned_terminals",
+        "aterm/bulk_session_close.py:78-95",
+        "aterm/bulk_session_close.py:116-154"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-007 recovery and adoption use read-only discovery and attachment to existing sessions. the two sections expose only their recovery actions and retry when appropriate. the confirmed bulk-close target set comes from the current visible layout. an outside-layout or unverified session is excluded from that set."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 41,
+      "text": "An outside-layout or unverified session is excluded from that set.",
+      "code": [
+        "aterm/sessions.py:owned_terminals",
+        "aterm/bulk_session_close.py:116-154"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-007 recovery and adoption use read-only discovery and attachment to existing sessions. the two sections expose only their recovery actions and retry when appropriate. the confirmed bulk-close target set comes from the current visible layout. an outside-layout or unverified session is excluded from that set."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 42,
+      "text": "FR-008** Discovery and checks run on the existing tmux worker.",
+      "code": [
+        "aterm/recovery_controller.py:RecoveryController._refresh_terminal_recovery",
+        "aterm/recovery_controller.py:RecoveryController._begin_recovery",
+        "aterm/app.py:206-216",
+        "aterm/background_work.py:BackgroundWork.submit_session"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-008 discovery and checks run on the existing tmux worker. applying a result on the gtk thread requires the current layout generation. dismissed dialogs and stale results cannot apply changes to a replacement layout."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 42,
+      "text": "Applying a result on the GTK thread requires the current layout generation.",
+      "code": [
+        "aterm/background_work.py:BackgroundWork._submit",
+        "aterm/recovery_controller.py:149-154",
+        "aterm/recovery_controller.py:112-119",
+        "aterm/recovery_controller.py:215-221",
+        "aterm/layouts_controller.py:LayoutsController._finish_load_discovery"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-008 discovery and checks run on the existing tmux worker. applying a result on the gtk thread requires the current layout generation. dismissed dialogs and stale results cannot apply changes to a replacement layout."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 42,
+      "text": "Dismissed dialogs and stale results cannot apply changes to a replacement layout.",
+      "code": [
+        "aterm/recovery_controller.py:RecoveryController._recovery_is_current",
+        "aterm/recovery_controller.py:RecoveryController._finish_recovery_listing",
+        "aterm/recovery_controller.py:RecoveryController._finish_recovery",
+        "aterm/app.py:AtermApplication._bump_generation",
+        "aterm/layouts_controller.py:LayoutsController._finish_load_discovery"
+      ],
+      "status": "reviewed",
+      "spec_text": "fr-008 discovery and checks run on the existing tmux worker. applying a result on the gtk thread requires the current layout generation. dismissed dialogs and stale results cannot apply changes to a replacement layout."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 48,
+      "text": "SC-001 - On both X11 and native Wayland, create a terminal after saving an empty or different layout.",
+      "status": "excluded",
+      "spec_text": "| sc-001 | on both x11 and native wayland, create a terminal after saving an empty or different layout. record terminal id, exact session name, creation timestamp and pane pid. load the saved layout, restart aterm, find the record under outside this layout, and use show here. for an empty layout, add a destination project before show here. the four values match before and after. |",
+      "why": "SC-001 live setup and display coverage. The ownership acceptance harness exercises this case."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 48,
+      "text": "Record terminal ID, exact session name, creation timestamp and pane PID.",
+      "status": "excluded",
+      "spec_text": "| sc-001 | on both x11 and native wayland, create a terminal after saving an empty or different layout. record terminal id, exact session name, creation timestamp and pane pid. load the saved layout, restart aterm, find the record under outside this layout, and use show here. for an empty layout, add a destination project before show here. the four values match before and after. |",
+      "why": "SC-001 capture procedure. The ownership acceptance harness records session and pane identity."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 48,
+      "text": "Load the saved layout, restart ATerm, find the record under **Outside this layout**, and use **Show here**.",
+      "status": "excluded",
+      "spec_text": "| sc-001 | on both x11 and native wayland, create a terminal after saving an empty or different layout. record terminal id, exact session name, creation timestamp and pane pid. load the saved layout, restart aterm, find the record under outside this layout, and use show here. for an empty layout, add a destination project before show here. the four values match before and after. |",
+      "why": "SC-001 live operator procedure. FR-001, FR-004 and FR-005 map the product behavior."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 48,
+      "text": "For an empty layout, add a destination project before **Show here**.",
+      "status": "excluded",
+      "spec_text": "| sc-001 | on both x11 and native wayland, create a terminal after saving an empty or different layout. record terminal id, exact session name, creation timestamp and pane pid. load the saved layout, restart aterm, find the record under outside this layout, and use show here. for an empty layout, add a destination project before show here. the four values match before and after. |",
+      "why": "SC-001 setup variation. FR-006 maps the empty-layout Add Project behavior."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 48,
+      "text": "The four values match before and after.",
+      "status": "excluded",
+      "spec_text": "| sc-001 | on both x11 and native wayland, create a terminal after saving an empty or different layout. record terminal id, exact session name, creation timestamp and pane pid. load the saved layout, restart aterm, find the record under outside this layout, and use show here. for an empty layout, add a destination project before show here. the four values match before and after. |",
+      "why": "SC-001 live assertion across restart. The ownership acceptance harness verifies actual identity."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 49,
+      "text": "SC-002 - Seed a live session matching `SESSION_PATTERN` and a saved layout but with neither active nor outside-layout ownership.",
+      "status": "excluded",
+      "spec_text": "| sc-002 | seed a live session matching sessionpattern and a saved layout but with neither active nor outside-layout ownership. verify it is unverified, that the recovery ui offers no close or kill action, and that the session stays live when the current layout's bulk close is confirmed. check the same exclusion for an outside-layout session. |",
+      "why": "SC-002 live fixture setup. FR-004 maps how the session is discovered."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 49,
+      "text": "Verify it is unverified, that the recovery UI offers no close or kill action, and that the session stays live when the current layout's bulk close is confirmed.",
+      "status": "excluded",
+      "spec_text": "| sc-002 | seed a live session matching sessionpattern and a saved layout but with neither active nor outside-layout ownership. verify it is unverified, that the recovery ui offers no close or kill action, and that the session stays live when the current layout's bulk close is confirmed. check the same exclusion for an outside-layout session. |",
+      "why": "SC-002 live assertion. FR-004 and FR-007 map the UI and bulk-close behavior."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 49,
+      "text": "Check the same exclusion for an outside-layout session.",
+      "status": "excluded",
+      "spec_text": "| sc-002 | seed a live session matching sessionpattern and a saved layout but with neither active nor outside-layout ownership. verify it is unverified, that the recovery ui offers no close or kill action, and that the session stays live when the current layout's bulk close is confirmed. check the same exclusion for an outside-layout session. |",
+      "why": "SC-002 live assertion for the outside-layout case. FR-007 maps bulk-close selection."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 50,
+      "text": "SC-003 - For **Adopt** and **Show here**, trace definitive probe, persisted ownership and attachment in order.",
+      "status": "excluded",
+      "spec_text": "| sc-003 | for adopt and show here, trace definitive probe, persisted ownership and attachment in order. inject a write failure and verify the prior section and persisted record state. the action trace contains no session-create or session-kill command. |",
+      "why": "SC-003 trace instruction. FR-005 and FR-006 map verification, persistence and attachment."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 50,
+      "text": "Inject a write failure and verify the prior section and persisted record state.",
+      "status": "excluded",
+      "spec_text": "| sc-003 | for adopt and show here, trace definitive probe, persisted ownership and attachment in order. inject a write failure and verify the prior section and persisted record state. the action trace contains no session-create or session-kill command. |",
+      "why": "SC-003 fault-injection procedure. FR-005 and FR-006 map rollback and prior membership."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 50,
+      "text": "The action trace contains no session-create or session-kill command.",
+      "status": "excluded",
+      "spec_text": "| sc-003 | for adopt and show here, trace definitive probe, persisted ownership and attachment in order. inject a write failure and verify the prior section and persisted record state. the action trace contains no session-create or session-kill command. |",
+      "why": "SC-003 trace assertion. FR-007 maps read-only discovery and attachment."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 51,
+      "text": "SC-004 - Migrate a v3 fixture with no outside records.",
+      "status": "excluded",
+      "spec_text": "| sc-004 | migrate a v3 fixture with no outside records. check original-byte backup, atomic write and reload. a version 2 fixture loader and the previous supported loader refuse the new version or preserve the new field when saving. check that the supported downgrade restores its readable copy with the private tmux pane still alive. |",
+      "why": "SC-004 fixture procedure. FR-002 maps the real migration."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 51,
+      "text": "Check original-byte backup, atomic write and reload.",
+      "status": "excluded",
+      "spec_text": "| sc-004 | migrate a v3 fixture with no outside records. check original-byte backup, atomic write and reload. a version 2 fixture loader and the previous supported loader refuse the new version or preserve the new field when saving. check that the supported downgrade restores its readable copy with the private tmux pane still alive. |",
+      "why": "SC-004 acceptance procedure. FR-002 maps backup and atomic write implementation."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 51,
+      "text": "A version 2 fixture loader and the previous supported loader refuse the new version or preserve the new field when saving.",
+      "status": "excluded",
+      "spec_text": "| sc-004 | migrate a v3 fixture with no outside records. check original-byte backup, atomic write and reload. a version 2 fixture loader and the previous supported loader refuse the new version or preserve the new field when saving. check that the supported downgrade restores its readable copy with the private tmux pane still alive. |",
+      "why": "SC-004 cross-version acceptance assertion. Exercise the exact older builds with the compatibility harness."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 51,
+      "text": "Check that the supported downgrade restores its readable copy with the private tmux pane still alive.",
+      "status": "excluded",
+      "spec_text": "| sc-004 | migrate a v3 fixture with no outside records. check original-byte backup, atomic write and reload. a version 2 fixture loader and the previous supported loader refuse the new version or preserve the new field when saving. check that the supported downgrade restores its readable copy with the private tmux pane still alive. |",
+      "why": "SC-004 live rollback assertion. The compatibility harness checks the surviving tmux pane."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 52,
+      "text": "SC-005 - Test pruning of confirmed ended records, retention on timeouts, a failed cleanup save, duplicate identity rejection and refusal at the capacity limit.",
+      "status": "excluded",
+      "spec_text": "| sc-005 | test pruning of confirmed ended records, retention on timeouts, a failed cleanup save, duplicate identity rejection and refusal at the capacity limit. test discard of a discovery from an older layout generation. |",
+      "why": "SC-005 test instructions. Production rules are mapped under FR-001, FR-003 and FR-005."
+    },
+    {
+      "spec": "specs/010-terminal-ownership/spec.md",
+      "line": 52,
+      "text": "Test discard of a discovery from an older layout generation.",
+      "status": "excluded",
+      "spec_text": "| sc-005 | test pruning of confirmed ended records, retention on timeouts, a failed cleanup save, duplicate identity rejection and refusal at the capacity limit. test discard of a discovery from an older layout generation. |",
+      "why": "SC-005 stale-discovery test instruction. FR-008 maps the production generation checks."
+    }
+  ]
+}
