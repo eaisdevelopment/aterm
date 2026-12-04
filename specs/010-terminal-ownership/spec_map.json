@@ -528,7 +528,7 @@
         "aterm/recovery.py:86-100"
       ],
       "status": "reviewed",
-      "spec_text": "fr-004 one recovery surface has a known section called outside this layout and an unverified section called sessions without a tab. the known section reads durable outside-layout records and displays live or unknown liveness. the unverified section reads one off-thread discovery of live sessions on tmux -l aterm that match sessionpattern and have no active or outside-layout ownership record. a saved layout match or panecurrentpath can supply a display name. when the switcher is available, it hosts the two sections. the same surface supports a menu entry for direct access."
+      "spec_text": "fr-004 one recovery surface has a known section called outside this layout and an unverified section called sessions without a tab. the known section reads durable outside-layout records and displays live or unknown liveness. the unverified section reads one off-thread discovery of live sessions on tmux -l aterm that match sessionpattern and have no active or outside-layout ownership record. the unverified list uses the saved-layout name when available and the tmux session name otherwise. the recovery dialog opens from view → recover terminals."
     },
     {
       "spec": "specs/010-terminal-ownership/spec.md",
@@ -540,7 +540,7 @@
         "aterm/config.py:296-309"
       ],
       "status": "reviewed",
-      "spec_text": "fr-004 one recovery surface has a known section called outside this layout and an unverified section called sessions without a tab. the known section reads durable outside-layout records and displays live or unknown liveness. the unverified section reads one off-thread discovery of live sessions on tmux -l aterm that match sessionpattern and have no active or outside-layout ownership record. a saved layout match or panecurrentpath can supply a display name. when the switcher is available, it hosts the two sections. the same surface supports a menu entry for direct access."
+      "spec_text": "fr-004 one recovery surface has a known section called outside this layout and an unverified section called sessions without a tab. the known section reads durable outside-layout records and displays live or unknown liveness. the unverified section reads one off-thread discovery of live sessions on tmux -l aterm that match sessionpattern and have no active or outside-layout ownership record. the unverified list uses the saved-layout name when available and the tmux session name otherwise. the recovery dialog opens from view → recover terminals."
     },
     {
       "spec": "specs/010-terminal-ownership/spec.md",
@@ -555,43 +555,32 @@
         "aterm/tmux.py:TMUX_SERVER"
       ],
       "status": "reviewed",
-      "spec_text": "fr-004 one recovery surface has a known section called outside this layout and an unverified section called sessions without a tab. the known section reads durable outside-layout records and displays live or unknown liveness. the unverified section reads one off-thread discovery of live sessions on tmux -l aterm that match sessionpattern and have no active or outside-layout ownership record. a saved layout match or panecurrentpath can supply a display name. when the switcher is available, it hosts the two sections. the same surface supports a menu entry for direct access."
+      "spec_text": "fr-004 one recovery surface has a known section called outside this layout and an unverified section called sessions without a tab. the known section reads durable outside-layout records and displays live or unknown liveness. the unverified section reads one off-thread discovery of live sessions on tmux -l aterm that match sessionpattern and have no active or outside-layout ownership record. the unverified list uses the saved-layout name when available and the tmux session name otherwise. the recovery dialog opens from view → recover terminals."
     },
     {
       "spec": "specs/010-terminal-ownership/spec.md",
       "line": 38,
-      "text": "A saved layout match or `pane_current_path` can supply a display name.",
+      "text": "The unverified list uses the saved-layout name when available and the tmux session name otherwise.",
       "code": [
+        "aterm/recovery_controller.py:124-132",
+        "aterm/recovery_controller.py:136-147",
         "aterm/recovery_controller.py:172-184",
-        "aterm/sets.py:saved_terminal_hints",
-        "aterm/tmux.py:748-750"
+        "aterm/sets.py:saved_terminal_hints"
       ],
       "status": "reviewed",
-      "spec_text": "fr-004 one recovery surface has a known section called outside this layout and an unverified section called sessions without a tab. the known section reads durable outside-layout records and displays live or unknown liveness. the unverified section reads one off-thread discovery of live sessions on tmux -l aterm that match sessionpattern and have no active or outside-layout ownership record. a saved layout match or panecurrentpath can supply a display name. when the switcher is available, it hosts the two sections. the same surface supports a menu entry for direct access."
+      "spec_text": "fr-004 one recovery surface has a known section called outside this layout and an unverified section called sessions without a tab. the known section reads durable outside-layout records and displays live or unknown liveness. the unverified section reads one off-thread discovery of live sessions on tmux -l aterm that match sessionpattern and have no active or outside-layout ownership record. the unverified list uses the saved-layout name when available and the tmux session name otherwise. the recovery dialog opens from view → recover terminals."
     },
     {
       "spec": "specs/010-terminal-ownership/spec.md",
       "line": 38,
-      "text": "When the switcher is available, it hosts the two sections.",
-      "code": [
-        "aterm/terminal_switcher.py:86-92",
-        "aterm/terminal_switcher.py:102-131",
-        "aterm/app.py:1029-1035"
-      ],
-      "status": "reviewed",
-      "spec_text": "fr-004 one recovery surface has a known section called outside this layout and an unverified section called sessions without a tab. the known section reads durable outside-layout records and displays live or unknown liveness. the unverified section reads one off-thread discovery of live sessions on tmux -l aterm that match sessionpattern and have no active or outside-layout ownership record. a saved layout match or panecurrentpath can supply a display name. when the switcher is available, it hosts the two sections. the same surface supports a menu entry for direct access."
-    },
-    {
-      "spec": "specs/010-terminal-ownership/spec.md",
-      "line": 38,
-      "text": "The same surface supports a menu entry for direct access.",
+      "text": "The recovery dialog opens from **View → Recover Terminals**.",
       "code": [
         "aterm/app.py:1029-1035",
         "aterm/app.py:AtermApplication.show_terminal_recovery",
-        "aterm/recovery_controller.py:RecoveryController.show"
+        "aterm/recovery_controller.py:68-83"
       ],
       "status": "reviewed",
-      "spec_text": "fr-004 one recovery surface has a known section called outside this layout and an unverified section called sessions without a tab. the known section reads durable outside-layout records and displays live or unknown liveness. the unverified section reads one off-thread discovery of live sessions on tmux -l aterm that match sessionpattern and have no active or outside-layout ownership record. a saved layout match or panecurrentpath can supply a display name. when the switcher is available, it hosts the two sections. the same surface supports a menu entry for direct access."
+      "spec_text": "fr-004 one recovery surface has a known section called outside this layout and an unverified section called sessions without a tab. the known section reads durable outside-layout records and displays live or unknown liveness. the unverified section reads one off-thread discovery of live sessions on tmux -l aterm that match sessionpattern and have no active or outside-layout ownership record. the unverified list uses the saved-layout name when available and the tmux session name otherwise. the recovery dialog opens from view → recover terminals."
     },
     {
       "spec": "specs/010-terminal-ownership/spec.md",

@@ -16,4 +16,4 @@ JevMCP also offers CI failure triage, code-rule review, and checks of PR descrip
 
 ## Pilot baseline
 
-On ATerm 1.0.0 at `b6ab9d1`, the refined map produced 59 answers, including 54 for human review and five classified as accurate. Manual review confirmed two wording differences in FR-004. The terminal switcher opens visible tabs, and recovery lives in the separate **View → Recover Terminals** dialog. The recovery list uses a saved-layout name or the session name as its label. Spec 010 also names the current pane path as a possible label source. Record any decision to change the spec or the UI with the task that makes the change.
+On ATerm 1.0.0 at `b6ab9d1`, the refined map produced 59 answers, including 54 for human review and five classified as accurate. Manual review confirmed two wording differences in FR-004. The terminal switcher opens visible tabs, and recovery lives in the separate **View → Recover Terminals** dialog. The recovery list uses a saved-layout name or the session name as its label. The owner approved documenting the shipped UI and label behavior in FR-004.
