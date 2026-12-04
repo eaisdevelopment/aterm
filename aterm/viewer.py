@@ -1031,6 +1031,13 @@ class ViewerTab:
             self.status_label.hide()
 
     def grab_focus(self) -> None:
+        # A deferred tab focus can arrive while the operator is using Find or
+        # Go to Line. Preserve that keyboard target inside this viewer.
+        window = self.widget.get_toplevel()
+        if isinstance(window, Gtk.Window):
+            focused = window.get_focus()
+            if focused is not None and focused.is_ancestor(self.navigation.widget):
+                return
         self.text_view.grab_focus()
 
     def _cancel_reload(self) -> None:
