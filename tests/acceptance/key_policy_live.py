@@ -3,6 +3,7 @@
 Run in the private D-Bus, display and tmux environment used by acceptance.
 Use `--keys xdotool` for X11 or `--keys wtype` for native Wayland. The
 output identifies the observed bytes and the GTK menu or input destination.
+Launch through run_contained.py when testing `--wheel-programs`.
 """
 
 from __future__ import annotations
@@ -37,7 +38,7 @@ def record_input(record: Path, ready: Path) -> None:
 
 def main() -> None:
     from activity_dashboard_live import check, key, until
-    from isolation import require_isolated_environment
+    from isolation import require_isolated_environment, require_process_scope
     from terminal_switcher_live import _switcher_dialog
 
     from aterm.app import create_application
@@ -53,6 +54,8 @@ def main() -> None:
     parser.add_argument("--wheel-programs", action="store_true")
     args = parser.parse_args()
     require_isolated_environment(__file__)
+    if args.wheel_programs:
+        require_process_scope()
     keyboard = shlex.split(args.keys)
     backend = os.environ["GDK_BACKEND"]
     if backend not in {"x11", "wayland"} or not keyboard:

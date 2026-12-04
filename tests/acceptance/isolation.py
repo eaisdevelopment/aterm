@@ -14,6 +14,7 @@ ATerm or tmux, and :func:`private_environment` in the shell command it prints.
 from __future__ import annotations
 
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -228,3 +229,20 @@ def require_isolated_environment(script: str, needs_tmux: bool = True) -> None:
     lines.append(f"  PYTHONPATH=. python3 {script}")
     sys.stderr.write("\n".join(lines) + "\n")
     raise SystemExit(2)
+
+
+def require_process_scope() -> None:
+    """Require the private acceptance scope before launching PTY wrappers."""
+    unit = os.environ.get("ATERM_ACCEPTANCE_SCOPE", "")
+    if (
+        re.fullmatch(r"aterm-accept-[a-f0-9-]+\.scope", unit)
+        and os.environ.get("ATERM_NO_SCOPE") == "1"
+        and any(
+            line.startswith("0::") and line.endswith(f"/{unit}")
+            for line in Path("/proc/self/cgroup").read_text().splitlines()
+        )
+    ):
+        return
+    raise SystemExit(
+        "Launch this probe through tests/acceptance/run_contained.py to reap its PTY processes."
+    )
