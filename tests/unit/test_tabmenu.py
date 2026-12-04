@@ -87,6 +87,7 @@ def test_menu_lists_the_agreed_actions_in_order():
         tabmenu.OPEN_TERMINAL,
         tabmenu.FILE_INFO,
         tabmenu.LINE_NUMBERS,
+        tabmenu.WRAP_LINES,
         tabmenu.CLOSE_TAB,
         tabmenu.CLOSE_OTHERS,
     ]
