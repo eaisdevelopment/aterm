@@ -88,18 +88,23 @@ def test_line_numbers_stay_logical_across_display_wraps(tmp_path):
     tab, window, _path = _viewer(tmp_path)
     tab.set_wrap_lines(True)
     tab.set_show_line_numbers(True)
+    view = tab.text_view
+    buffer = view.get_buffer()
 
-    def rows():
-        return [(row.widget.get_text(), row.top) for row in tab.gutter._labels]
+    def gutter_matches_layout():
+        start = buffer.get_iter_at_line(1)
+        continuation = start.copy()
+        if not view.forward_display_line(continuation) or continuation.get_line() != 1:
+            return False
+        positions = [view.get_line_yrange(buffer.get_iter_at_line(line))[0]
+                     for line in range(3)]
+        rows = [(row.widget.get_text(), row.top) for row in tab.gutter._labels]
+        return rows == list(zip(("1", "2", "3"), positions))
 
-    assert wait_until(lambda: [text for text, _top in rows()] == ["1", "2", "3"],
-                      iterate=iterate_gtk)
-    (_one, first), (_two, second), (_three, third) = rows()
-    line_height = second - first
-    assert third - second > 3 * line_height, "line 2 should wrap onto several rows"
+    assert wait_until(gutter_matches_layout, iterate=iterate_gtk)
+    assert tab.gutter._labels[1].widget.get_yalign() == 0.0
     tab.navigation.go_to_line("3")
     assert tab.navigation.position_label.get_text() == "Ln 3, Col 1"
-    buffer = tab.text_view.get_buffer()
     buffer.place_cursor(buffer.get_iter_at_line_offset(1, 200))
     assert tab.navigation.position_label.get_text() == "Ln 2, Col 201"
     window.destroy()
