@@ -1,7 +1,7 @@
 # ATerm 1.0 compatibility contract
 
-**Draft for release sign-off.** This records the schema 4 candidate contract. The exact 1.0
-revision, historical release pins, and acceptance evidence are recorded at the release gate.
+The owner approved the schema 4 compatibility contract on 4 December 2026. The release
+gate records the exact revision, historical release pins, and acceptance evidence.
 
 ## Configuration and saved layouts
 
@@ -46,7 +46,7 @@ operator explicitly opens the link or chooses it in Save As.
 | 0.1.0 | 1, represented by the absence of a version key | `config.json.pre-v2` |
 | 0.2.0, 0.2.1, 0.2.2 | 2 | `config.json.pre-v3` |
 | 0.3.0 | 3, adds activity preferences | `config.json.pre-v4` |
-| 0.4.0 and the 1.0 candidate | 4, adds outside-layout ownership | Same-schema reopen |
+| 0.4.0 and 1.0 | 4, adds outside-layout ownership | Same-schema reopen |
 
 On read, older documents migrate in memory in order from 1 through 4. Before the first write
 from an older schema, ATerm creates a copy of the original bytes. The suffix identifies the
@@ -65,8 +65,8 @@ newer profile copy. Use the [rollback procedure](troubleshooting.md#return-to-an
 
 Release CI exercises the historical writers and GUI loaders under X11 and native Wayland, checks
 original migration bytes, reopens the written layout and verifies the same pane across restart
-and rollback. The release gate pins those runs to the exact candidate. The draft delivery ledger
-tracks the prior runs and the work remaining for sign-off. [Delivery ledger](https://github.com/eaisdevelopment/aterm/pull/94)
+and rollback. The release gate pins those runs to the exact candidate. The delivery ledger tracks
+the prior runs and release decisions. [Delivery ledger](https://github.com/eaisdevelopment/aterm/pull/94)
 
 ## tmux scope and input
 
