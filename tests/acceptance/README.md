@@ -33,6 +33,21 @@ tmux -L aterm kill-server
 
 ATerm itself never runs `kill-server`; this is test-only cleanup.
 
+### Process containment for acceptance
+
+Run acceptance tasks that start wrapped terminal programs through
+`/usr/bin/python3 tests/acceptance/run_contained.py -- COMMAND` on the
+systemd user bus. Put `dbus-run-session` and the private display inside
+`COMMAND`. The wrapper keeps test processes in one disposable cgroup and
+verifies that group is empty at exit. The default tmux cleanup cannot reliably
+reap programs started through `script`, such as the Vim and htop wheel
+fixtures. The key-policy probe requires containment for `--wheel-programs`.
+
+Run `/usr/bin/python3 tests/acceptance/containment_live.py` to verify that
+the runner reaps real tmux, direct pane processes and wrapped children after
+success, failure, cancellation and an external timeout. This probe starts its
+own D-Bus sessions and uses disposable configuration and tmux paths.
+
 ## Supplemental clipboard and Wayland CI
 
 The `tests` workflow runs the live VTE clipboard test on Xvfb and on native
