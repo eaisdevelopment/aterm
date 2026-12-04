@@ -21,6 +21,7 @@ gi.require_version("Vte", "2.91")
 from gi.repository import Gdk, Gio, GLib, Gtk, Vte  # noqa: E402
 
 from aterm.activity_observer import ActivityObserver  # noqa: E402
+from aterm.history_find import TerminalHistoryFind  # noqa: E402
 from aterm.history_wheel import HistoryWheel, vertical_delta  # noqa: E402
 from aterm.model import Project, Terminal  # noqa: E402
 from aterm.sessions import (  # noqa: E402
@@ -215,6 +216,9 @@ class TerminalTab:
         self._activity_callback: Callable[[str, float], None] | None = None
         self._activity_observer: ActivityObserver | None = None
         self._attached = False
+        self._attach_pid: int | None = None
+        self._terminal_overlay: Gtk.Overlay | None = None
+        self._history_find: TerminalHistoryFind | None = None
         self.history_submit: Callable[[list[str]], Future[CommandResult]] | None = None
         self._history_commands: deque[list[str]] = deque(maxlen=32)
         self._history_request: Future[CommandResult] | None = None
@@ -367,14 +371,52 @@ class TerminalTab:
             self._activity_observer = ActivityObserver(
                 tab, callback, pane_mode_argv(self.tmux_path, self.terminal.session_name)
             )
+            if self._history_request is not None or (
+                self._history_find is not None and self._history_find.navigating
+            ):
+                self._activity_observer.begin_history_navigation()
 
     def _stop_activity(self) -> None:
         self._attached = False
+        self._attach_pid = None
+        if self._history_find is not None:
+            self._history_find.suspend()
         if self._history_wheel is not None:
             self._history_wheel.close()
             self._history_wheel = None
         self._cancel_history_pages()
         self._sync_activity()
+
+    def can_find_history(self) -> bool:
+        return (
+            self._attached and self._state == "terminal" and self._attach_pid is not None
+            and self._history_find is not None and self.history_submit is not None
+            and self._history_request is None and not self._history_commands
+        )
+
+    def open_history_find(self) -> None:
+        """Keep the selected tab's query separate from its foreground input."""
+        if not self.can_find_history() or self._history_find is None or self._attach_pid is None:
+            return
+        if self._history_wheel is not None:
+            self._history_wheel.invalidate()
+        self._history_find.open(self._attach_pid)
+
+    def _find_visible(self) -> bool:
+        return self._history_find is not None and self._history_find.visible
+
+    def _submit_history_find(self, argv: list[str]) -> Future[CommandResult]:
+        if self.history_submit is None:
+            raise RuntimeError("terminal history executor is unavailable")
+        return self.history_submit(argv)
+
+    def _find_navigation_changed(self, active: bool) -> None:
+        if self._activity_observer is None:
+            return
+        if active:
+            self._activity_observer.begin_history_navigation()
+        else:
+            self._activity_observer.finish_history_navigation()
 
     def _queue_history(self, argv: list[str]) -> None:
         self._history_commands.append(argv)
@@ -453,8 +495,17 @@ class TerminalTab:
         self._selection_id = vte.connect(
             "selection-changed", self._on_selection_changed
         )
-        self.widget.add_named(vte, "terminal")
+        overlay = Gtk.Overlay()
+        overlay.add(vte)
+        self._history_find = TerminalHistoryFind(
+            vte, self.tmux_path, self.terminal.session_name,
+            self._submit_history_find, self._find_navigation_changed,
+        )
+        overlay.add_overlay(self._history_find.widget)
+        self.widget.add_named(overlay, "terminal")
+        self._terminal_overlay = overlay
         vte.show()
+        overlay.show()
         self._vte = vte
 
     def _remove_vte(self) -> None:
@@ -468,8 +519,12 @@ class TerminalTab:
         if self._clipboard is not None:
             self._clipboard.disconnect()
             self._clipboard = None
-        self.widget.remove(self._vte)
-        self._vte.destroy()
+        overlay = self._terminal_overlay
+        if overlay is not None:
+            self.widget.remove(overlay)
+            overlay.destroy()
+        self._terminal_overlay = None
+        self._history_find = None
         self._vte = None
 
     def attach(self) -> None:
@@ -503,6 +558,7 @@ class TerminalTab:
                 self.on_spawn_failed(error)
             return
         self._attached = True
+        self._attach_pid = pid
         submit = self.history_submit
         if submit is not None:
             argv = history_pane_argv(self.tmux_path, self.terminal.session_name)
@@ -510,7 +566,10 @@ class TerminalTab:
                 lambda: submit(argv),
                 self._scroll_history,
                 lambda event: widget.get_mapped() and widget.event(event),
-                lambda: self._history_request is None and not self._history_commands,
+                lambda: (
+                    not self._find_visible() and self._history_request is None
+                    and not self._history_commands
+                ),
             )
             self._history_wheel.refresh()
         self._sync_activity()
@@ -537,7 +596,7 @@ class TerminalTab:
 
     def _on_key_press(self, widget, event) -> bool:
         if page := history_page_key(event.keyval, event.state):
-            if self._attached and self.history_submit is not None:
+            if not self._find_visible() and self._attached and self.history_submit is not None:
                 self._queue_history(history_page_argv(
                     self.tmux_path, self.terminal.session_name, page
                 ))
@@ -552,12 +611,14 @@ class TerminalTab:
         return False
 
     def _on_scroll(self, _widget, event) -> bool:
+        if self._find_visible():
+            return vertical_delta(event) is not None
         if self._history_wheel is None:
             return self.history_submit is not None and vertical_delta(event) is not None
         return self._history_wheel.scroll(event)
 
     def _scroll_history(self, pane: HistoryPane, steps: int) -> None:
-        if self._vte is not None and self._vte.get_mapped():
+        if not self._find_visible() and self._vte is not None and self._vte.get_mapped():
             self._queue_history(history_wheel_argv(
                 self.tmux_path, self.terminal.session_name, pane, steps
             ))
@@ -575,7 +636,9 @@ class TerminalTab:
             self.on_exit(code)
 
     def grab_focus(self) -> None:
-        if self._state == "terminal" and self._vte is not None:
+        if self._history_find is not None and self._history_find.visible:
+            self._history_find.entry.grab_focus()
+        elif self._state == "terminal" and self._vte is not None:
             self._vte.grab_focus()
         elif self._reattach_button.get_visible():
             self._reattach_button.grab_focus()
@@ -625,6 +688,8 @@ class TerminalTab:
         """Disconnect handlers before destroying so teardown is not an exit."""
         self.disconnect_handlers()
         self._vte = None
+        self._terminal_overlay = None
+        self._history_find = None
         # Destroying the stack destroys the VTE child; doing both can warn on
         # an already-disposed instance.
         self.widget.destroy()
