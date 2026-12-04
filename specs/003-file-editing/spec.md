@@ -50,6 +50,17 @@ asked for.
 - **FR-8** A failed save is reported in the viewer and does not clear the unsaved marker, the
   buffer, or the file.
 - **FR-9** Saving must not cause a reload loop, and must not clear the monitor or the tab.
+- **FR-10** The viewer supports case-insensitive Find with next and previous matches and
+  Go to Line within the currently displayed buffer, including unsaved text. Ctrl+F and Ctrl+G
+  open the respective bars from the file text. Find can wrap around the buffer and reports
+  when it wraps or has no matches. The line and column readout uses one-based logical lines
+  and character columns. A jump outside the available lines reports the problem and preserves
+  the current position. Escape closes the bar and returns focus to the file text. Search and
+  navigation work with read-only text and preserve dirty state, undo history and file bytes.
+- **FR-11** The file tab offers opt-in soft wrap for display. Wrapping starts off and the
+  choice lasts for the open tab. Wrapped continuations share their logical line number.
+  Selection, copy, save, and automatic reload use the original text and newline boundaries.
+  Terminal tabs retain their existing display and input behavior.
 
 ## Non-goals
 
@@ -71,6 +82,8 @@ asked for.
 | Save As to a new path | New file written atomically; tab and monitor follow it |
 | Save to an unwritable path | Error shown; unsaved marker retained |
 | Permission bits of an edited file | Unchanged after save |
+| Find and Go to Line on X11 and native Wayland | Find navigates both ways in the displayed buffer, including unsaved and non-ASCII text. Go to Line and the readout use logical positions. Escape returns to the text. Ctrl+F and Ctrl+G in a focused terminal still reach the program. |
+| Viewer soft wrap on X11 and native Wayland | Toggle through the clicked file tab. A narrow window wraps and a wide window expands. Verify logical gutter numbers, copy, byte-identical Save, append, reload and the default after reopening. |
 
 ## Verification
 

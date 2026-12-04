@@ -47,13 +47,13 @@ under topics 3 and 4 (ownership, next release).
 
 ## Deferred, named by the owner
 
-The owner deferred BL-D1 through BL-D10 on 30 November 2026 (topic 8, features; BL-D10 under topic 5, keyboard).
+The owner deferred BL-D1 through BL-D10 on 30 November 2026 (topic 8, features; BL-D10 under topic 5, keyboard). The owner added BL-D11 and BL-D12 on 1 December 2026. The [follow-up ledger](backlog-followup-ledger.md) records the current evidence, scope and disposition for the reviewed entries.
 Where the owner stated no gate, the gate shown is the plan's proposal for confirmation.
 
 | ID | Item | Gate to reopen | Then needs | Former IDs |
 |---|---|---|---|---|
-| BL-D1 | Opt-in desktop notifications: off by default, rate-limited, fed only by the agent-neutral Bell source, naming group > project > terminal. Click jumps to the terminal and never sends input. | Owner: "after the bell-badge decision". *Plan reading:* bell badges (FP-04, D-04(a)) have shipped, and the RSH-04 attention-trial record says D-04(c) may be put to the owner. | D-04(c) | Former plan FP-05; Codex backlog "Explicit desktop alerts" |
-| BL-D2 | Recent-first ranking (in memory) and pinned terminals (persisted) in the switcher | *Proposed gate:* the RSH-03 switcher-usage observation shows repeated returns to a small set. | A D-05(1) extension for ranking; a D-13 line for pinning | Former plan FP-14; Codex backlog "Recent and pinned terminals" |
+| BL-D1 | Opt-in desktop notifications: off by default, rate-limited, fed only by the agent-neutral Bell source, naming group > project > terminal. Click jumps to the terminal and never sends input. | The owner deferred Bell badges under D-04(a) until a daily-use trial shows they help. Desktop notifications stay deferred under D-04(c) until the Bell source ships. | D-04(c) | Former plan FP-05; Codex backlog "Explicit desktop alerts" |
+| BL-D2 | Recent-first ranking (in memory) and pinned terminals (persisted) in the switcher | The owner parked RSH-03. Reopen with at least five working days of dated terminal returns that show repeated use of a small set. | A D-05(1) extension for ranking; a D-13 line for pinning | Former plan FP-14; Codex backlog "Recent and pinned terminals" |
 | BL-D3 | Viewer find and go-to-line in the open buffer (Ctrl+G, no replace), with a Ln/Col cursor readout | **Met:** Phase C closed in `72bb482`. | Its own spec 003 amendment and D-13 line | Former plan FP-16; Claude FEAT-12, Claude FP-14; audit EDIT-11 |
 | BL-D4 | Clickable URLs and paths, OSC 8 hyperlinks first, regex paths later | *Proposed gate:* "Open project folder" (FP-12 / FEAT-50) settles the outbound launch path. | Its own spec (number assigned when drafted) and a D-13 line | Former plan FP-17; Claude FEAT-15, Claude FP-13; audit COMP-01 (medium) |
 | BL-D5 | Image paste to agents | **Closed 2026-11-30 by RSH-01:** Ctrl+Shift+V delivered 0x16 and Claude Code read the clipboard image on X11 and native Wayland (tests/acceptance/rsh01-probes.md). Nothing to build. | None | Claude FEAT-13, Claude FP-12. The Ctrl+Shift+C half stays in the plan as FP-15. |
@@ -62,6 +62,8 @@ Where the owner stated no gate, the gate shown is the plan's proposal for confir
 | BL-D8 | Change a project's folder in place | None set. Remove and re-add covers it today. | A D-13 line | Claude FEAT-19; audit CRIT-11 |
 | BL-D9 | Per-session systemd scopes | *Proposed gate:* a startup-cost measurement. The server-level scope (STB-15) stays in the plan. | A D-13 line | Claude FEAT-20; audit CRIT-01 (per-session half) |
 | BL-D10 | Further keyboard chords (the later keymap tranche, such as focus-the-navigator, next and previous tab, grid), F2 and F6 handlers outside the terminal, inline F2 rename of a tab, and a generated shortcuts window | Owner: "further chords wait for evidence". Dated evidence that each chord is missed. The F2/F6 handlers and the shortcuts window wait until at least three chords are claimed. | For each chord: the D-05(2) policy, its own D8 row on X11 and Wayland, and a D-05 decision line | Claude FP-04 (keymap and shortcuts window), Claude FEAT-01 chord list, Claude UXC-10; Claude FP-11 (inline rename half); audit UX-07 (inline or F2 rename) |
+| BL-D11 | Show all terminals across projects on one screen. | Open for design. Compare an overview that jumps to existing tabs with a tiled view. | Its own spec and D-13 decision | None |
+| BL-D12 | Wrap long lines to the available width and preserve the original text and line breaks. | The follow-up goal approves opt-in file-viewer wrapping. Assess terminal wrapping separately under the terminal history and pane geometry contract. | Spec 003 amendment for the viewer. A separate decision for terminal wrapping. | None |
 | BL-D14 | Add a right panel that spans the same height as the existing left panel. Split it into two equal-height sections, with an embedded terminal named **Supervisor** above and ATerm system state and event statistics below. | Owner deferred on 2 December 2026. Discuss the design after the current ATerm delivery goal is complete. No release assigned. | Its own spec and a D-13 decision | None |
 
 ## Deferred, proposed by the plan
@@ -91,7 +93,7 @@ evidence. Confirm under D-13(b).
 |---|---|---|
 | BL-A1 | SEC-04: bracketed-paste and paste-confirmation hardening | Deferred past 1.0. bash 5.2 and the agents already use bracketed paste. A gate cannot cover middle-click PRIMARY paste, and any prompt would have to be off by default. Revisit only after a real incident. |
 | BL-A2 | SEC-03: per-group or per-project tmux servers | Deferred, because it changes spec §2's single-socket rule. The documentation half is DOC-01. Related CRIT-01 work: the server-level scope (STB-15) is in the plan, and per-session scopes are BL-D9. |
-| BL-A3 | Navigator type-ahead does not select a project: typing "wor" with Billing API selected leaves Billing API selected (acodex, X11, 2026-12-01; reproduces on main 97aa2b2). Keys stay in the tree, so UI-01 holds. | Pre-existing defect, found while testing STB-02; not a 0.2.2 blocker. First check whether the tree sets a search column (Gtk.TreeView.set_search_column) and whether _select_allowed rejects the row the search lands on. |
+| BL-A3 | Navigator type-ahead failed to select the matching project. Published 1.1.0 reproduced this on X11 and could clear the highlighted row. | Fixed on `main` in [PR #165](https://github.com/eaisdevelopment/aterm/pull/165). Verified with real keys on X11 and native Wayland. Awaiting release assignment. |
 
 ## Parked decisions
 
