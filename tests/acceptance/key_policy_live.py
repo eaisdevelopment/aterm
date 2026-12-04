@@ -136,6 +136,7 @@ def main() -> None:
                 ("F10", ("F10",), b"\x1b[21~"),
                 ("ctrl-c", ("ctrl+c",), b"\x03"),
                 ("ctrl-r", ("ctrl+r",), b"\x12"),
+                ("ctrl-p", ("ctrl+p",), b"\x10"),
                 ("alt-f", ("alt+f",), b"\x1bf"),
                 ("tmux-literal-prefix", ("ctrl+b", "ctrl+b"), b"\x02"),
                 ("escape", ("Escape",), b"\x1b"),
@@ -146,6 +147,31 @@ def main() -> None:
                 received = until(lambda: len(record.read_bytes()) >= offset + len(expected))
                 payload = record.read_bytes()[offset:]
                 check("terminal." + name, received and payload == expected, bytes=list(payload))
+
+            offset = len(record.read_bytes())
+            original_focus = window.get_focus()
+            key(window, "ctrl+shift+p", backend, keyboard)
+            check("switcher.shortcut", until(lambda: app._terminal_switcher is not None))
+            switcher = app._terminal_switcher
+            check("switcher.filter", until(lambda: isinstance(switcher.get_focus(), Gtk.Entry)))
+            key(switcher, "Escape", backend, keyboard)
+            check("switcher.escape-restores-focus", until(
+                lambda: app._terminal_switcher is None and window.get_focus() is original_focus
+            ))
+            check("switcher.escape-no-pty-input", not until(
+                lambda: len(record.read_bytes()) != offset, duration=0.25,
+            ))
+
+            key(window, "ctrl+shift+p", backend, keyboard)
+            check("switcher.shortcut-again", until(lambda: app._terminal_switcher is not None))
+            key(app._terminal_switcher, "Return", backend, keyboard)
+            check("switcher.enter-target", until(
+                lambda: app._terminal_switcher is None and window.get_focus() is original_focus
+                and app.workspace.current_workspace_terminal(window.get_focus()) == terminal.id
+            ))
+            check("switcher.enter-no-pty-input", not until(
+                lambda: len(record.read_bytes()) != offset, duration=0.25,
+            ))
 
             def pane_value(fmt: str, target: Terminal = terminal) -> str:
                 return subprocess.check_output(

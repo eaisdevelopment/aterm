@@ -176,7 +176,7 @@ def test_a_creation_finishing_during_a_grid_leaves_add_insensitive(tmp_path, mon
 
     app, group, project = _built(tmp_path)
     app.show_group_grid(group.id)
-    monkeypatch.setattr(app, "_attach_terminal", lambda *args: None)
+    monkeypatch.setattr(app, "_attach_terminal", lambda *args, **kwargs: None)
     terminal = Terminal(id="t_9", name="T9")
 
     app._finish_terminal_creation(_Future(value=terminal), project, terminal)

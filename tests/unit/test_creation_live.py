@@ -75,7 +75,7 @@ def test_a_live_session_is_kept_and_attached_after_a_reported_timeout(
     monkeypatch.setattr(dialogs, "show_error", lambda *args, **kwargs: None)
     attached = []
     monkeypatch.setattr(
-        app, "_attach_terminal", lambda _project, term: attached.append(term.id)
+        app, "_attach_terminal", lambda _project, term, **kwargs: attached.append(term.id)
     )
 
     created = subprocess.run(

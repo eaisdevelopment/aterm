@@ -87,7 +87,9 @@ from aterm.sets import (  # noqa: E402
     saved_terminal_hints,
 )
 from aterm.state import StateStore, TerminalState  # noqa: E402
+from aterm.switcher_rows import build_rows  # noqa: E402
 from aterm.terminal import TerminalTab  # noqa: E402
+from aterm.terminal_switcher import TerminalSwitcher  # noqa: E402
 from aterm.terminal_status import state_name, summary as terminal_status_summary  # noqa: E402
 from aterm.tmux import (  # noqa: E402
     AsyncRunner,
@@ -211,6 +213,12 @@ class AtermApplication(Gtk.Application):
         self._recovery_dialog: RecoveryDialog | None = None
         self._marked_dialog: MarkedTerminals | None = None
         self._jump_marked_item: Gtk.MenuItem | None = None
+        self._terminal_switcher: TerminalSwitcher | None = None
+        self._switcher_focus_epoch = 0
+        switcher_action = Gio.SimpleAction.new("go-to-terminal", None)
+        switcher_action.connect("activate", lambda *_: self.show_terminal_switcher())
+        self.add_action(switcher_action)
+        self.set_accels_for_action("app.go-to-terminal", ["<Primary><Shift>P"])
 
     @property
     def runner(self) -> AsyncRunner:
@@ -696,6 +704,69 @@ class AtermApplication(Gtk.Application):
         self.workspace.set_terminal_mark(project.id, terminal_id, marked)
         self._sync_terminal_overview()
         return True
+
+    def _switcher_allows_focus(self, epoch: int | None) -> bool:
+        return self._terminal_switcher is None and (
+            epoch is None or epoch == self._switcher_focus_epoch
+        )
+
+    def show_terminal_switcher(self) -> None:
+        window = self.window
+        if window is None or self._closing:
+            return
+        if self._terminal_switcher is not None:
+            self._terminal_switcher.present()
+            return
+
+        self._switcher_focus_epoch += 1
+        self.workspace.cancel_pending_focus()
+        previous_focus = window.get_focus()
+        previous_project = self.state.selected_project_id
+        generation = self._store.generation
+        targets = {}
+
+        def remember_tab(project_id: str, terminal_id: str) -> bool:
+            tab = self.workspace.tab_for(project_id, terminal_id)
+            if tab is None:
+                return False
+            targets[project_id, terminal_id] = tab
+            return True
+
+        def open_terminal(project_id: str, terminal_id: str) -> bool:
+            if self._closing or generation != self._store.generation:
+                return False
+            terminal = self._store.terminal(terminal_id)
+            if terminal is None or terminal[0].id != project_id:
+                return False
+            expected = targets.get((project_id, terminal_id))
+            if expected is None or self.workspace.tab_for(project_id, terminal_id) is not expected:
+                return False
+            return self.navigator.select_project(project_id) and self.workspace.show_terminal(
+                project_id, terminal_id
+            )
+
+        dialog = TerminalSwitcher(window, open_terminal)
+        self._terminal_switcher = dialog
+
+        def restore_focus(closed: TerminalSwitcher) -> None:
+            self._terminal_switcher = None
+            if closed.switched or self._closing or self.window is not window:
+                return
+            if (previous_focus is not None and previous_focus.get_mapped()
+                    and previous_focus.get_toplevel() is window):
+                previous_focus.grab_focus()
+            elif self.workspace.grid_active():
+                self.workspace.focus_grid_available()
+            elif previous_project is not None and self.navigator.select_project(previous_project):
+                self.workspace.show_project(previous_project)
+            else:
+                self.navigator.view.grab_focus()
+
+        dialog.connect("destroy", restore_focus)
+        dialog.show_rows(build_rows(self.state, self._store.terminal_states, remember_tab))
+        dialog.show_all()
+        dialog.focus_filter()
+        dialog.present()
 
     def show_marked_terminals(self) -> None:
         if self.window is None or self._closing:
@@ -1268,6 +1339,7 @@ class AtermApplication(Gtk.Application):
             lambda: discover_sessions(self.tmux_path),
             self._finish_discovery,
             generation,
+            self._switcher_focus_epoch,
         )
 
     def clear_info_bar(self) -> None:
@@ -1322,7 +1394,9 @@ class AtermApplication(Gtk.Application):
         bar.show_all()
         self.info_bar = bar
 
-    def _finish_discovery(self, future, generation: int | None = None) -> bool:
+    def _finish_discovery(
+        self, future, generation: int | None = None, focus_epoch: int | None = None,
+    ) -> bool:
         if self._closing:
             return False
         if generation is None:
@@ -1343,7 +1417,7 @@ class AtermApplication(Gtk.Application):
             # each configured terminal still gets a tab with a Retry, so the
             # project is not silently empty and a retry does not need a restart
             # (CRIT-03).
-            self._reconcile(None)
+            self._reconcile(None, focus_epoch=focus_epoch)
             return False
         if discovery.error:
             self.show_info_bar(
@@ -1351,7 +1425,7 @@ class AtermApplication(Gtk.Application):
                 "Terminals are shown unverified; Retry when tmux responds.",
                 on_retry=self._start_reconciliation,
             )
-            self._reconcile(discovery)
+            self._reconcile(discovery, focus_epoch=focus_epoch)
             return False
         self._prune_outside_layout(discovery)
         if discovery.server_present:
@@ -1360,9 +1434,10 @@ class AtermApplication(Gtk.Application):
                 self._finish_safety,
                 discovery,
                 generation,
+                focus_epoch,
             )
         else:
-            self._reconcile(discovery)
+            self._reconcile(discovery, focus_epoch=focus_epoch)
         return False
 
     def _prune_outside_layout(self, discovery: Discovery) -> None:
@@ -1378,7 +1453,9 @@ class AtermApplication(Gtk.Application):
             return
         self.state.outside_layout = retained
 
-    def _finish_safety(self, future, discovery, generation: int) -> bool:
+    def _finish_safety(
+        self, future, discovery, generation: int, focus_epoch: int | None = None,
+    ) -> bool:
         if self._closing or generation != self._lifecycle_generation:
             return False
         try:
@@ -1389,7 +1466,7 @@ class AtermApplication(Gtk.Application):
                 "Could not enforce tmux survival options",
                 str(exc),
             )
-            self._reconcile(discovery)
+            self._reconcile(discovery, focus_epoch=focus_epoch)
             return False
         if result.returncode != 0 and not is_no_server(
             result.returncode, result.stderr
@@ -1400,11 +1477,12 @@ class AtermApplication(Gtk.Application):
                 (result.stderr or "").strip()
                 or "tmux rejected the survival options.",
             )
-        self._reconcile(discovery)
+        self._reconcile(discovery, focus_epoch=focus_epoch)
         return False
 
-    def _reconcile(self, discovery) -> None:
+    def _reconcile(self, discovery, *, focus_epoch: int | None = None) -> None:
         """Build a tab per configured terminal; ``None`` means unverified."""
+        can_select = self._switcher_allows_focus(focus_epoch)
         restored = set()
         for project in iter_projects(self.state):
             for terminal in project.terminals:
@@ -1420,15 +1498,15 @@ class AtermApplication(Gtk.Application):
                     if action is not None:
                         restored.add(terminal.id)
                     if action is ReconcileAction.UNKNOWN:
-                        self._show_unknown_terminal(project, terminal)
+                        self._show_unknown_terminal(project, terminal, select=can_select)
                     elif action is ReconcileAction.ATTACH:
-                        self._attach_terminal(project, terminal)
+                        self._attach_terminal(project, terminal, focus_epoch=focus_epoch)
                     elif action is ReconcileAction.REATTACH:
                         existing.reattach()
                     elif action is ReconcileAction.ENDED:
                         reason = _ended_session_message(discovery)
                         if existing is None:
-                            self._show_ended_terminal(project, terminal, reason)
+                            self._show_ended_terminal(project, terminal, reason, select=can_select)
                         else:
                             existing.show_ended(reason)
                 except Exception as exc:  # noqa: BLE001 - one tab must not block the rest
@@ -1437,9 +1515,10 @@ class AtermApplication(Gtk.Application):
                         "Could not restore terminal",
                         f"{terminal.name} ({terminal.session_name}): {exc}",
                     )
-        # Reconciliation builds every project's tabs; do not leave the last
-        # restored project visible when no project is selected.
-        self.workspace.show_project(self.state.selected_project_id)
+        # A normal reconciliation restores the selected workspace after
+        # building tabs. A switcher opened after this job began owns that choice.
+        if can_select:
+            self.workspace.show_project(self.state.selected_project_id)
         # The warning goes only after a discovery that verified every session
         # and left nothing Unknown. Clearing it at the start of a successful
         # discovery told the user they had recovered while their tabs still
@@ -1491,7 +1570,9 @@ class AtermApplication(Gtk.Application):
                     return
         self.clear_info_bar()
 
-    def _show_unknown_terminal(self, project: Project, terminal: Terminal) -> None:
+    def _show_unknown_terminal(
+        self, project: Project, terminal: Terminal, *, select: bool = True,
+    ) -> None:
         if self.workspace.tab_for(project.id, terminal.id) is not None:
             return
         terminal_id = terminal.id
@@ -1501,14 +1582,16 @@ class AtermApplication(Gtk.Application):
                 terminal_id, self._check_session_state, tab, None, True
             ),
         )
-        self._add_terminal_tab(project, terminal, tab, reveal=False)
+        self._add_terminal_tab(project, terminal, tab, reveal=False, select=select)
 
-    def _show_ended_terminal(self, project: Project, terminal: Terminal, reason: str) -> None:
+    def _show_ended_terminal(
+        self, project: Project, terminal: Terminal, reason: str, *, select: bool = True,
+    ) -> None:
         if self.workspace.tab_for(project.id, terminal.id) is not None:
             return
         tab = TerminalTab(project, terminal, self.tmux_path or "")
         tab.show_ended(reason)
-        self._add_terminal_tab(project, terminal, tab, reveal=False)
+        self._add_terminal_tab(project, terminal, tab, reveal=False, select=select)
 
     # ---- group and project metadata ----------------------------------
 
@@ -1963,16 +2046,18 @@ class AtermApplication(Gtk.Application):
             self._finish_open_file,
             project,
             key,
+            self._switcher_focus_epoch,
         )
 
     def _finish_open_file(
-        self, future, project: Project, key: str
+        self, future, project: Project, key: str, focus_epoch: int | None = None
     ) -> bool:
         self._pending_viewers.discard((project.id, key))
         if self._closing:
             return False
         if find_project(self.state, project.id) is None:
             return False
+        can_select = self._switcher_allows_focus(focus_epoch)
         callbacks = self._viewer_callbacks(project.id, key)
         try:
             snapshot = future.result()
@@ -1984,7 +2069,8 @@ class AtermApplication(Gtk.Application):
 
         if self.workspace.tab_for_viewer(project.id, key) is not None:
             tab.destroy()
-            self.workspace.show_viewer(project.id, key)
+            if can_select:
+                self.workspace.show_viewer(project.id, key)
             return False
 
         label = os.path.basename(key) or key
@@ -1995,7 +2081,8 @@ class AtermApplication(Gtk.Application):
             tab,
             label,
             on_close=self.close_viewer,
-            reveal=project.id == self.state.selected_project_id,
+            reveal=can_select and project.id == self.state.selected_project_id,
+            select=can_select,
             on_context_menu=lambda event, anchor: self.show_viewer_menu(
                 project_id, key, event, anchor=anchor
             ),
@@ -2500,10 +2587,12 @@ class AtermApplication(Gtk.Application):
             project,
             terminal,
             self._lifecycle_generation,
+            self._switcher_focus_epoch,
         )
 
     def _finish_terminal_creation(
-        self, future, project: Project, terminal=None, generation: int | None = None
+        self, future, project: Project, terminal=None, generation: int | None = None,
+        focus_epoch: int | None = None,
     ) -> bool:
         self._end_lifecycle("creating a terminal")
         self._creating = False
@@ -2528,7 +2617,7 @@ class AtermApplication(Gtk.Application):
             terminal_id = outcome.id if isinstance(outcome, Terminal) else outcome
             live = self._store.terminal(terminal_id)
             if live is not None:
-                self._attach_terminal(*live)
+                self._attach_terminal(*live, focus_epoch=focus_epoch)
         else:
             # An exception is not proof the session is absent: new-session may
             # have timed out after the server accepted it, or tmux may have
@@ -2578,11 +2667,13 @@ class AtermApplication(Gtk.Application):
                 project,
                 terminal,
                 outcome,
+                focus_epoch,
             )
         return False
 
     def _finish_creation_check(
-        self, future, project: Project, terminal: Terminal, failure
+        self, future, project: Project, terminal: Terminal, failure,
+        focus_epoch: int | None = None,
     ) -> bool:
         """Classify a failed creation by asking the server, then act on it."""
         if self._closing:
@@ -2598,7 +2689,7 @@ class AtermApplication(Gtk.Application):
         verdict = classify_session_probe(result)
         if verdict == "present":
             # The session exists: attach to it. Nothing is removed or killed.
-            self._attach_terminal(project, terminal)
+            self._attach_terminal(project, terminal, focus_epoch=focus_epoch)
             return False
         if verdict == "missing":
             self._forget_terminal(project, terminal)
@@ -2630,7 +2721,8 @@ class AtermApplication(Gtk.Application):
         self.navigator.load(self.state)
 
     def _add_terminal_tab(
-        self, project: Project, terminal: Terminal, tab: TerminalTab, *, reveal: bool
+        self, project: Project, terminal: Terminal, tab: TerminalTab, *,
+        reveal: bool, select: bool = True,
     ) -> None:
         terminal_id = terminal.id
         tab.on_exit = lambda code: self._with_terminal(
@@ -2647,7 +2739,8 @@ class AtermApplication(Gtk.Application):
             on_close=self.close_terminal,
             on_rename=self._prompt_rename_terminal,
             on_context_menu=lambda event: self._show_terminal_menu(terminal_id, event),
-            reveal=reveal,
+            reveal=reveal and self._terminal_switcher is None,
+            select=select and self._terminal_switcher is None,
         )
         tab_state = tab.state()
         state = TerminalState.CONNECTING if tab_state == "terminal" else TerminalState(tab_state)
@@ -2659,6 +2752,8 @@ class AtermApplication(Gtk.Application):
             self._queue_activity_refresh()
 
     def _on_terminal_state(self, terminal_id: str, state: TerminalState) -> None:
+        if self._terminal_switcher is not None:
+            self._terminal_switcher.update_state(terminal_id, state)
         live = self._store.terminal(terminal_id)
         if live is not None:
             self.workspace.set_terminal_state(live[0].id, terminal_id, state)
@@ -2706,7 +2801,9 @@ class AtermApplication(Gtk.Application):
         if title != self.window.get_title():
             self.window.set_title(title)
 
-    def _attach_terminal(self, project: Project, terminal: Terminal) -> None:
+    def _attach_terminal(
+        self, project: Project, terminal: Terminal, *, focus_epoch: int | None = None
+    ) -> None:
         if self.workspace.tab_for(project.id, terminal.id) is not None:
             return
         terminal_id = terminal.id
@@ -2715,8 +2812,13 @@ class AtermApplication(Gtk.Application):
             terminal_id, self._on_attach_failed, tab, error
         )
         selected = project.id == self.state.selected_project_id
-        self._add_terminal_tab(project, terminal, tab, reveal=selected)
+        can_select = self._switcher_allows_focus(focus_epoch)
+        self._add_terminal_tab(
+            project, terminal, tab, reveal=selected and can_select, select=can_select
+        )
         tab.attach()
+        if not can_select:
+            return
         if self.workspace.grid_active():
             # The grid is the page on screen; focusing a tab it does not show
             # would leave the keyboard nowhere (STB-02).
@@ -2879,6 +2981,7 @@ class AtermApplication(Gtk.Application):
                 project,
                 terminal,
                 generation,
+                self._switcher_focus_epoch,
             )
             return
         live = not (tab is not None and tab.state() == "ended")
@@ -2940,7 +3043,8 @@ class AtermApplication(Gtk.Application):
         return sorted(set(commands))
 
     def _finish_ended_close(
-        self, future, project, terminal, generation: int | None = None
+        self, future, project, terminal, generation: int | None = None,
+        focus_epoch: int | None = None,
     ) -> bool:
         """An Ended tab is re-checked: alive means attach, gone means remove."""
         # close_terminal claimed the slot before the re-check. Every path that
@@ -2971,8 +3075,10 @@ class AtermApplication(Gtk.Application):
             self._end_lifecycle(held)
             return False
         if result.returncode == 0:
-            self.workspace.remove_terminal(project.id, terminal.id)
-            self._attach_terminal(project, terminal)
+            self.workspace.remove_terminal(
+                project.id, terminal.id, reveal=self._switcher_allows_focus(focus_epoch)
+            )
+            self._attach_terminal(project, terminal, focus_epoch=focus_epoch)
             self._end_lifecycle(held)
             return False
         tab = self.workspace.tab_for(project.id, terminal.id)
@@ -3250,6 +3356,9 @@ def build_menu_bar(app: AtermApplication) -> Gtk.MenuBar:
     view_item = Gtk.MenuItem(label="View")
     view_menu = Gtk.Menu()
     view_item.set_submenu(view_menu)
+    switcher = Gtk.MenuItem(label="Go to Terminal…")
+    switcher.set_action_name("app.go-to-terminal")
+    view_menu.append(switcher)
     view_menu.append(item("Activity Dashboard", app.show_activity_dashboard))
     view_menu.append(item("Recover Terminals", app.show_terminal_recovery))
     view_menu.append(item("Marked Terminals", app.show_marked_terminals))

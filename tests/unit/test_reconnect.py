@@ -221,8 +221,8 @@ def test_on_terminal_exit_schedules_a_discovery_query(monkeypatch):
 def test_reconcile_attaches_live_and_marks_missing_ended():
     app, project = _app_with_state()
     calls = []
-    app._attach_terminal = lambda p, t: calls.append(("attach", t.id))
-    app._show_ended_terminal = lambda p, t, reason: calls.append(("ended", t.id))
+    app._attach_terminal = lambda p, t, **_: calls.append(("attach", t.id))
+    app._show_ended_terminal = lambda p, t, reason, **_: calls.append(("ended", t.id))
 
     discovery = Discovery(True, {"aterm_t_1": False}, None)
     app._reconcile(discovery)
@@ -242,7 +242,9 @@ def test_reconnect_announces_once_after_attachment_finishes(monkeypatch):
     monkeypatch.setattr("aterm.app.announce", record_announcement)
     monkeypatch.setattr(
         app, "_attach_terminal",
-        lambda _, terminal: app._store.set_terminal_state(terminal.id, TerminalState.CONNECTING),
+        lambda _project, terminal, **_: app._store.set_terminal_state(
+            terminal.id, TerminalState.CONNECTING
+        ),
     )
 
     def flush():
@@ -266,9 +268,9 @@ def test_reconnect_announces_once_after_attachment_finishes(monkeypatch):
 def test_reconcile_with_discovery_error_creates_unknown_tabs():
     app, project = _app_with_state()
     calls = []
-    app._show_unknown_terminal = lambda p, t: calls.append(("unknown", t.id))
-    app._attach_terminal = lambda p, t: calls.append(("attach", t.id))
-    app._show_ended_terminal = lambda p, t, reason: calls.append(("ended", t.id))
+    app._show_unknown_terminal = lambda p, t, **_: calls.append(("unknown", t.id))
+    app._attach_terminal = lambda p, t, **_: calls.append(("attach", t.id))
+    app._show_ended_terminal = lambda p, t, reason, **_: calls.append(("ended", t.id))
 
     app._reconcile(Discovery(False, {}, "Permission denied"))
 
@@ -278,8 +280,8 @@ def test_reconcile_with_discovery_error_creates_unknown_tabs():
 def test_reconcile_with_absent_server_marks_all_ended():
     app, project = _app_with_state()
     calls = []
-    app._attach_terminal = lambda p, t: calls.append(("attach", t.id))
-    app._show_ended_terminal = lambda p, t, reason: calls.append((t.id, reason))
+    app._attach_terminal = lambda p, t, **_: calls.append(("attach", t.id))
+    app._show_ended_terminal = lambda p, t, reason, **_: calls.append((t.id, reason))
 
     app._reconcile(Discovery(False, {}, None))
 
@@ -464,8 +466,8 @@ def test_reconcile_skips_terminals_that_already_have_tabs():
         project, first, FakeTab(), on_close=lambda *_: None
     )
     calls = []
-    app._attach_terminal = lambda p, t: calls.append(("attach", t.id))
-    app._show_ended_terminal = lambda p, t, reason: calls.append(("ended", t.id))
+    app._attach_terminal = lambda p, t, **_: calls.append(("attach", t.id))
+    app._show_ended_terminal = lambda p, t, reason, **_: calls.append(("ended", t.id))
 
     app._reconcile(Discovery(True, {"aterm_t_1": False, "aterm_t_2": False}, None))
 
