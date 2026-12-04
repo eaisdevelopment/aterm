@@ -1,5 +1,36 @@
 # ATerm delivery ledger
 
+## ATerm 1.1.0
+
+The owner approved the X11 and native Wayland walkthrough and publication on
+4 December 2026 at 18:34:49 UTC. ATerm 1.1.0 was published at 18:38:53 UTC on
+`a8ecac3825bb209022d6933287a23c14d3b9b82e`. All 160 acceptance results passed.
+The installed upgrade and rollback to 1.0.0 preserved the original visible and
+hidden tmux panes. The source archive, checksum and acceptance assets were
+downloaded and verified after publication.
+[Release](https://github.com/eaisdevelopment/aterm/releases/tag/v1.1.0) ·
+[Signed acceptance report](https://github.com/eaisdevelopment/aterm/releases/download/v1.1.0/acceptance-report.md) ·
+[Release checklist](https://github.com/eaisdevelopment/aterm/releases/download/v1.1.0/release-checklist.md) ·
+[Exact tag workflow](https://github.com/eaisdevelopment/aterm/actions/runs/47399434310)
+
+| Item | Verified behavior |
+| --- | --- |
+| BL-A4 | Exact 1.0.0 reproduced a surviving PTY wrapper and child after Close Terminal and acceptance-harness leaks on cancellation and timeout. |
+| BL-D13 | The Files pane copies five path forms for the clicked file or folder. |
+| BL-D15 | Projects sort alphabetically within each group. Duplicate names preserve correct project targeting. |
+| BL-D16 | Close cleans up verified processes and reports uncertainty. Quit and Detach preserve panes. Acceptance scopes emptied after success, failure, cancellation and timeout. |
+| BL-D17 | Drag reorders terminal and file tabs within a project. The live pane and tab order survive a normal restart. |
+| BL-D20 | Restart restores the file tabs by project and preserves Save, Discard and Cancel behavior. |
+| BL-D21 | Short names use the available tab space and the full name is available when space is constrained. |
+| BL-D22 | The context menu renames the clicked terminal, including an inactive tab. |
+
+[Workspace continuity and safe teardown specification](../../specs/016-workspace-continuity/spec.md)
+
+The separate rollback checkpoint decision is pending. The verified remote
+`stable` ref points to 1.0.0 at `b6ab9d17711b4870f40b42bfc5917b231e114e01`.
+
+## Earlier releases
+
 [ATerm 1.0.0](https://github.com/eaisdevelopment/aterm/releases/tag/v1.0.0)
 is published at `b6ab9d1`. The owner signed the walkthrough and approved
 publication on 4 December 2026. All 148 required results passed on X11
