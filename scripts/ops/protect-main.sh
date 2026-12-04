@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Protect main on GitHub so a merge needs green CI (test, launch) AND acodex's
+# Protect main on GitHub so a merge needs green X11, launch and Wayland CI and acodex's
 # qa/acodex status on the PR's head commit. enforce_admins makes it bind every
 # session, since all of them use the same admin account. Run once; safe to re-run.
 #   scripts/ops/protect-main.sh
@@ -8,7 +8,7 @@ need gh
 
 gh api -X PUT "repos/$OPS_REPO/branches/main/protection" --input - >/dev/null <<'JSON'
 {
-  "required_status_checks": {"strict": false, "contexts": ["test", "launch", "qa/acodex"]},
+  "required_status_checks": {"strict": false, "contexts": ["test", "launch", "wayland", "qa/acodex"]},
   "enforce_admins": true,
   "required_pull_request_reviews": null,
   "restrictions": null

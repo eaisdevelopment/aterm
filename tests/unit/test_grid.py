@@ -1,3 +1,5 @@
+from display_marker import needs_display
+
 from aterm.grid import grid_shape
 
 
@@ -56,22 +58,11 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 
-import pytest
 from gi.repository import Gtk
 
 from aterm.grid import TerminalGrid
 from aterm.model import Group, Project, Terminal
 from aterm.workspace import Workspace
-
-
-def _display_available() -> bool:
-    result = Gtk.init_check()
-    return isinstance(result, tuple) and bool(result[0]) or bool(result)
-
-
-needs_display = pytest.mark.skipif(
-    not _display_available(), reason="no display available"
-)
 
 
 class _FakeTab:
@@ -235,32 +226,34 @@ def test_adding_a_terminal_while_the_grid_is_open_adds_a_cell():
 
 
 @needs_display
-def test_repeated_grid_visits_do_not_pile_up_signal_handlers():
+def test_repeated_grid_visits_do_not_pile_up_signal_handlers(monkeypatch):
     """Regression: a 'map' handler connected per build accumulated on terminals."""
-    from gi.repository import GObject
-
     workspace = Workspace()
     group, project = _group_with_project()
     tab = _FakeTab("one")
     workspace.add_terminal(
         project, Terminal(id="t_1", name="one"), tab, on_close=lambda *_: None
     )
-    map_id = GObject.signal_lookup("map", Gtk.Widget)
+    connect = tab.widget.connect
+    map_handlers = []
+
+    def connect_on_terminal(signal, *args):
+        handler = connect(signal, *args)
+        if signal == "map":
+            map_handlers.append(handler)
+        return handler
+
+    # GTK accessibility can connect its own widget handlers. Track the
+    # connections made by the grid to the terminal as it reflows.
+    monkeypatch.setattr(tab.widget, "connect", connect_on_terminal)
 
     for _ in range(5):
         workspace.enter_grid(group)
         workspace.exit_grid()
 
-    handler = GObject.signal_handler_find(
-        tab.widget,
-        GObject.SignalMatchType.ID,
-        map_id,
-        0,
-        None,
-        None,
-        None,
+    assert not any(
+        tab.widget.handler_is_connected(handler) for handler in map_handlers
     )
-    assert handler == 0, "a map handler is still connected to the terminal widget"
 
 
 def test_a_short_last_row_spans_the_remaining_columns():

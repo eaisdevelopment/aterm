@@ -4,13 +4,12 @@ ATerm is a local Ubuntu desktop application for organising terminal work by proj
 independent terminals in existing project directories, keeps them alive in a dedicated tmux
 server when the GUI closes, and browses and edits project files with automatic reload.
 
-**Version:** 0.2.1 — see [`CHANGELOG.md`](CHANGELOG.md) and [`docs/releases/v0.2.1.md`](docs/releases/v0.2.1.md).
+**Version:** 0.4.0. See the [release notes](docs/releases/v0.4.0.md) and
+[changelog](CHANGELOG.md).
 
-**Status:** all required feature areas are implemented and 0.2.0 closes both independent
-audits' safety and ergonomics findings (see `docs/plan-2026-11-30.md`). The GUI and clipboard
-acceptance rows were recorded before those changes and are pinned to their date, not to this
-tree; physical Wayland clipboard input remains outstanding. See
-`tests/acceptance/results.md` and `docs/verification-report.md`.
+The [release checklist](docs/release-checklist.md) describes the acceptance
+evidence for a release, including X11 and native Wayland checks and
+configuration rollback.
 
 ## Requirements
 
@@ -202,13 +201,14 @@ so the damaged file is still there:
 1. Quit ATerm. Do not delete anything yet.
 2. Keep a copy of the damaged file, so the failure can be inspected later:
    `cp ~/.config/aterm/config.json ~/.config/aterm/config.json.damaged`
-3. Copy the previous save over it: `cp ~/.config/aterm/config.json.bak ~/.config/aterm/config.json`
+3. Restore one of the readable copies listed in the startup dialog. For the rolling backup at the
+   default path, use `cp ~/.config/aterm/config.json.bak ~/.config/aterm/config.json`.
 4. Start ATerm again. It opens the previous layout; terminals whose sessions are gone show Ended,
    and project directories and files were never touched.
 
-If `config.json.bak` is missing, there are fewer than two successful saves on this machine, since
-`.bak` is written by copying the file that is about to be replaced: the first save has nothing to
-copy and creates none. With one save behind you the previous state is not recoverable, so move the
+The dialog lists each readable copy with its schema version and record counts.
+If the rolling backup is unavailable, a `config.json.pre-vN` copy can restore
+the layout from before a schema upgrade. If no copy is readable, keep the
 damaged file aside and start from an empty layout.
 
 If your profile was already rewritten by 0.2.0 before this copy existed, no `config.json.pre-v2`

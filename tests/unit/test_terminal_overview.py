@@ -6,18 +6,18 @@ import pytest
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk
 
+from display_marker import needs_display
+
 from aterm.app import create_application
+from aterm import app as app_module
+from aterm.config import ConfigError, load_config
 from aterm.model import AppState, Group, Project, Terminal
 from aterm.navigator import COL_STATUS_SUMMARY
 from aterm.state import TerminalState
 from aterm.terminal import TerminalTab
 
 
-_display = Gtk.init_check()
-pytestmark = pytest.mark.skipif(
-    not (_display[0] if isinstance(_display, tuple) else _display),
-    reason="no display available",
-)
+pytestmark = needs_display
 
 
 @pytest.fixture
@@ -100,3 +100,44 @@ def test_scope_counts_follow_selection_and_terminal_removal(overview):
     assert app.navigator.store["0"][COL_STATUS_SUMMARY] == "1 Detached"
     assert app.navigator.store["0:1"][COL_STATUS_SUMMARY] is None
     assert app.window.get_title() == "Checks - ATerm"
+
+
+def test_mark_label_and_group_count_follow_the_durable_record(overview, monkeypatch):
+    app, group, _tabs = overview
+    project = group.projects[0]
+    terminal = project.terminals[0]
+    mark = app.workspace._projects[project.id].tabs[terminal.id].mark_label
+    assert not mark.get_visible()
+
+    assert app.set_terminal_mark(terminal.id, True)
+    assert mark.get_visible() and mark.get_text() == "Marked"
+    assert app.navigator.store["0"][COL_STATUS_SUMMARY] == "1 Marked"
+    assert load_config(app.config_path).groups[0].projects[0].terminals[0].marked
+    original = app.config_path.read_bytes()
+    errors = []
+
+    def refuse(path, _state):
+        raise ConfigError(path, "File is read-only")
+
+    with monkeypatch.context() as m:
+        m.setattr(app_module, "save_config", refuse)
+        m.setattr(app_module.dialogs, "show_error", lambda _window, _title, detail: errors.append(detail))
+        assert not app.set_terminal_mark(terminal.id, False)
+    assert errors and "File is read-only" in errors[0]
+    assert mark.get_visible()
+    assert terminal.marked and app.config_path.read_bytes() == original
+
+    assert app.set_terminal_mark(terminal.id, False)
+    assert not mark.get_visible()
+    assert app.navigator.store["0"][COL_STATUS_SUMMARY] is None
+
+
+def test_an_ended_terminal_keeps_its_mark_while_its_tab_exists(overview):
+    app, group, tabs = overview
+    terminal = group.projects[0].terminals[0]
+    assert app.set_terminal_mark(terminal.id, True)
+
+    tabs[terminal.id].show_ended("Session ended")
+
+    assert terminal.marked
+    assert app.navigator.store["0"][COL_STATUS_SUMMARY] == "1 Marked\n1 Ended"

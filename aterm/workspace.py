@@ -19,16 +19,17 @@ from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 from aterm.grid import TerminalGrid  # noqa: E402
 from aterm.model import Project, Terminal  # noqa: E402
 from aterm.state import TerminalState  # noqa: E402
-from aterm.terminal_status import apply_status  # noqa: E402
+from aterm.terminal_status import apply_status, state_name  # noqa: E402
 from aterm.viewer import DIRTY_MARK  # noqa: E402
 
 TAB_LABEL_MAX_WIDTH_CHARS = 24
+TAB_LABEL_MIN_WIDTH_CHARS = 6
 
 
 def _set_tab_label_text(label: Gtk.Label, text: str) -> None:
     """Keep the label's requested width in step with its text."""
     label.set_text(text)
-    label.set_width_chars(max(1, min(len(text), TAB_LABEL_MAX_WIDTH_CHARS)))
+    label.set_width_chars(max(1, min(len(text), TAB_LABEL_MIN_WIDTH_CHARS)))
 
 
 class TabLike(Protocol):
@@ -47,14 +48,18 @@ class _TabEntry:
     tab: TabLike
     label_box: Gtk.Box
     label: Gtk.Label
-    base_label: str = ""
+    close_button: Gtk.Button
+    base_label: str
+    popup: Callable[[object, Gtk.Widget], object] | None = None
 
 
 @dataclass(kw_only=True)
 class _TerminalEntry(_TabEntry):
     terminal: Terminal
     status_label: Gtk.Label
+    mark_label: Gtk.Label
     state: TerminalState | None = None
+    activity: str | None = None
 
 
 class ProjectWorkspace:
@@ -67,23 +72,36 @@ class ProjectWorkspace:
 
 
 class Workspace(Gtk.Stack):
-    def __init__(self) -> None:
+    def __init__(self, *, on_add_project: Callable[[], None] | None = None) -> None:
         super().__init__()
         self._projects: dict[str, ProjectWorkspace] = {}
         self._visible_project_id: str | None = None
-        self._blank = Gtk.Label(
-            label="Select a project to open its terminal workspace"
-        )
-        self._blank.set_line_wrap(True)
-        self.add_named(self._blank, "none")
+        blank = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        blank.set_valign(Gtk.Align.CENTER)
+        blank.set_halign(Gtk.Align.CENTER)
+        blank.set_margin_start(16)
+        blank.set_margin_end(16)
+        message = Gtk.Label(label=(
+            "Select a project or add a project folder to get started."
+            if on_add_project is not None else
+            "Select a project to open its terminal workspace"
+        ))
+        message.set_line_wrap(True)
+        message.set_justify(Gtk.Justification.CENTER)
+        blank.pack_start(message, False, False, 0)
+        if on_add_project is not None:
+            add_project = Gtk.Button(label="Add Project", halign=Gtk.Align.CENTER)
+            add_project.connect("clicked", lambda *_: on_add_project())
+            blank.pack_start(add_project, False, False, 0)
+        self.add_named(blank, "none")
         self._grid = TerminalGrid(on_close=self.exit_grid)
         self._on_grid_exit = None
         self._on_reset = None
         self._grid_group = None
         self._focus_source_id = None
         self.add_named(self._grid, "grid")
-        self.set_visible_child_name("none")
         self.show_all()
+        self.set_visible_child_name("none")
 
     # ---- group grid ----------------------------------------------------
 
@@ -182,6 +200,7 @@ class Workspace(Gtk.Stack):
         workspace = self._projects.get(project.id)
         if workspace is None:
             workspace = ProjectWorkspace(project)
+            workspace.notebook.connect("popup-menu", self._on_viewer_popup, workspace)
             self._projects[project.id] = workspace
             self.add_named(workspace.notebook, project.id)
             workspace.notebook.show_all()
@@ -197,6 +216,7 @@ class Workspace(Gtk.Stack):
         on_rename: Callable[[Project, Terminal], object] | None = None,
         on_context_menu: Callable[[object], object] | None = None,
         reveal: bool = True,
+        select: bool = True,
     ) -> None:
         workspace = self.ensure_project(project)
         terminal_id = terminal.id
@@ -211,7 +231,7 @@ class Workspace(Gtk.Stack):
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.pack_start(tab.widget, True, True, 0)
 
-        label_box, label = self._tab_label(
+        label_box, label, close = self._tab_label(
             terminal.name,
             lambda: terminal_action(on_close),
             on_rename=(
@@ -226,15 +246,24 @@ class Workspace(Gtk.Stack):
         status.set_no_show_all(True)
         label_box.pack_start(status, False, False, 0)
         label_box.reorder_child(status, 1)
+        mark = Gtk.Label(label="Marked")
+        mark.set_no_show_all(True)
+        mark.set_visible(terminal.marked)
+        label_box.pack_start(mark, False, False, 0)
+        label_box.reorder_child(mark, 2)
         index = workspace.notebook.append_page(page, label_box)
         page.show_all()
         label_box.show_all()
-        workspace.notebook.set_current_page(index)
+        if select:
+            workspace.notebook.set_current_page(index)
 
-        workspace.tabs[terminal_id] = _TerminalEntry(
-            page, tab, label_box, label, terminal.name,
-            terminal=terminal, status_label=status,
+        entry = _TerminalEntry(
+            page, tab, label_box, label, close, terminal.name,
+            terminal=terminal, status_label=status, mark_label=mark,
         )
+        workspace.tabs[terminal_id] = entry
+        self._describe_close(project, entry, project.path)
+        self._describe_terminal(workspace, entry)
         if self._grid_group is not None:
             # The grid is the page on screen, so its new cell is the reveal.
             self.refresh_grid()
@@ -250,7 +279,8 @@ class Workspace(Gtk.Stack):
         *,
         on_close: Callable[[Project, str], object],
         reveal: bool = True,
-        on_context_menu: Callable[[object], object] | None = None,
+        on_context_menu: Callable[[object, Gtk.Widget | None], object] | None = None,
+        select: bool = True,
     ) -> None:
         workspace = self.ensure_project(project)
         if key in workspace.viewers:
@@ -258,24 +288,46 @@ class Workspace(Gtk.Stack):
 
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.pack_start(tab.widget, True, True, 0)
-        label_box, label_widget = self._tab_label(
+        label_box, label_widget, close = self._tab_label(
             label,
             lambda: on_close(workspace.project, key),
             close_tooltip="Close file",
-            on_context_menu=on_context_menu,
+            on_context_menu=(
+                (lambda event: on_context_menu(event, None))
+                if on_context_menu is not None else None
+            ),
         )
         index = workspace.notebook.append_page(page, label_box)
         page.show_all()
         label_box.show_all()
-        workspace.notebook.set_current_page(index)
+        if select:
+            workspace.notebook.set_current_page(index)
 
-        workspace.viewers[key] = _TabEntry(
-            page, tab, label_box, label_widget, label
-        )
+        entry = _TabEntry(page, tab, label_box, label_widget, close, label, on_context_menu)
+        workspace.viewers[key] = entry
+        self._describe_close(workspace.project, entry, key)
         if reveal:
             self.show_project(project.id)
 
-    def _cancel_pending_focus(self) -> None:
+    def _on_viewer_popup(self, notebook: Gtk.Notebook, workspace: ProjectWorkspace) -> bool:
+        """Handle the notebook's standard popup binding on a file tab."""
+        window = notebook.get_toplevel()
+        if not isinstance(window, Gtk.Window):
+            return False
+        focus = window.get_focus()
+        if focus is None:
+            return False
+        page = notebook.get_nth_page(notebook.get_current_page())
+        for entry in workspace.viewers.values():
+            on_tab = (
+                entry.page is page if focus is notebook else focus.is_ancestor(entry.label_box)
+            )
+            if on_tab and entry.popup is not None:
+                entry.popup(Gtk.get_current_event(), entry.label_box)
+                return True
+        return False
+
+    def cancel_pending_focus(self) -> None:
         """Drop a focus request that has not run yet.
 
         Focus is deferred to the idle queue, so a request made by a click can
@@ -302,7 +354,7 @@ class Workspace(Gtk.Stack):
         """
         # Every selection change, keyboard or pointer, supersedes a focus
         # request still waiting in the idle queue.
-        self._cancel_pending_focus()
+        self.cancel_pending_focus()
         # While the grid is on screen the terminals are its children, so a tab
         # shown without putting them back would be blank (UX-01).
         if self._grid_group is not None:
@@ -385,6 +437,7 @@ class Workspace(Gtk.Stack):
         entry.label.set_text(
             f"{DIRTY_MARK} {base_label}" if dirty else base_label
         )
+        self._describe_close(workspace.project, entry, key)
 
     def set_viewer_dirty(self, project_id: str, key: str, dirty: bool) -> None:
         """Mark a viewer tab as having unsaved edits."""
@@ -432,7 +485,7 @@ class Workspace(Gtk.Stack):
         Used when explicitly replacing the hierarchy with a saved layout. VTE
         destruction only detaches the client; the session keeps running.
         """
-        self._cancel_pending_focus()
+        self.cancel_pending_focus()
         for project_id in list(self._projects):
             self.remove_project(project_id)
         # A reset replaces the world every async completion belonged to. Bump
@@ -475,7 +528,8 @@ class Workspace(Gtk.Stack):
         self.show_project(project_id)
         return True
 
-    def remove_terminal(self, project_id: str, terminal_id: str):
+    def remove_terminal(self, project_id: str, terminal_id: str, *, reveal: bool = True):
+        """Remove a terminal, optionally opening its remaining project tabs."""
         workspace = self._projects.get(project_id)
         if workspace is None:
             return None
@@ -487,7 +541,8 @@ class Workspace(Gtk.Stack):
         index = workspace.notebook.page_num(entry.page)
         if index >= 0:
             workspace.notebook.remove_page(index)
-        self.show_project(project_id)
+        if reveal:
+            self.show_project(project_id)
         return entry.tab
 
     def rename_terminal(self, project_id: str, terminal_id: str, name: str) -> None:
@@ -498,6 +553,8 @@ class Workspace(Gtk.Stack):
         if entry is not None:
             entry.base_label = name
             _set_tab_label_text(entry.label, name)
+            self._describe_close(workspace.project, entry, workspace.project.path)
+            self._describe_terminal(workspace, entry)
 
     def terminal_label_text(self, project_id: str, terminal_id: str) -> str | None:
         workspace = self._projects.get(project_id)
@@ -514,6 +571,97 @@ class Workspace(Gtk.Stack):
         entry.state = state
         apply_status(entry.status_label, state)
         self._grid.set_cell_state(entry.tab.widget, state)
+        self._describe_terminal(workspace, entry)
+
+    def set_terminal_mark(self, project_id: str, terminal_id: str, marked: bool) -> None:
+        workspace = self._projects.get(project_id)
+        entry = workspace.tabs.get(terminal_id) if workspace is not None else None
+        if entry is not None:
+            entry.mark_label.set_visible(marked)
+            self._describe_terminal(workspace, entry)
+
+    def set_terminal_activity(
+        self, project_id: str, terminal_id: str, activity: str | None
+    ) -> None:
+        workspace = self._projects.get(project_id)
+        entry = workspace.tabs.get(terminal_id) if workspace is not None else None
+        if entry is not None and entry.activity != activity:
+            entry.activity = activity
+            self._describe_terminal(workspace, entry)
+
+    def refresh_project_accessibility(self, project_id: str) -> None:
+        workspace = self._projects.get(project_id)
+        if workspace is None:
+            return
+        for entry in workspace.tabs.values():
+            self._describe_close(workspace.project, entry, workspace.project.path)
+            self._describe_terminal(workspace, entry)
+        for key, entry in workspace.viewers.items():
+            self._describe_close(workspace.project, entry, key)
+
+    @staticmethod
+    def _describe_close(project: Project, entry: _TabEntry, path: str) -> None:
+        accessible = entry.close_button.get_accessible()
+        accessible.set_name(f"Close {entry.base_label} in {project.name}")
+        accessible.set_description(path)
+
+    @staticmethod
+    def _describe_terminal(workspace: ProjectWorkspace, entry: _TerminalEntry) -> None:
+        project = workspace.project
+        name = f"{entry.base_label} in {project.name}"
+        status = state_name(entry.state or TerminalState.CONNECTING)
+        details = []
+        if entry.mark_label.get_visible():
+            details.append("Marked")
+        if entry.activity is not None and entry.activity not in (status, *details):
+            details.append(entry.activity)
+        details.append(project.path)
+        description = ". ".join((status, *details))
+        widget = entry.tab.widget
+        widgets = [entry.label_box, widget]
+        if (
+            isinstance(widget, Gtk.Stack)
+            and (child := widget.get_child_by_name("terminal")) is not None
+        ):
+            widgets.append(child)
+        for target in widgets:
+            accessible = target.get_accessible()
+            if accessible.get_name() != name:
+                accessible.set_name(name)
+            if accessible.get_description() != description:
+                accessible.set_description(description)
+
+        # Orca reads the notebook's page-tab object when focus is on the tab
+        # strip. GTK exposes that object separately from the tab-label widget.
+        index = workspace.notebook.page_num(entry.page)
+        if index >= 0:
+            page_tab = workspace.notebook.get_accessible().ref_accessible_child(index)
+            if page_tab is not None:
+                page_name = f"{name}. {status}"
+                page_description = ". ".join(details)
+                if page_tab.get_name() != page_name:
+                    page_tab.set_name(page_name)
+                if page_tab.get_description() != page_description:
+                    page_tab.set_description(page_description)
+
+    def current_workspace_terminal(self, focus: Gtk.Widget | None) -> str | None:
+        """Resolve the notebook tab or the grid terminal receiving focus."""
+        if self._grid_group is None:
+            return (
+                self.current_terminal_id(self._visible_project_id)
+                if self._visible_project_id is not None else None
+            )
+        if focus is None:
+            return None
+        for project in self._grid_group.projects:
+            workspace = self._projects.get(project.id)
+            if workspace is None:
+                continue
+            for terminal_id, entry in workspace.tabs.items():
+                widget = entry.tab.widget
+                if focus is widget or focus.is_ancestor(widget):
+                    return terminal_id
+        return None
 
     def current_terminal_id(self, project_id: str) -> str | None:
         workspace = self._projects.get(project_id)
@@ -535,13 +683,13 @@ class Workspace(Gtk.Stack):
         on_rename: Callable[[], object] | None = None,
         close_tooltip: str = "Close",
         on_context_menu: Callable[[object], object] | None = None,
-    ) -> tuple[Gtk.Box, Gtk.Label]:
+    ) -> tuple[Gtk.Box, Gtk.Label, Gtk.Button]:
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         label = Gtk.Label()
         label.set_ellipsize(Pango.EllipsizeMode.END)
         label.set_max_width_chars(TAB_LABEL_MAX_WIDTH_CHARS)
-        # An ellipsizing label has a near-zero minimum width, so a notebook tab
-        # can collapse to "...". Pin the requested width to the name instead.
+        # Reserve space for a short name while letting long names yield to
+        # the status, mark and close controls in a narrow workspace.
         _set_tab_label_text(label, name)
 
         if on_rename is None and on_context_menu is None:
@@ -578,7 +726,7 @@ class Workspace(Gtk.Stack):
 
         box.pack_start(close, False, False, 0)
         box.show_all()
-        return box, label
+        return box, label, close
 
 
 def _focus_once(workspace, project_id, entry) -> bool:

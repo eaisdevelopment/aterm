@@ -6,6 +6,46 @@ All notable changes to ATerm are recorded here. The format follows
 
 ## [Unreleased]
 
+
+## [0.4.0]
+
+### Added
+
+- Open **View → Go to Terminal…** or press Ctrl+Shift+P to search terminals
+  across projects. Results show the terminal state and distinguish repeated
+  names by path and ID. Escape restores keyboard focus.
+  [Spec 008](specs/008-terminal-switcher/spec.md)
+- Open **View → Recover Terminals** to show an owned session hidden by a
+  layout, or explicitly adopt an unverified session into a project.
+  [Spec 010](specs/010-terminal-ownership/spec.md)
+- Mark terminals for follow-up from their tab menus. Open the marked list
+  or jump to the next mark from the View menu. Marks persist until cleared.
+  [Spec 007](specs/007-marked-terminals/spec.md)
+- Offer **Add Project** in the empty workspace and identify validated
+  configuration backups when startup encounters an invalid file (UX-51).
+
+### Changed
+
+- Upgrade the active configuration to schema 4 for ownership outside the
+  current layout and persistent marks. Upgrading a schema-3 profile preserves
+  its original bytes in `config.json.pre-v4`.
+  [Upgrade and rollback](docs/releases/v0.4.0.md#upgrade-and-rollback)
+- Improve keyboard operation of menus and dialogs. Give controls contextual
+  screen-reader names and announce terminal status, reconnection and save
+  errors (UX-14, UX-16).
+
+### Fixed
+
+- Preserve the cursor on viewer reload and bound the refresh delay during
+  continuous writes. Detect a file that changes after it is read, and restore
+  editing when a failed viewer can read the file again (STB-13).
+
+### Internal
+
+- Run CI on native Wayland under Weston and exercise clipboard shortcuts with a
+  live VTE terminal. Verify the exact tagged source and its checksum before
+  staging the release (QLT-07, REL-05).
+
 ## [0.3.0]
 
 ### Added

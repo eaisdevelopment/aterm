@@ -21,6 +21,7 @@ from aterm.tmux import (
     [
         (None, None, False, ReconcileAction.UNKNOWN),
         (Discovery(False, {}, "timeout"), "unknown", False, None),
+        (Discovery(True, {}, complete=False), None, False, ReconcileAction.UNKNOWN),
         (Discovery(False, {}), None, False, ReconcileAction.ENDED),
         (Discovery(True, {"aterm_t_1": True}), "unknown", False, ReconcileAction.ENDED),
         (Discovery(True, {"aterm_t_1": False}), None, False, ReconcileAction.ATTACH),

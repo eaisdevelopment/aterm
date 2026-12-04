@@ -4,22 +4,19 @@ gi.require_version("Gtk", "3.0")
 
 gi.require_version("Vte", "2.91")
 
-import pytest
 from gi.repository import Gtk
 
 from gui_helpers import build_test_window, wait_for_listed_file
 
 import aterm.app as app_module
+from display_marker import needs_display
+
 from aterm.app import create_application
 from aterm.config import save_config
 from aterm.model import AppState, Group, Project, Terminal
 from aterm.navigator import KIND_PROJECT
 
-def _display_available() -> bool:
-    result = Gtk.init_check()
-    return bool(result[0]) if isinstance(result, tuple) else bool(result)
-
-pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
+pytestmark = needs_display
 
 class _Click:
     """A left-button press event, as GTK would hand it to the handler."""
@@ -328,7 +325,8 @@ def test_renaming_a_terminal_does_not_move_the_file_tree_or_the_grid(
     tab_box = notebook.get_tab_label(tab.widget.get_parent())
     label = tab_box.get_children()[0]
     assert label.get_text() == name
-    assert label.get_width_chars() == len(name)
+    text_width, _height = label.create_pango_layout(name).get_pixel_size()
+    assert label.get_preferred_width().natural_width >= text_width
 
     assert roots == []
     assert exited == []

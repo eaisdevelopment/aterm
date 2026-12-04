@@ -14,12 +14,13 @@ from __future__ import annotations
 import json
 import os
 import re
+from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
-from aterm.config import serialize_config, validate_config_data
+from aterm.config import serialize_groups, validate_config_data
 from aterm.atomicfile import write_atomic  # noqa: E402
-from aterm.model import AppState, new_id
+from aterm.model import AppState, iter_projects, new_id
 
 SET_NAME_MAX = 200
 SET_ID_PATTERN = re.compile(r"^set_[0-9a-f]{16}$")
@@ -91,7 +92,9 @@ def _read(path: Path, *, reject_unknown: bool = False) -> tuple[str, AppState]:
     if not isinstance(groups, list):
         raise SetError(f"set {path.name} has no groups list")
     try:
-        state = validate_config_data({"groups": groups}, reject_unknown=reject_unknown)
+        state = validate_config_data(
+            {"groups": groups}, reject_unknown=reject_unknown, saved_layout=True,
+        )
     except (ValueError, TypeError) as exc:
         raise SetError(f"set {path.name} is invalid: {exc}") from exc
     return name, state
@@ -111,9 +114,9 @@ def _fsync_directory(directory: Path) -> None:
 
 
 def _write(path: Path, name: str, state: AppState) -> None:
-    data = {"name": name, "groups": serialize_config(state)["groups"]}
+    data = {"name": name, "groups": serialize_groups(state, include_marks=False)}
     try:
-        validate_config_data({"groups": data["groups"]})
+        validate_config_data({"groups": data["groups"]}, saved_layout=True)
     except (ValueError, TypeError) as exc:
         raise SetError(f"refusing to save an invalid set: {exc}") from exc
 
@@ -150,6 +153,23 @@ def list_sets(config_path: str | os.PathLike) -> list[SavedSet]:
         result.append(SavedSet(path.stem, name, path))
     result.sort(key=lambda item: (item.name.lower(), item.id))
     return result
+
+
+def saved_terminal_hints(config_path: Path, session_names: set[str]) -> dict[str, str]:
+    """Return a display name when readable layouts agree on it."""
+    names: dict[str, set[str]] = defaultdict(set)
+    for path in sets_directory(config_path).glob(SET_FILE_GLOB):
+        if not SET_ID_PATTERN.fullmatch(path.stem):
+            continue
+        try:
+            _, state = _read(path)
+        except SetError:
+            continue
+        for project in iter_projects(state):
+            for terminal in project.terminals:
+                if terminal.session_name in session_names:
+                    names[terminal.session_name].add(terminal.name)
+    return {session: next(iter(labels)) for session, labels in names.items() if len(labels) == 1}
 
 
 def save_set(

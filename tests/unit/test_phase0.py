@@ -7,21 +7,13 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 
-import pytest
-from gi.repository import Gtk
+
+from display_marker import needs_display
 
 from aterm.config import load_config, save_config
 from aterm.model import AppState, Group, Project
 from aterm.windowstate import WindowGeometry, current_geometry
 from aterm.viewer import ViewerTab
-
-
-def _display_available() -> bool:
-    result = Gtk.init_check()
-    return isinstance(result, tuple) and bool(result[0]) or bool(result)
-
-
-needs_display = pytest.mark.skipif(not _display_available(), reason="no display available")
 
 
 def _state(name):
@@ -118,6 +110,6 @@ def test_a_kept_buffer_does_not_record_disk_content_as_accepted(tmp_path):
 
     assert tab.conflict_pending is True
     assert tab.text().endswith("edit\n")
-    assert tab._content != b"changed on disk\n", (
+    assert tab._content != "changed on disk\n", (
         "disk content was recorded as accepted although the edits were kept"
     )

@@ -43,7 +43,7 @@ pr_ci() {
            at: (.completedAt // .startedAt // ""),
            result: (if ((.conclusion // "") == "") then ((.state // "") | if . == "" then "PENDING" else . end) else .conclusion end)}] as $checks
       | ($checks | group_by([.workflow, .name]) | map(max_by(.at).result))
-        + (["test", "launch"] | map(. as $job
+        + (["test", "launch", "wayland"] | map(. as $job
           | select(all($checks[]; .workflow != "tests" or .name != $job))
           | "EXPECTED"))
       | [$head, (unique | join(","))] | @tsv')

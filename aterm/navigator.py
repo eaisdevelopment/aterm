@@ -116,6 +116,7 @@ class Navigator(Gtk.ScrolledWindow):
         trailing_column.set_min_width(28)
         trailing_column.set_max_width(28)
         self.view.append_column(trailing_column)
+        self._grid_column = trailing_column
 
         # A pointer press can hand focus only to the project it hit.
         # Keyboard browsing leaves the keyboard in the tree (UI-01).
@@ -182,9 +183,15 @@ class Navigator(Gtk.ScrolledWindow):
             self._selected_project_id = None
 
     def _on_project_tooltip(self, view, x, y, keyboard_tip, tooltip) -> bool:
-        found, _x, _y, model, path, row = view.get_tooltip_context(x, y, keyboard_tip)
+        found, bin_x, bin_y, model, path, row = view.get_tooltip_context(x, y, keyboard_tip)
         if not found:
             return False
+        if model.get_value(row, COL_ICON):
+            hit = view.get_path_at_pos(bin_x, bin_y) if not keyboard_tip else None
+            if keyboard_tip or (hit and hit[1] == self._grid_column):
+                tooltip.set_text("Show this group's terminal grid")
+                view.set_tooltip_cell(tooltip, path, self._grid_column, None)
+                return True
         parts = [
             GLib.markup_escape_text(text)
             for column in (COL_PATH, COL_STATUS_SUMMARY)
@@ -241,6 +248,9 @@ class Navigator(Gtk.ScrolledWindow):
             group_cell = accessible.ref_at(row_index, 0)
             if group_cell is not None:
                 group_cell.set_description(group[COL_STATUS_SUMMARY] or "")
+            grid_cell = accessible.ref_at(row_index, 1)
+            if grid_cell is not None:
+                grid_cell.set_name(f"Show terminal grid for {group[COL_NAME]}")
             row_index += 1
             if not self.view.row_expanded(group.path):
                 continue
@@ -270,7 +280,11 @@ class Navigator(Gtk.ScrolledWindow):
         info = self.view.get_path_at_pos(int(x), int(y))
         if info is None:
             return None, None
-        model_iter = self.store.get_iter(info[0])
+        return self.node_at_path(info[0])
+
+    def node_at_path(self, path: Gtk.TreePath) -> tuple[str, str]:
+        """Return the identity of the indicated navigator row."""
+        model_iter = self.store.get_iter(path)
         return (
             self.store.get_value(model_iter, COL_KIND),
             self.store.get_value(model_iter, COL_ID),

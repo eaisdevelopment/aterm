@@ -4,19 +4,17 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Vte", "2.91")
 
 import pytest
-from gi.repository import Gtk
+from gi.repository import GLib, Gtk
+
+from display_marker import needs_display
 
 from aterm.app import create_application
 from aterm.model import AppState, Group, Project, Terminal
+from aterm.state import TerminalState
 from aterm.tmux import CommandResult, Discovery
 
 
-def _display_available() -> bool:
-    result = Gtk.init_check()
-    return bool(result[0]) if isinstance(result, tuple) else bool(result)
-
-
-pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
+pytestmark = needs_display
 
 
 class FakeFuture:
@@ -105,7 +103,8 @@ def test_live_session_after_client_exit_shows_detached_and_reattaches():
     assert tab.reattached == 1
 
 
-def test_absent_session_after_client_exit_shows_ended():
+@pytest.mark.parametrize("server_present", [True, False])
+def test_absent_session_after_client_exit_shows_ended(server_present):
     app, project = _app_with_state()
     terminal = project.terminals[0]
     tab = FakeTab()
@@ -114,14 +113,20 @@ def test_absent_session_after_client_exit_shows_ended():
     )
 
     app._finish_state_check(
-        FakeFuture(Discovery(True, {}, None)), project, terminal, tab, None
+        FakeFuture(Discovery(server_present, {}, None)), project, terminal, tab, None
     )
 
     assert tab.state() == "ended"
     assert "not recovered" in (tab.ended_reason or "").lower()
+    assert "Use + in the project view to start a new terminal." in tab.ended_reason
+    assert ("could not find its tmux server" in tab.ended_reason) == (not server_present)
 
 
-def test_state_query_error_shows_unknown_not_ended():
+@pytest.mark.parametrize("discovery", [
+    Discovery(False, {}, "Permission denied"),
+    Discovery(True, {}, complete=False),
+])
+def test_unverified_state_shows_unknown(discovery):
     app, project = _app_with_state()
     terminal = project.terminals[0]
     tab = FakeTab()
@@ -130,7 +135,7 @@ def test_state_query_error_shows_unknown_not_ended():
     )
 
     app._finish_state_check(
-        FakeFuture(Discovery(False, {}, "Permission denied")),
+        FakeFuture(discovery),
         project,
         terminal,
         tab,
@@ -216,8 +221,8 @@ def test_on_terminal_exit_schedules_a_discovery_query(monkeypatch):
 def test_reconcile_attaches_live_and_marks_missing_ended():
     app, project = _app_with_state()
     calls = []
-    app._attach_terminal = lambda p, t: calls.append(("attach", t.id))
-    app._show_ended_terminal = lambda p, t: calls.append(("ended", t.id))
+    app._attach_terminal = lambda p, t, **_: calls.append(("attach", t.id))
+    app._show_ended_terminal = lambda p, t, reason, **_: calls.append(("ended", t.id))
 
     discovery = Discovery(True, {"aterm_t_1": False}, None)
     app._reconcile(discovery)
@@ -225,12 +230,47 @@ def test_reconcile_attaches_live_and_marks_missing_ended():
     assert calls == [("attach", "t_1"), ("ended", "t_2")]
 
 
+def test_reconnect_announces_once_after_attachment_finishes(monkeypatch):
+    app, _ = _app_with_state()
+    messages = []
+    app.window = Gtk.Window()
+
+    def record_announcement(widget, text):
+        if widget is app.window:
+            messages.append(text)
+
+    monkeypatch.setattr("aterm.app.announce", record_announcement)
+    monkeypatch.setattr(
+        app, "_attach_terminal",
+        lambda _project, terminal, **_: app._store.set_terminal_state(
+            terminal.id, TerminalState.CONNECTING
+        ),
+    )
+
+    def flush():
+        loop = GLib.MainLoop()
+        GLib.idle_add(loop.quit)
+        loop.run()
+
+    try:
+        app._reconcile(Discovery(True, {"aterm_t_1": False}))
+        flush()
+        assert messages == []
+        app._store.set_terminal_state("t_1", TerminalState.ATTACHED)
+        flush()
+        app._sync_terminal_overview()
+        flush()
+        assert messages == ["Terminal reconnect. 1 attached, 1 ended."]
+    finally:
+        app.window.destroy()
+
+
 def test_reconcile_with_discovery_error_creates_unknown_tabs():
     app, project = _app_with_state()
     calls = []
-    app._show_unknown_terminal = lambda p, t: calls.append(("unknown", t.id))
-    app._attach_terminal = lambda p, t: calls.append(("attach", t.id))
-    app._show_ended_terminal = lambda p, t: calls.append(("ended", t.id))
+    app._show_unknown_terminal = lambda p, t, **_: calls.append(("unknown", t.id))
+    app._attach_terminal = lambda p, t, **_: calls.append(("attach", t.id))
+    app._show_ended_terminal = lambda p, t, reason, **_: calls.append(("ended", t.id))
 
     app._reconcile(Discovery(False, {}, "Permission denied"))
 
@@ -240,12 +280,14 @@ def test_reconcile_with_discovery_error_creates_unknown_tabs():
 def test_reconcile_with_absent_server_marks_all_ended():
     app, project = _app_with_state()
     calls = []
-    app._attach_terminal = lambda p, t: calls.append(("attach", t.id))
-    app._show_ended_terminal = lambda p, t: calls.append(("ended", t.id))
+    app._attach_terminal = lambda p, t, **_: calls.append(("attach", t.id))
+    app._show_ended_terminal = lambda p, t, reason, **_: calls.append((t.id, reason))
 
     app._reconcile(Discovery(False, {}, None))
 
-    assert calls == [("ended", "t_1"), ("ended", "t_2")]
+    assert [entry[0] for entry in calls] == ["t_1", "t_2"]
+    assert all("could not find its tmux server" in reason for _, reason in calls)
+    assert all("Use + in the project view to start a new terminal." in reason for _, reason in calls)
     assert app.workspace.visible_project_id() is None
 
 
@@ -424,8 +466,8 @@ def test_reconcile_skips_terminals_that_already_have_tabs():
         project, first, FakeTab(), on_close=lambda *_: None
     )
     calls = []
-    app._attach_terminal = lambda p, t: calls.append(("attach", t.id))
-    app._show_ended_terminal = lambda p, t: calls.append(("ended", t.id))
+    app._attach_terminal = lambda p, t, **_: calls.append(("attach", t.id))
+    app._show_ended_terminal = lambda p, t, reason, **_: calls.append(("ended", t.id))
 
     app._reconcile(Discovery(True, {"aterm_t_1": False, "aterm_t_2": False}, None))
 

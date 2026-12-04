@@ -36,7 +36,7 @@ class ActivityDashboard(Gtk.Dialog):
             destroy_with_parent=True,
         )
         self.set_default_size(780, 340)
-        self.add_button("Close", Gtk.ResponseType.CLOSE)
+        self.add_button("_Close", Gtk.ResponseType.CLOSE)
         self.connect("response", lambda dialog, _: dialog.destroy())
         self._on_open = on_open
         self._store = Gtk.ListStore(str, str, str, str, str, str, str)

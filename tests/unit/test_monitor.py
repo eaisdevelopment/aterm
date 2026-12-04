@@ -1,4 +1,6 @@
 import os
+import time
+from concurrent.futures import Future
 
 import gi
 
@@ -7,8 +9,12 @@ gi.require_version("Gtk", "3.0")
 import pytest
 
 from monitor_probe import REASON, host_delivers_monitor_events
-from gi.repository import Gio, GLib, Gtk
+from gi.repository import GLib
 
+from display_marker import needs_display
+from tests.waiting import iterate_gtk, wait_until
+
+from aterm import viewer
 from aterm.viewer import (
     Debouncer,
     ViewerError,
@@ -16,12 +22,8 @@ from aterm.viewer import (
     classify_monitor_event,
     decode_text,
     read_text_file,
+    read_text_snapshot,
 )
-
-
-def _display_available() -> bool:
-    result = Gtk.init_check()
-    return bool(result[0]) if isinstance(result, tuple) else bool(result)
 
 
 def _pump(milliseconds=300):
@@ -95,7 +97,7 @@ def test_debouncer_cancel_prevents_the_call():
     assert calls == []
 
 
-pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
+pytestmark = needs_display
 
 # QLT-53: the reload tests need the host to deliver file-monitor events.
 monitor_gate = pytest.mark.skipif(
@@ -132,6 +134,59 @@ def test_viewer_reloads_after_atomic_replacement(tmp_path):
         tab.destroy()
 
 
+@monitor_gate
+def test_continuous_writes_reload_during_the_burst_and_keep_the_cursor(tmp_path, monkeypatch):
+    path = tmp_path / "file.txt"
+    body = "first\nsecond line\n"
+    path.write_text(body, encoding="utf-8")
+    tab = ViewerTab(str(path), body)
+    buffer = tab.text_view.get_buffer()
+    buffer.place_cursor(buffer.get_iter_at_line_offset(1, 4))
+    timestamps = []
+    apply_text = tab._apply_text
+
+    def record_reload(text):
+        apply_text(text)
+        timestamps.append(time.monotonic())
+
+    monkeypatch.setattr(tab, "_apply_text", record_reload)
+    writes = 0
+
+    def write():
+        nonlocal writes
+        writes += 1
+        path.write_text(f"{writes:03d}\nsecond line\n", encoding="utf-8")
+        return GLib.SOURCE_CONTINUE
+
+    started = time.monotonic()
+    writer = GLib.timeout_add(50, write)
+    try:
+        assert wait_until(lambda: len(timestamps) >= 2, timeout=1.3, iterate=iterate_gtk)
+        assert timestamps[0] - started <= 0.65
+        assert timestamps[1] - timestamps[0] <= 0.65
+        assert writes >= 12
+        cursor = buffer.get_iter_at_mark(buffer.get_insert())
+        assert (cursor.get_line(), cursor.get_line_offset()) == (1, 4)
+    finally:
+        GLib.source_remove(writer)
+        tab.destroy()
+
+
+@monitor_gate
+def test_failed_viewer_promotes_when_the_file_becomes_empty_text(tmp_path):
+    path = tmp_path / "file.txt"
+    path.write_bytes(b"\x00")
+    tab = ViewerTab(str(path), status="unsupported binary file")
+    try:
+        assert not tab.is_editable()
+        path.write_bytes(b"")
+        assert wait_until(tab.is_editable, iterate=iterate_gtk)
+        assert tab.text() == ""
+        assert not tab.status_label.get_visible()
+    finally:
+        tab.destroy()
+
+
 def test_identical_bytes_do_not_replace_the_buffer(tmp_path):
     path = tmp_path / "file.txt"
     path.write_text("same", encoding="utf-8")
@@ -158,19 +213,56 @@ def test_closing_the_viewer_stops_monitoring(tmp_path):
     assert tab.reload_count == initial
 
 
-def test_cancelled_reload_does_not_report_an_error(tmp_path):
+def test_cancelled_reload_ignores_a_late_result(tmp_path, monkeypatch):
     path = tmp_path / "file.txt"
     path.write_text("one", encoding="utf-8")
     tab = ViewerTab(str(path), "one", debounce_ms=30)
-    error = GLib.Error.new_literal(
-        Gio.io_error_quark(), "cancelled", int(Gio.IOErrorEnum.CANCELLED)
-    )
+    future = Future()
+    assert future.set_running_or_notify_cancel()
+    monkeypatch.setattr(viewer, "submit_file_task", lambda _: future)
 
     try:
-        # The reload now reads through a stream; a cancelled read reaches the
-        # same failure handler and must still stay silent.
-        tab._read_failed(error)
+        tab.reload()
+        tab.disconnect_handlers()
+        path.write_text("two", encoding="utf-8")
+        future.set_result(read_text_snapshot(str(path)))
+        _pump(50)
         assert not tab.status_label.get_visible()
+        assert tab.text() == "one"
+    finally:
+        tab.destroy()
+
+
+def test_reload_refuses_a_fifo_and_recovers_after_it_is_replaced(tmp_path):
+    path = tmp_path / "file.txt"
+    path.write_text("one", encoding="utf-8")
+    tab = ViewerTab(str(path), "one")
+    try:
+        path.unlink()
+        os.mkfifo(path)
+        tab.reload()
+        assert wait_until(
+            lambda: "not a regular file" in tab.status_label.get_text(), iterate=iterate_gtk
+        )
+        assert tab.text() == "one"
+        path.unlink()
+        path.write_text("two", encoding="utf-8")
+        tab.reload()
+        assert wait_until(lambda: tab.text() == "two", iterate=iterate_gtk)
+    finally:
+        tab.destroy()
+
+
+def test_reload_can_discard_edits_when_disk_bytes_are_unchanged(tmp_path):
+    path = tmp_path / "file.txt"
+    path.write_text("one", encoding="utf-8")
+    tab = ViewerTab(str(path), "one")
+    try:
+        buffer = tab.text_view.get_buffer()
+        buffer.insert(buffer.get_end_iter(), " edit")
+        assert tab.is_dirty()
+        tab.reload(discard_edits=True)
+        assert wait_until(lambda: not tab.is_dirty(), iterate=iterate_gtk)
         assert tab.text() == "one"
     finally:
         tab.destroy()

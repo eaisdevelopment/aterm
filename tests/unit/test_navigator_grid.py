@@ -2,22 +2,18 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 
-import pytest
 from gi.repository import Gtk
 
 from tests.waiting import iterate_gtk, wait_until
+
+from display_marker import needs_display
 
 from aterm.activity import ActivityBadge, ActivityStatus
 from aterm.model import AppState, Group, Project
 from aterm.navigator import GRID_ICON, Navigator
 
 
-def _display_available() -> bool:
-    result = Gtk.init_check()
-    return isinstance(result, tuple) and bool(result[0]) or bool(result)
-
-
-pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
+pytestmark = needs_display
 
 
 def _state():
@@ -43,6 +39,8 @@ def test_group_rows_carry_the_grid_icon_and_projects_do_not():
 
     assert navigator.grid_icon_at(group_path) == GRID_ICON
     assert navigator.grid_icon_at(project_path) == ""
+    grid_cell = navigator.view.get_accessible().ref_at(0, 1)
+    assert grid_cell.get_name() == "Show terminal grid for PO"
 
 
 def test_activating_the_group_icon_asks_for_that_groups_grid():

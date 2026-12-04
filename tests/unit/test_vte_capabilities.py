@@ -28,6 +28,8 @@ gi.require_version("Vte", "2.91")
 import pytest
 from gi.repository import Gdk, GLib, Gtk, Vte
 
+from display_marker import needs_display
+
 from aterm.tmux import ERGONOMIC_OPTIONS
 
 
@@ -37,6 +39,7 @@ def _pump(milliseconds: int = 300) -> None:
     loop.run()
 
 
+@needs_display
 @pytest.mark.parametrize(
     "terminator",
     [b"\x07", b"\x1b\\"],

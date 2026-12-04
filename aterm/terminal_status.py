@@ -26,6 +26,11 @@ def summary(counts: Mapping[TerminalState, int]) -> str:
     )
 
 
+def state_name(state: TerminalState) -> str:
+    """Return the same plain state name shown on the tab."""
+    return _STATUS[state][1]
+
+
 def apply_status(label, state: TerminalState) -> None:
     glyph, name, detail = _STATUS[state]
     style = label.get_style_context()

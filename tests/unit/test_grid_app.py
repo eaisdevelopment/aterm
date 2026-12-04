@@ -3,22 +3,18 @@ import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Vte", "2.91")
 
-import pytest
 from gi.repository import Gtk
 
 from gui_helpers import build_test_window, wait_for_listed_file
+
+from display_marker import needs_display
 
 from aterm.app import create_application
 from aterm.config import save_config
 from aterm.model import AppState, Group, Project, Terminal
 
 
-def _display_available() -> bool:
-    result = Gtk.init_check()
-    return isinstance(result, tuple) and bool(result[0]) or bool(result)
-
-
-pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
+pytestmark = needs_display
 
 
 class _Tab:
@@ -180,7 +176,7 @@ def test_a_creation_finishing_during_a_grid_leaves_add_insensitive(tmp_path, mon
 
     app, group, project = _built(tmp_path)
     app.show_group_grid(group.id)
-    monkeypatch.setattr(app, "_attach_terminal", lambda *args: None)
+    monkeypatch.setattr(app, "_attach_terminal", lambda *args, **kwargs: None)
     terminal = Terminal(id="t_9", name="T9")
 
     app._finish_terminal_creation(_Future(value=terminal), project, terminal)

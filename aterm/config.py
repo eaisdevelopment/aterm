@@ -1,8 +1,7 @@
 """Configuration persistence for ATerm.
 
-One JSON document holds the group/project/terminal hierarchy. Runtime liveness
-is never written. Writes replace the file atomically and are confirmed before a
-tmux session may be created; invalid files are reported and left untouched.
+One JSON document holds the visible hierarchy and retained terminal ownership.
+Writes replace it atomically. Runtime liveness stays in memory.
 """
 
 from __future__ import annotations
@@ -11,15 +10,19 @@ import json
 import os
 import stat
 import threading
+from dataclasses import dataclass
 from pathlib import Path
 
 from aterm.atomicfile import write_atomic  # noqa: E402
 from aterm.model import (
     AppState,
     Group,
+    MAX_OUTSIDE_LAYOUT,
+    OutsideTerminal,
     Project,
     SESSION_PATTERN,
     Terminal,
+    iter_projects,
 )
 
 APP_DIR_NAME = "aterm"
@@ -30,7 +33,8 @@ CONFIG_FILE_NAME = "config.json"
 # newer write and resurrect a closed terminal or drop a new project.
 _SAVE_LOCK = threading.Lock()
 
-CONFIG_VERSION = 3
+CONFIG_VERSION = 4
+
 
 def config_version_of(data: object) -> int:
     """Read the declared schema version, treating versionless objects as v1."""
@@ -52,10 +56,15 @@ def _migrate_2_to_3(data: dict) -> dict:
     return {**data, "version": 3}
 
 
+def _migrate_3_to_4(data: dict) -> dict:
+    """Provide an empty ownership list for existing configurations."""
+    return {"outside_layout": [], **data, "version": 4}
+
+
 # from_version -> the step that produces from_version + 1. Every version below
 # CONFIG_VERSION must have one, or a file from that version is refused rather
 # than half-read.
-MIGRATIONS = {1: _migrate_1_to_2, 2: _migrate_2_to_3}
+MIGRATIONS = {1: _migrate_1_to_2, 2: _migrate_2_to_3, 3: _migrate_3_to_4}
 
 
 def migrate_config_data(data: dict, target_version: int = CONFIG_VERSION) -> tuple[dict, list[int]]:
@@ -77,10 +86,12 @@ def migrate_config_data(data: dict, target_version: int = CONFIG_VERSION) -> tup
     return data, crossed
 
 
-_ALLOWED_ROOT = {"version", "groups"}
+_ALLOWED_ROOT = {"version", "groups", "outside_layout"}
 _ALLOWED_GROUP = {"id", "name", "projects"}
 _ALLOWED_PROJECT = {"id", "name", "path", "terminals"}
 _ALLOWED_TERMINAL = {"id", "name", "session_name", "monitor_activity", "slave_driver"}
+_TERMINAL_REQUIRED = {"id", "name", "session_name"}
+_OUTSIDE_PROJECT_FIELDS = {"project_id", "project_name"}
 
 
 class ConfigError(Exception):
@@ -122,7 +133,9 @@ def resolve_config_path(
     return Path(config_home) / APP_DIR_NAME / CONFIG_FILE_NAME
 
 
-def validate_config_data(data, *, reject_unknown: bool = False) -> AppState:
+def validate_config_data(
+    data, *, reject_unknown: bool = False, saved_layout: bool = False,
+) -> AppState:
     """Validate parsed JSON and build the known hierarchy.
 
     A same-version file with extra fields can be read. Replacing it requires
@@ -150,6 +163,27 @@ def validate_config_data(data, *, reject_unknown: bool = False) -> AppState:
     project_ids: set[str] = set()
     terminal_ids: set[str] = set()
     session_names: set[str] = set()
+    terminal_fields = _ALLOWED_TERMINAL if saved_layout else _ALLOWED_TERMINAL | {"marked"}
+
+    def read_terminal(record: dict, where: str) -> Terminal:
+        session_name = record["session_name"]
+        if not isinstance(session_name, str) or not SESSION_PATTERN.fullmatch(session_name):
+            raise ValueError(f"{where}.session_name is not a safe name")
+        terminal = Terminal(
+            id=record["id"],
+            name=record["name"],
+            session_name=session_name,
+            monitor_activity=record.get("monitor_activity", False),
+            slave_driver=record.get("slave_driver", False),
+            marked=False if saved_layout else record.get("marked", False),
+        )
+        if terminal.id in terminal_ids:
+            raise ValueError(f"duplicate terminal id: {terminal.id}")
+        if terminal.session_name in session_names:
+            raise ValueError(f"duplicate session name: {terminal.session_name}")
+        terminal_ids.add(terminal.id)
+        session_names.add(terminal.session_name)
+        return terminal
 
     for group_index, group_raw in enumerate(groups_raw):
         where = f"groups[{group_index}]"
@@ -179,30 +213,10 @@ def validate_config_data(data, *, reject_unknown: bool = False) -> AppState:
                 terminal_raw = require_object(
                     terminal_raw,
                     twhere,
-                    _ALLOWED_TERMINAL,
-                    {"id", "name", "session_name"},
+                    terminal_fields,
+                    _TERMINAL_REQUIRED,
                 )
-                session_name = terminal_raw["session_name"]
-                if not isinstance(session_name, str) or not SESSION_PATTERN.fullmatch(
-                    session_name
-                ):
-                    raise ValueError(f"{twhere}.session_name is not a safe name")
-                terminal = Terminal(
-                    id=terminal_raw["id"],
-                    name=terminal_raw["name"],
-                    session_name=session_name,
-                    monitor_activity=terminal_raw.get("monitor_activity", False),
-                    slave_driver=terminal_raw.get("slave_driver", False),
-                )
-                if terminal.id in terminal_ids:
-                    raise ValueError(f"duplicate terminal id: {terminal.id}")
-                if terminal.session_name in session_names:
-                    raise ValueError(
-                        f"duplicate session name: {terminal.session_name}"
-                    )
-                terminal_ids.add(terminal.id)
-                session_names.add(terminal.session_name)
-                terminals.append(terminal)
+                terminals.append(read_terminal(terminal_raw, twhere))
 
             project = Project(
                 id=project_raw["id"],
@@ -223,38 +237,75 @@ def validate_config_data(data, *, reject_unknown: bool = False) -> AppState:
         group_ids.add(group.id)
         groups.append(group)
 
-    return AppState(groups=groups)
+    outside_raw = root.get("outside_layout", [])
+    if not isinstance(outside_raw, list):
+        raise ValueError("outside_layout must be a list")
+    if len(outside_raw) > MAX_OUTSIDE_LAYOUT:
+        raise ValueError(
+            f"outside_layout has {len(outside_raw)} records (limit {MAX_OUTSIDE_LAYOUT})"
+        )
+    outside_layout = []
+    for index, item in enumerate(outside_raw):
+        where = f"outside_layout[{index}]"
+        record = require_object(
+            item, where, terminal_fields | _OUTSIDE_PROJECT_FIELDS,
+            _TERMINAL_REQUIRED | _OUTSIDE_PROJECT_FIELDS,
+        )
+        outside_layout.append(OutsideTerminal(
+            read_terminal(record, where), record["project_id"], record["project_name"]
+        ))
+    return AppState(groups=groups, outside_layout=outside_layout)
+
+
+def _serialize_terminal(terminal: Terminal, *, include_mark: bool = True) -> dict:
+    data = {
+        "id": terminal.id,
+        "name": terminal.name,
+        "session_name": terminal.session_name,
+        "monitor_activity": terminal.monitor_activity,
+        "slave_driver": terminal.slave_driver,
+    }
+    if include_mark:
+        data["marked"] = terminal.marked
+    return data
+
+
+def serialize_groups(state: AppState, *, include_marks: bool = True) -> list[dict]:
+    """Return the hierarchy shared by the config and saved layouts."""
+    return [
+        {
+            "id": group.id,
+            "name": group.name,
+            "projects": [
+                {
+                    "id": project.id,
+                    "name": project.name,
+                    "path": project.path,
+                    "terminals": [
+                        _serialize_terminal(terminal, include_mark=include_marks)
+                        for terminal in project.terminals
+                    ],
+                }
+                for project in group.projects
+            ],
+        }
+        for group in state.groups
+    ]
 
 
 def serialize_config(state: AppState) -> dict:
-    """Return only the persisted fields; runtime selection is excluded."""
+    """Return the persisted layout and ownership records."""
     return {
         "version": CONFIG_VERSION,
-        "groups": [
+        "groups": serialize_groups(state),
+        "outside_layout": [
             {
-                "id": group.id,
-                "name": group.name,
-                "projects": [
-                    {
-                        "id": project.id,
-                        "name": project.name,
-                        "path": project.path,
-                        "terminals": [
-                            {
-                                "id": terminal.id,
-                                "name": terminal.name,
-                                "session_name": terminal.session_name,
-                                "monitor_activity": terminal.monitor_activity,
-                                "slave_driver": terminal.slave_driver,
-                            }
-                            for terminal in project.terminals
-                        ],
-                    }
-                    for project in group.projects
-                ],
+                **_serialize_terminal(entry.terminal),
+                "project_id": entry.project_id,
+                "project_name": entry.project_name,
             }
-            for group in state.groups
-        ]
+            for entry in state.outside_layout
+        ],
     }
 
 
@@ -311,21 +362,46 @@ def _backup_path(path: Path) -> Path:
     return path.with_name(path.name + ".bak")
 
 
-def valid_config_backup(path: Path) -> Path | None:
-    """Return the backup path when the current loader can read it."""
-    backup = _backup_path(path)
-    if not backup.is_file():
-        return None
-    try:
-        _load_config_bytes(backup, backup.read_bytes())
-    except (ConfigError, OSError):
-        return None
-    return backup
-
-
 def pre_migration_suffix(from_version: int) -> str:
     """Name the one-time backup for the schema being upgraded."""
     return f".pre-v{from_version + 1}"
+
+
+@dataclass(frozen=True)
+class ConfigBackup:
+    """A readable configuration copy and the records it would restore."""
+
+    path: Path
+    version: int
+    groups: int
+    projects: int
+    terminals: int
+    outside_layout: int
+
+
+def valid_config_backups(path: Path) -> list[ConfigBackup]:
+    """Describe readable recovery copies using the normal loader."""
+    paths = [_backup_path(path)]
+    paths.extend(
+        path.with_name(path.name + pre_migration_suffix(version))
+        for version in MIGRATIONS
+    )
+    backups = []
+    for backup in paths:
+        try:
+            fd = os.open(backup, os.O_RDONLY | os.O_NONBLOCK)
+            with os.fdopen(fd, "rb") as source:
+                if not stat.S_ISREG(os.fstat(fd).st_mode):
+                    continue
+                version, state = _load_config_bytes(backup, source.read())
+        except (ConfigError, OSError):
+            continue
+        projects = list(iter_projects(state))
+        backups.append(ConfigBackup(
+            backup, version, len(state.groups), len(projects),
+            sum(len(project.terminals) for project in projects), len(state.outside_layout),
+        ))
+    return backups
 
 
 def _load_config_bytes(

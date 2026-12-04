@@ -7,8 +7,10 @@ import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Vte", "2.91")
 
-import pytest
-from gi.repository import Gtk
+from gi.repository import GLib, Gtk
+
+from display_marker import needs_display
+from gui_helpers import build_test_window
 
 from aterm import dialogs
 from aterm.app import create_application
@@ -17,12 +19,7 @@ from aterm.model import AppState, Group, Project, Terminal
 from aterm.tmux import CommandResult, Discovery
 
 
-def _display_available() -> bool:
-    result = Gtk.init_check()
-    return bool(result[0]) if isinstance(result, tuple) else bool(result)
-
-
-pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
+pytestmark = needs_display
 
 
 class _Tab:
@@ -59,8 +56,8 @@ def _app(tmp_path):
 def test_reconciliation_skips_a_terminal_whose_creation_is_in_flight(tmp_path, monkeypatch):
     app, project, terminal = _app(tmp_path)
     shown = []
-    monkeypatch.setattr(app, "_show_ended_terminal", lambda p, t: shown.append(t.id))
-    monkeypatch.setattr(app, "_show_unknown_terminal", lambda p, t: shown.append(t.id))
+    monkeypatch.setattr(app, "_show_ended_terminal", lambda p, t, reason, **_: shown.append(t.id))
+    monkeypatch.setattr(app, "_show_unknown_terminal", lambda p, t, **_: shown.append(t.id))
     app._creating_terminals = {terminal.id}
 
     app._reconcile(Discovery(True, {}))
@@ -71,7 +68,7 @@ def test_reconciliation_skips_a_terminal_whose_creation_is_in_flight(tmp_path, m
 def test_a_terminal_in_flight_is_shown_once_its_creation_finishes(tmp_path, monkeypatch):
     app, project, terminal = _app(tmp_path)
     shown = []
-    monkeypatch.setattr(app, "_show_ended_terminal", lambda p, t: shown.append(t.id))
+    monkeypatch.setattr(app, "_show_ended_terminal", lambda p, t, reason, **_: shown.append(t.id))
     app._creating_terminals = set()
 
     app._reconcile(Discovery(True, {}))
@@ -114,7 +111,7 @@ def test_closing_an_ended_tab_reattaches_when_the_session_is_alive(tmp_path, mon
         "aterm.app.run_metadata", lambda argv, timeout=5.0: CommandResult(0, "", "")
     )
     attached = []
-    monkeypatch.setattr(app, "_attach_terminal", lambda p, t: attached.append(t.id))
+    monkeypatch.setattr(app, "_attach_terminal", lambda p, t, **kwargs: attached.append(t.id))
     dialogs_seen = []
     monkeypatch.setattr(
         dialogs, "confirm_close", lambda *a, **k: dialogs_seen.append(a) or True
@@ -128,6 +125,71 @@ def test_closing_an_ended_tab_reattaches_when_the_session_is_alive(tmp_path, mon
     assert terminal in project.terminals
     stored = load_config(app.config_path)
     assert [t.id for g in stored.groups for pr in g.projects for t in pr.terminals] == ["t_1"]
+
+
+def test_late_revival_preserves_the_terminal_chosen_in_the_switcher(tmp_path, monkeypatch):
+    app, project, terminal = _app(tmp_path)
+    target = Terminal("t_target", "Target")
+    other = Project("p_other", "Other", str(tmp_path), [target])
+    app.state.groups[0].projects.append(other)
+    app._store.index_layout()
+    app.window = build_test_window(app)
+    app.window.show_all()
+    app.navigator.load(app.state)
+
+    class AttachedTab(_Tab):
+        def __init__(self):
+            super().__init__(state="terminal")
+            self.widget = Gtk.Entry()
+            self.attached = False
+
+        def attach(self):
+            self.attached = True
+
+        def grab_focus(self):
+            self.widget.grab_focus()
+
+    ended, chosen, revived = _Tab(), AttachedTab(), AttachedTab()
+    app.workspace.add_terminal(project, terminal, ended, on_close=lambda *_: None)
+    app.workspace.add_terminal(other, target, chosen, on_close=lambda *_: None)
+    app.navigator.select_project(project.id)
+    jobs = []
+
+    def defer(_work, callback, *args):
+        jobs.append((callback, args))
+
+    def flush():
+        context = GLib.MainContext.default()
+        while context.pending():
+            context.iteration(False)
+
+    monkeypatch.setattr(app, "_run_background", defer)
+    monkeypatch.setattr("aterm.app.TerminalTab", lambda *_: revived)
+
+    try:
+        app.close_terminal(project, terminal)
+        app.lookup_action("go-to-terminal").activate(None)
+        dialog = app._terminal_switcher
+        assert dialog is not None
+        dialog.get_focus().set_text(target.name)
+        dialog.response(Gtk.ResponseType.ACCEPT)
+        flush()
+        assert app.workspace.visible_project_id() == other.id
+        assert app.window.get_focus() is chosen.widget
+
+        callback, args = jobs.pop()
+        callback(_Future(value=CommandResult(0, "", "")), *args)
+        flush()
+
+        assert app.workspace.tab_for(project.id, terminal.id) is revived
+        assert revived.attached
+        assert app.workspace.visible_project_id() == other.id
+        assert app.workspace.current_terminal_id(other.id) == target.id
+        assert app.window.get_focus() is chosen.widget
+    finally:
+        app.window.destroy()
+        app.runner.close()
+        app.file_runner.close()
 
 
 def test_closing_an_ended_tab_asks_before_deleting_when_the_session_is_gone(tmp_path, monkeypatch):
@@ -185,10 +247,10 @@ def test_a_creation_interleaved_with_reconciliation_ends_attached(tmp_path, monk
     app, project, terminal = _app(tmp_path)
     ended = []
     monkeypatch.setattr(
-        app, "_show_ended_terminal", lambda p, t: ended.append(t.id)
+        app, "_show_ended_terminal", lambda p, t, reason, **_: ended.append(t.id)
     )
     attached = []
-    monkeypatch.setattr(app, "_attach_terminal", lambda p, t: attached.append(t.id))
+    monkeypatch.setattr(app, "_attach_terminal", lambda p, t, **kwargs: attached.append(t.id))
     app._creating_terminals = {terminal.id}
 
     app._reconcile(Discovery(True, {}))

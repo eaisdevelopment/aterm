@@ -106,6 +106,40 @@ def test_a_current_config_gets_no_pre_migration_copy(tmp_path):
     assert not (path.parent / ("config.json" + pre_migration_suffix(1))).exists()
 
 
+def test_v3_migration_saves_the_original_bytes_for_downgrade(tmp_path):
+    path = _write(tmp_path / "aterm" / "config.json", {**_v1_config(), "version": 3})
+    original = path.read_bytes()
+    state = load_config(path)
+    assert state.outside_layout == []
+    assert path.read_bytes() == original
+
+    save_config(path, state)
+    copy = path.with_name("config.json.pre-v4")
+    assert json.loads(path.read_text()) == {
+        **_v1_config(), "version": 4, "outside_layout": [],
+    }
+    assert copy.read_bytes() == original
+    state.groups[0].rename("New name")
+    save_config(path, state)
+    assert copy.read_bytes() == original
+
+
+def test_unknown_outside_record_fields_protect_the_original_config(tmp_path):
+    entry = {
+        "id": "t_1", "session_name": "aterm_t_1", "name": "Agent",
+        "project_id": "p_1", "project_name": "Project", "from_the_future": True,
+    }
+    path = _write(tmp_path / "config.json", {"version": 4, "groups": [], "outside_layout": [entry]})
+    original = path.read_bytes()
+    state = load_config(path)
+    assert state.outside_layout[0].terminal.name == "Agent"
+
+    with pytest.raises(ConfigError, match=r"outside_layout\[0\].*from_the_future"):
+        save_config(path, state)
+
+    assert path.read_bytes() == original
+
+
 @pytest.mark.parametrize("record", ["root", "group", "project", "terminal"])
 @pytest.mark.parametrize("version", [1, CONFIG_VERSION])
 def test_unknown_fields_are_readable_but_protected_from_rewrite(

@@ -15,7 +15,9 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Vte", "2.91")
 
 import pytest
-from gi.repository import GLib, Gtk
+from gi.repository import GLib
+
+from display_marker import needs_display
 
 from aterm import dialogs
 from aterm.app import create_application
@@ -29,14 +31,7 @@ from aterm.tmux import (
 )
 
 
-def _display_available() -> bool:
-    result = Gtk.init_check()
-    return isinstance(result, tuple) and bool(result[0]) or bool(result)
-
-
-pytestmark = pytest.mark.skipif(
-    not _display_available(), reason="no display available"
-)
+pytestmark = needs_display
 
 tmux = shutil.which("tmux") or resolve_tmux_path()
 if not tmux:
@@ -80,7 +75,7 @@ def test_a_live_session_is_kept_and_attached_after_a_reported_timeout(
     monkeypatch.setattr(dialogs, "show_error", lambda *args, **kwargs: None)
     attached = []
     monkeypatch.setattr(
-        app, "_attach_terminal", lambda _project, term: attached.append(term.id)
+        app, "_attach_terminal", lambda _project, term, **kwargs: attached.append(term.id)
     )
 
     created = subprocess.run(

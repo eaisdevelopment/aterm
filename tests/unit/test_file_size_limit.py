@@ -8,17 +8,14 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Vte", "2.91")
 
 import pytest
-from gi.repository import Gtk
+
+from display_marker import needs_display
+from tests.waiting import iterate_gtk, wait_until
 
 from aterm.viewer import MAX_FILE_BYTES, UNDO_BYTES_LIMIT, ViewerError, ViewerTab, read_text_file
 
 
-def _display_available() -> bool:
-    result = Gtk.init_check()
-    return bool(result[0]) if isinstance(result, tuple) else bool(result)
-
-
-pytestmark = pytest.mark.skipif(not _display_available(), reason="no display available")
+pytestmark = needs_display
 
 
 def test_the_cap_is_one_constant():
@@ -72,14 +69,10 @@ def test_a_reload_of_an_oversized_file_is_refused(tmp_path, monkeypatch):
     path.write_text("small\n", encoding="utf-8")
     tab = ViewerTab(str(path), "small\n")
     try:
-        status = []
-        monkeypatch.setattr(tab, "_set_status", lambda message: status.append(message))
-        tab._content = b"small\n"
-        # What the monitor would deliver: a file that has grown past the cap.
-        big = b"x" * (MAX_FILE_BYTES + 1)
-        tab._apply_loaded(big)
-
-        assert status and "too large" in status[0].lower()
+        monkeypatch.setattr("aterm.viewer.MAX_FILE_BYTES", 64)
+        path.write_bytes(b"x" * 65)
+        tab.reload()
+        assert wait_until(lambda: "too large" in tab.status_label.get_text(), iterate=iterate_gtk)
         assert tab.text() == "small\n", "the buffer must not be replaced with a refused file"
     finally:
         tab.destroy()

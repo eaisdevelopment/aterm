@@ -6,6 +6,7 @@ import json
 
 import pytest
 
+from display_marker import needs_display
 from gui_helpers import build_test_window
 
 from aterm.sets import SetError, list_sets, save_set
@@ -96,6 +97,7 @@ def test_the_conflict_text_names_the_save_as_route(tmp_path):
     assert "Save As" in detail
 
 
+@needs_display
 def test_the_load_menu_shows_an_unreadable_layout_as_unreadable(
     tmp_path, monkeypatch, write_non_utf8_layout,
 ):
@@ -105,10 +107,6 @@ def test_the_load_menu_shows_an_unreadable_layout_as_unreadable(
     from gi.repository import Gtk
 
     from aterm.app import create_application
-
-    result = Gtk.init_check()
-    if not (result[0] if isinstance(result, tuple) else result):
-        pytest.skip("no display")
 
     config = tmp_path / "aterm" / "config.json"
     config.parent.mkdir(parents=True)
@@ -160,6 +158,7 @@ def test_a_config_nested_too_deeply_is_a_config_error_not_a_crash(tmp_path):
         load_config(path)
 
 
+@needs_display
 def test_save_as_after_a_deletion_writes_the_new_file_and_follows_it(tmp_path):
     """The real path, not the menu text: save refuses, save_as rescues (STB-09)."""
     from aterm.viewer import SaveError, ViewerTab
@@ -185,21 +184,13 @@ def test_save_as_after_a_deletion_writes_the_new_file_and_follows_it(tmp_path):
         tab.destroy()
 
 
+@needs_display
 def test_saving_over_an_unreadable_stem_does_not_ask_to_overwrite(
     tmp_path, monkeypatch, write_non_utf8_layout,
 ):
     """Only a readable layout can be overwritten; a broken file is not one."""
-    import gi
-
-    gi.require_version("Gtk", "3.0")
-    from gi.repository import Gtk
-
     from aterm import dialogs
     from aterm.app import create_application
-
-    result = Gtk.init_check()
-    if not (result[0] if isinstance(result, tuple) else result):
-        pytest.skip("no display")
 
     config = tmp_path / "aterm" / "config.json"
     config.parent.mkdir(parents=True)
@@ -227,18 +218,10 @@ def test_saving_over_an_unreadable_stem_does_not_ask_to_overwrite(
     assert saved == ["set_ffffffffffffffff"]
 
 
+@needs_display
 def test_saving_over_a_readable_layout_still_asks(tmp_path, monkeypatch):
-    import gi
-
-    gi.require_version("Gtk", "3.0")
-    from gi.repository import Gtk
-
     from aterm import dialogs
     from aterm.app import create_application
-
-    result = Gtk.init_check()
-    if not (result[0] if isinstance(result, tuple) else result):
-        pytest.skip("no display")
 
     config = tmp_path / "aterm" / "config.json"
     config.parent.mkdir(parents=True)
