@@ -202,6 +202,13 @@ class ViewerNavigation:
     def find_previous(self) -> bool:
         return self._search(backward=True)
 
+    def _show_caret(self) -> None:
+        # Stop the previous animated scroll even if the new caret is already
+        # visible. GTK would otherwise leave that animation running.
+        for adjustment in (self._view.props.hadjustment, self._view.props.vadjustment):
+            adjustment.set_value(adjustment.get_value())
+        self._view.scroll_mark_onscreen(self._buffer.get_insert())
+
     def _search(self, *, backward: bool = False, from_start: bool = False) -> bool:
         needle = self.find_entry.get_text()
         if not needle:
@@ -213,7 +220,7 @@ class ViewerNavigation:
             return False
         start, end, wrapped = match
         self._buffer.select_range(start, end)
-        self._view.scroll_to_mark(self._buffer.get_insert(), 0.0, True, 0.0, 0.5)
+        self._show_caret()
         self.find_status.set_text("Wrapped" if wrapped else "")
         return True
 
@@ -233,7 +240,7 @@ class ViewerNavigation:
                 end.forward_to_line_end()
             target.set_line_offset(min(column, end.get_line_offset()))
         self._buffer.place_cursor(target)
-        self._view.scroll_to_mark(self._buffer.get_insert(), 0.0, True, 0.0, 0.5)
+        self._show_caret()
         self.line_status.set_text("")
         if self.line_open():
             self.close()

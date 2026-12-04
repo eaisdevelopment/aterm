@@ -74,8 +74,11 @@ def test_ctrl_f_and_ctrl_g_open_their_bar_in_editable_and_read_only_viewers(tmp_
     assert tab.is_editable() is (not read_only)
     assert _key(tab, Gdk.KEY_f) is True
     assert tab.navigation.find_open() and tab.navigation.find_entry.is_focus()
+    tab.grab_focus()
+    assert tab.navigation.find_entry.is_focus()
     assert _key(tab, Gdk.KEY_g) is True
     assert tab.navigation.line_open() and not tab.navigation.find_open()
+    tab.grab_focus()
     assert tab.navigation.line_entry.is_focus()
     window.destroy()
 
