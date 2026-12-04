@@ -1,6 +1,6 @@
 # ATerm user guide
 
-**Draft for ATerm 1.0 review.** The installation command refers to the 1.0 release tag.
+This guide covers ATerm 1.0.
 
 ## Start ATerm
 
@@ -10,8 +10,8 @@ On Ubuntu 24.04 with a desktop session, install the system packages.
 sudo apt install git python3 python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91 tmux
 ```
 
-After the 1.0 tag is published, clone the repository and install a desktop launcher pinned to
-that tag. The pinned installer reads release tags from the Git checkout.
+Clone the repository and install a desktop launcher pinned to the 1.0 tag. The installer
+reads release tags from the Git checkout.
 
 ```sh
 git clone https://github.com/eaisdevelopment/aterm.git

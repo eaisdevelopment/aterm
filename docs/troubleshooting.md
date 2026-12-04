@@ -1,6 +1,6 @@
 # ATerm support and recovery
 
-**Draft for ATerm 1.0 review.** The proposed support baseline is Ubuntu 24.04 on X11 and native
+ATerm 1.0 supports Ubuntu 24.04 on X11 and native
 Wayland with the system Python 3.12, PyGObject, GTK 3, VTE 2.91 and distribution tmux. CI uses
 Ubuntu 24.04. Report the exact distribution version and display backend when asking about another
 environment.
