@@ -45,10 +45,12 @@ class ViewerController:
         self._open_terminal_at = open_terminal_at
         self._is_closing = is_closing
         self._pending: dict[tuple[str, str], object] = {}
+        self._restore_callbacks: dict[tuple[str, str], Callable[[], None]] = {}
 
     def clear_pending(self) -> None:
         """Invalidate every file read queued for the previous workspace."""
         self._pending.clear()
+        self._restore_callbacks.clear()
 
     def open_file(self, path: str) -> None:
         project_id = self._state().selected_project_id
@@ -57,13 +59,20 @@ class ViewerController:
             return
         self.open_in_project(project, path)
 
-    def open_in_project(self, project: Project, path: str) -> None:
-        """Open a file in a named project, regardless of the selection."""
+    def open_in_project(
+        self, project: Project, path: str, *, restored: Callable[[], None] | None = None,
+    ) -> None:
+        """Open a file, keeping the current focus when restoring a workspace."""
         key = os.path.abspath(path)
         if self.workspace.tab_for_viewer(project.id, key) is not None:
-            self.workspace.show_viewer(project.id, key)
+            if restored is None:
+                self.workspace.show_viewer(project.id, key)
+            else:
+                restored()
             return
         pending = (project.id, key)
+        if restored is not None:
+            self._restore_callbacks[pending] = restored
         if pending in self._pending:
             return
         request = object()
@@ -75,22 +84,25 @@ class ViewerController:
             key,
             request,
             self.workspace.focus_epoch,
+            restored is None,
         )
 
     def _finish_open_file(
         self, future, project_id: str, key: str, request: object,
         focus_epoch: int | None = None,
+        allow_focus: bool = True,
     ) -> bool:
         pending = (project_id, key)
         if self._pending.get(pending) is not request:
             return False
         del self._pending[pending]
+        restored = self._restore_callbacks.pop(pending, None)
         if self._is_closing():
             return False
         project = find_project(self._state(), project_id)
         if project is None:
             return False
-        can_select = self.workspace.allows_automatic_focus(focus_epoch)
+        can_select = allow_focus and self.workspace.allows_automatic_focus(focus_epoch)
         callbacks = self._viewer_callbacks(project.id, key)
         try:
             snapshot = future.result()
@@ -104,6 +116,8 @@ class ViewerController:
             tab.destroy()
             if can_select:
                 self.workspace.show_viewer(project.id, key)
+            if restored is not None:
+                restored()
             return False
 
         label = os.path.basename(key) or key
@@ -120,6 +134,8 @@ class ViewerController:
                 project_id, key, event, anchor=anchor
             ),
         )
+        if restored is not None:
+            restored()
         return False
 
     def _viewer_callbacks(self, project_id: str, key: str) -> dict:
