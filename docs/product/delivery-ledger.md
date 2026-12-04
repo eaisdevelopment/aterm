@@ -3,8 +3,9 @@
 [ATerm 0.4.0](https://github.com/eaisdevelopment/aterm/releases/tag/v0.4.0)
 is published at `043f83ee`. The owner approved the recorded walkthrough and
 publication on 4 December 2026. All 148 required acceptance results passed on
-X11 and native Wayland. The separate `stable` checkpoint currently points to
-0.3.0. The 1.0 contract and integration are under review.
+X11 and native Wayland. The owner separately approved moving `stable` to
+0.4.0. The remote checkpoint resolves to the same commit as the release.
+The 1.0 contract and integration are under review.
 [0.4.0 tag workflow](https://github.com/eaisdevelopment/aterm/actions/runs/47339448184)
 [1.0 draft](https://github.com/eaisdevelopment/aterm/pull/140)
 
@@ -177,7 +178,7 @@ three original branch refs still point to their reviewed heads after closure.
 | H2.3 | Attention trial | RSH-04 awaits daily-use evidence for manual marks. It informs later decisions. |
 | H2.4 | Keyboard and accessibility checks | On `043f83ee`, both displays verified keyboard-only terminal switching and return to the same streaming pane. Orca announced both project rows and launch controls, both state labels and Reattach. Native Wayland spoke the frame after Projects navigation. Earlier native Wayland checks covered long and duplicate names and the 512 × 384 logical-pixel layout at 200% scaling. The broader D-08 G-04 proposal remains a separate decision. [Keyboard implementation](https://github.com/eaisdevelopment/aterm/pull/103) · [Accessibility implementation](https://github.com/eaisdevelopment/aterm/pull/104) |
 | H2.5 | Required Weston CI | Verified on 2026-12-04. Native `wayland` passed on `main` at `87f51f9`. GitHub now requires `test`, `launch`, `wayland` and `qa/acodex` on `main`, including for administrators. The subsequent State label correction passed all required checks before merging. [Main CI](https://github.com/eaisdevelopment/aterm/actions/runs/47316147147) [#149](https://github.com/eaisdevelopment/aterm/pull/149) |
-| H2.6 | 0.4.0 release gates | The owner approved publication and the four walkthrough observations on both displays. Exact tag `043f83ee` passed all 148 results with no missing, failed, assumed or stale entries. The tag workflow passed packaging, X11 and native Wayland suites, launch, rollback and the invariant mutations. The published notes, checksum and all five assets matched the verified originals. The stable checkpoint decision is separate. [Published 0.4.0](https://github.com/eaisdevelopment/aterm/releases/tag/v0.4.0) · [Exact tag CI](https://github.com/eaisdevelopment/aterm/actions/runs/47339448184) |
+| H2.6 | 0.4.0 release gates | The owner approved publication and the four walkthrough observations on both displays. Exact tag `043f83ee` passed all 148 results with no missing, failed, assumed or stale entries. The tag workflow passed packaging, X11 and native Wayland suites, launch, rollback and the invariant mutations. The published notes, checksum and all five assets matched the verified originals. The owner separately approved `stable` at 0.4.0 and the remote ref was verified. [Published 0.4.0](https://github.com/eaisdevelopment/aterm/releases/tag/v0.4.0) · [Exact tag CI](https://github.com/eaisdevelopment/aterm/actions/runs/47339448184) |
 
 ## H3 · Discovery-driven work and contract freeze (0.5 to 1.0)
 
@@ -376,6 +377,13 @@ source archive were independently downloaded and verified.
 [Published release](https://github.com/eaisdevelopment/aterm/releases/tag/v0.4.0)
 [Tag workflow](https://github.com/eaisdevelopment/aterm/actions/runs/47339448184)
 
+The 1.0 draft now pins the published 0.4.0 release in `6c4527b`. The
+review passed seven compatibility cases per display. Both releases saved
+the same schema-4 profile and retained the original visible and
+outside-layout panes. The verifier rejected missing and mismatched 0.4.0
+tags in a private clone. The final 1.0 candidate still needs its own
+release gate. [Compatibility review](https://github.com/eaisdevelopment/aterm/pull/151)
+
 The 1.0 draft `57ad655` includes both corrections. Its user guide and
 stability contract document Ctrl+Shift+P, plain Ctrl+P, and the keyboard
 focus behavior. The re-audit records the D-05(1) resolution. The
@@ -520,7 +528,7 @@ proposal IDs lead to the corresponding tasks and recorded decisions.
 
 | Decision | Recorded state or next action |
 | --- | --- |
-| D-01 | (a), (b) and (c) decided 2026-11-30 (owner answers first_release and rollback). (d) is pending: the sign-off that moves stable, and the confirmation of the version mapping, are recorded when the 0.2.1 gate passes. Owner separately approved the 0.2.2 stable checkpoint on 2026-12-02. Publication of 0.3.0 was approved on 2026-12-04. The owner separately approved moving stable to 0.3.0 on 2026-12-04, and the remote ref was verified. |
+| D-01 | (a), (b) and (c) decided 2026-11-30 (owner answers first_release and rollback). (d) is pending: the sign-off that moves stable, and the confirmation of the version mapping, are recorded when the 0.2.1 gate passes. Owner separately approved the 0.2.2 stable checkpoint on 2026-12-02. Publication of 0.3.0 was approved on 2026-12-04. The owner separately approved moving stable to 0.3.0 on 2026-12-04, and the remote ref was verified. The owner approved publishing 0.4.0 and separately moving stable to it on 2026-12-04. The remote checkpoint and release tag both resolve to `043f83ee`. |
 | D-02 | Decided 2026-11-30; ships copy-only in 0.2.1 (UX-50). |
 | D-03 | Decided 2026-11-30; ships in 0.2.1 (STB-10). Two sub-questions (unknown-liveness presentation; gate scoring of Load Without Saving) open for the owner before the 0.2.1 release run. |
 | D-04 | Owner decision, 2026-12-02. (a) Defer Bell badges and BEL-based jump-to-next until a daily-use trial shows they help. (b) Approve manual Marked flags and jump-to-next for 0.4.0. Viewing leaves the mark in place until the operator clears it. (c) Desktop alerts remain deferred until the Bell source ships. (d) The owner approved opt-in text-recency and Enter timing under spec 015 on 2026-12-02. [BEL evidence](../../tests/acceptance/rsh02-bel.md) |
