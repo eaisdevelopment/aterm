@@ -184,7 +184,7 @@ def test_failed_ownership_cleanup_can_retry(tmp_path, monkeypatch):
     original = app.config_path.read_bytes()
     discovery = Future()
     discovery.set_result(Discovery(False, {}))
-    monkeypatch.setattr(app, "_reconcile", lambda result: None)
+    monkeypatch.setattr(app, "_reconcile", lambda result, **_: None)
     attempts = []
 
     def fail_first(path, proposed):
