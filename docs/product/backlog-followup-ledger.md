@@ -4,6 +4,10 @@ The [execution plan](plan/backlog-followup-plan.md) assigns all 29 entries revie
 
 The first batch was verified on exact `main` revision `071cd23fc7e1107c0ff093503a75607a36ce3108`. X11 passed 156 checks and native Wayland passed 222 across navigator input, viewer navigation and wrap, save and reload, terminal routing, named layouts, and restart with the same live panes. Both private process scopes were empty afterward. The schema compatibility replay passed eight cases per display on `562942787dc43355da911e61f6288efb7f8ba4cb`, which has the identical repository tree. An earlier Wayland append check timed out. The isolated comparison against published 1.1.0 and the exact merged replay passed.
 
+The owner-approved follow-up replay ran on merged app revision `7caa14f9a4ec5920d377a22a9f22454b8229e392`. The overview, terminal history and startup recovery passed 111 X11 and 120 native Wayland checks. Eight schema cases passed per display, covering versions 1 through 4, same-pane upgrade or reload, and rollback where applicable. Both private scopes were empty. The same application sources carry forward into `cd25f9c4d2a936e4affd255e574f8c9bd20ca3e6`, which adds the verified Debian pilot.
+
+The integrated feature work awaits a release assignment. The Supervisor and read-only resource monitor retain their proposed 1.2 scope. The AgentMonitor transfer retains its proposed 1.3 scope. The Debian pilot can be built from pinned releases and requires separate approval to publish.
+
 | ID | Owner | Status | Evidence and reopening gate |
 | --- | --- | --- | --- |
 | BL-A1 | DeepSeek | Parked | [Backlog](backlog.md#deferred-audit-findings) records established bracketed paste and the PRIMARY selection limitation. Reopen on a dated incident. |
