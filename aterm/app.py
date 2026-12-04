@@ -323,19 +323,23 @@ class AtermApplication(Gtk.Application):
             paths = deque(value for kind, value in saved.get(project.id, ()) if kind == "file")
             if paths:
                 self._restoring_files[project.id] = paths
-                self._restore_next_file(project)
+                self._restore_next_file(project.id)
 
-    def _restore_next_file(self, project: Project) -> None:
-        paths = self._restoring_files[project.id]
+    def _restore_next_file(self, project_id: str) -> None:
+        paths = self._restoring_files[project_id]
+        project = find_project(self.state, project_id)
+        if project is None:
+            del self._restoring_files[project_id]
+            return
 
         def restored() -> None:
-            if self._restoring_files.get(project.id) is not paths:
+            if self._restoring_files.get(project_id) is not paths:
                 return
             paths.popleft()
             if paths:
-                self._restore_next_file(project)
+                self._restore_next_file(project_id)
             else:
-                del self._restoring_files[project.id]
+                del self._restoring_files[project_id]
 
         self.viewers.open_in_project(project, paths[0], restored=restored)
 
