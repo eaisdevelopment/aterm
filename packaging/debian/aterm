@@ -1,0 +1,15 @@
+#!/usr/bin/python3 -IB
+"""Launch the packaged code without exporting its import path."""
+
+import sys
+
+sys.path.insert(0, "/usr/lib/aterm")
+
+if sys.argv[1:] == ["--version"]:
+    from aterm.version import runtime_version
+
+    print(f"ATerm {runtime_version()}")
+else:
+    from aterm.__main__ import main
+
+    raise SystemExit(main(["aterm", *sys.argv[1:]]))

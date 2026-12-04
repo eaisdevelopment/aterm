@@ -1,0 +1,122 @@
+#!/usr/bin/python3
+"""Build a Debian package from a pinned ATerm release tag."""
+
+from __future__ import annotations
+
+import argparse
+import gzip
+import io
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tarfile
+from tempfile import TemporaryDirectory
+
+
+PACKAGING = Path(__file__).resolve().parent
+REPOSITORY = PACKAGING.parent
+RELEASE_TAG = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+ICON_SIZES = (16, 24, 32, 48, 64, 128, 256, 512)
+DESKTOP_FILE = "io.github.aterm.Aterm.desktop"
+CONTROL_TEMPLATE = """\
+Package: aterm
+Version: {version}
+Section: utils
+Priority: optional
+Architecture: all
+Depends: python3 (>= 3.12), python3-gi, gir1.2-gtk-3.0, gir1.2-vte-2.91, hicolor-icon-theme, librsvg2-common, tmux
+Maintainer: Essential AI Solutions LTD <support@essentialai.uk>
+Homepage: https://github.com/eaisdevelopment/aterm
+Description: Organise terminal sessions across projects
+ ATerm is a desktop workspace for terminals, projects, and text files.
+"""
+
+
+def git(*args: str) -> bytes:
+    environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    return subprocess.check_output(["git", "-C", str(REPOSITORY), *args], env=environment)
+
+
+def install_file(path: Path, contents: bytes, mode: int = 0o644) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(contents)
+    path.chmod(mode)
+
+
+def build(tag: str, revision: str, output: Path) -> Path:
+    """Build only when the tag, expected revision, and source version agree."""
+    if RELEASE_TAG.fullmatch(tag) is None:
+        raise ValueError("Release tag must use vMAJOR.MINOR.PATCH.")
+    if re.fullmatch(r"[0-9a-f]{40}", revision) is None:
+        raise ValueError("Supply the full 40-character source commit.")
+    if git("rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}").decode().strip() != revision:
+        raise ValueError(f"{tag} does not point to {revision}.")
+    version = tag[1:]
+    metadata = git("show", f"{revision}:aterm/__init__.py").decode()
+    if re.findall(r'^__version__ = "([^"]+)"$', metadata, re.MULTILINE) != [version]:
+        raise ValueError(f"{tag} disagrees with ATerm's declared version.")
+    source_time = git("show", "-s", "--format=%ct", revision).decode().strip()
+    output.mkdir(parents=True, exist_ok=True)
+    name = f"aterm_{version}_all.deb"
+
+    with TemporaryDirectory(prefix=".aterm-deb-", dir=output) as directory:
+        temporary = Path(directory)
+        source = temporary / "source"
+        root = temporary / "package"
+        archive = git("archive", revision, "aterm", "LICENSE", "CHANGELOG.md", "packaging")
+        with tarfile.open(fileobj=io.BytesIO(archive)) as files:
+            files.extractall(source, filter="data")
+
+        app = root / "usr/lib/aterm"
+        shutil.copytree(source / "aterm", app / "aterm")
+        install_file(app / "_version.txt", f"{version}\n{revision}\n".encode())
+        install_file(root / "usr/bin/aterm", (PACKAGING / "debian/aterm").read_bytes(), 0o755)
+
+        template = (source / "packaging/aterm.desktop.in").read_text(encoding="utf-8")
+        if template.count("Exec=@REPO@/bin/aterm\n") != 1 or "Icon=aterm\n" not in template:
+            raise ValueError("Unexpected desktop entry template in the pinned source.")
+        desktop = template.replace("Exec=@REPO@/bin/aterm\n", "Exec=/usr/bin/aterm\n")
+        if "@REPO@" in desktop:
+            raise ValueError("Unresolved checkout path in the desktop entry.")
+        install_file(root / "usr/share/applications" / DESKTOP_FILE, desktop.encode())
+
+        icon_directory = app / "packaging/icons"
+        icon_directory.mkdir(parents=True)
+        for size in ICON_SIZES:
+            icon = f"usr/share/icons/hicolor/{size}x{size}/apps/aterm.png"
+            asset = source / "packaging/icons" / f"aterm-{size}.png"
+            install_file(root / icon, asset.read_bytes())
+            (icon_directory / asset.name).symlink_to(f"/{icon}")
+
+        docs = root / "usr/share/doc/aterm"
+        install_file(docs / "copyright", (source / "LICENSE").read_bytes())
+        install_file(docs / "changelog.gz", gzip.compress((source / "CHANGELOG.md").read_bytes(), mtime=0))
+        install_file(docs / "source-revision", f"{tag} {revision}\n".encode())
+        install_file(root / "DEBIAN/control", CONTROL_TEMPLATE.format(version=version).encode())
+        candidate = temporary / name
+        subprocess.run(
+            ["dpkg-deb", "--root-owner-group", "--build", root, candidate],
+            env={**os.environ, "SOURCE_DATE_EPOCH": source_time},
+            check=True,
+        )
+        destination = output / name
+        candidate.replace(destination)
+    return destination
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("tag", help="Local release tag such as v1.1.0")
+    parser.add_argument("revision", help="Expected full commit for the release tag")
+    parser.add_argument("output", type=Path, help="Destination directory for the .deb")
+    args = parser.parse_args()
+    try:
+        print(build(args.tag, args.revision, args.output))
+    except (OSError, ValueError, subprocess.CalledProcessError, tarfile.TarError) as error:
+        parser.exit(1, f"Cannot build Debian package: {error}\n")
+
+
+if __name__ == "__main__":
+    main()
