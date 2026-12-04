@@ -127,10 +127,13 @@ class TerminalSwitcher(Gtk.Dialog):
         self._view.connect("row-activated", self._on_row_activated)
         self._view.get_selection().connect("changed", self._on_selection_changed)
         for index, title in enumerate(("Group", "Project", "Terminal", "State"), start=2):
-            renderer = Gtk.CellRendererText(ellipsize=Pango.EllipsizeMode.END)
+            expands = title != "State"
+            renderer = Gtk.CellRendererText()
+            if expands:
+                renderer.props.ellipsize = Pango.EllipsizeMode.END
             column = Gtk.TreeViewColumn(title, renderer, text=index)
             column.set_resizable(True)
-            column.set_expand(title != "State")
+            column.set_expand(expands)
             self._view.append_column(column)
 
         scroll = Gtk.ScrolledWindow()
