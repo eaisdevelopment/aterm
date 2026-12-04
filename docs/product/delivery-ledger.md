@@ -1,8 +1,12 @@
 # ATerm delivery ledger
 
-H2 is at the 0.4.0 release gate. [Version 0.3.0](https://github.com/eaisdevelopment/aterm/releases/tag/v0.3.0) is published and `stable` points to `6c28a64` with owner approval. The Activity Dashboard and Slave driver were integrated first after 0.2.2.
-
-The 0.4.0 candidate `043f83ee` passed 138 technical checks across X11 and native Wayland. Ten results await the owner's approval of the four walkthrough observations and the linked switcher checks. The 1.0 integration remains in draft at `04dc11a` while 0.4.0 awaits sign-off. [Exact 0.4.0 CI](https://github.com/eaisdevelopment/aterm/actions/runs/47316873486) · [1.0 draft](https://github.com/eaisdevelopment/aterm/pull/140)
+[ATerm 0.4.0](https://github.com/eaisdevelopment/aterm/releases/tag/v0.4.0)
+is published at `043f83ee`. The owner approved the recorded walkthrough and
+publication on 4 December 2026. All 148 required acceptance results passed on
+X11 and native Wayland. The separate `stable` checkpoint currently points to
+0.3.0. The 1.0 contract and integration are under review.
+[0.4.0 tag workflow](https://github.com/eaisdevelopment/aterm/actions/runs/47339448184)
+[1.0 draft](https://github.com/eaisdevelopment/aterm/pull/140)
 
 The [roadmap](plan/product_plan.html) holds the complete scope, acceptance
 criteria and gates. The [backlog](backlog.md) records parked and deferred
@@ -90,7 +94,7 @@ work. Milestone criterion numbers below follow the roadmap's order.
 | H1.1 | Remaining Phase C/D work | Phase C/D residual work is merged and evidenced above. The exact candidate passed rollback, save safety, undo after reload and GUI crash survival on both display backends. |
 | H1.2 | D-07(a) and move-only extraction | D-07(a) is recorded. StateStore and SessionService merged with rollback and same-pane evidence. [#72](https://github.com/eaisdevelopment/aterm/pull/72), [#76](https://github.com/eaisdevelopment/aterm/pull/76) |
 | H1.3 | Consistent terminal state | The same state feeds tabs, the navigator and the window title. Exact technical checks and screen captures cover Detached and Ended. The owner accepted the recorded walkthrough findings on 2026-12-04. [#80](https://github.com/eaisdevelopment/aterm/pull/80) |
-| H1.4 | Approved terminal switcher and D8 | The owner confirmed the switcher and delegated release assignment on 2026-12-04. It is integrated in the 0.4.0 candidate `043f83ee`. On each display all 60 targets opened in two non-text keystrokes, all 60 Escape checks restored the exact prior widget, and Ctrl+P reached the terminal. Ctrl+Shift+P, Return and Escape from the switcher sent zero bytes to the terminal. The linked spec 008 owner observations remain open for 0.4.0. [#147](https://github.com/eaisdevelopment/aterm/pull/147) · [Exact 0.4.0 CI](https://github.com/eaisdevelopment/aterm/actions/runs/47316873486) |
+| H1.4 | Approved terminal switcher and D8 | The owner confirmed the switcher and delegated release assignment on 2026-12-04. It is integrated in the 0.4.0 candidate `043f83ee`. On each display all 60 targets opened in two non-text keystrokes, all 60 Escape checks restored the exact prior widget, and Ctrl+P reached the terminal. Ctrl+Shift+P, Return and Escape from the switcher sent zero bytes to the terminal. The owner approved the linked spec 008 observations for the published 0.4.0 release. [#147](https://github.com/eaisdevelopment/aterm/pull/147) · [Exact 0.4.0 CI](https://github.com/eaisdevelopment/aterm/actions/runs/47316873486) |
 | H1.5 | Spec 009 history route | Both history routes pass on the exact candidate, including clipboard, Vim and htop, and the activity clock during rapid browsing. [#82](https://github.com/eaisdevelopment/aterm/pull/82), [#83](https://github.com/eaisdevelopment/aterm/pull/83), [#93](https://github.com/eaisdevelopment/aterm/pull/93) |
 | H1.6 | Spec 010 proposal | DOC-50 and Spec Kit coverage verified. The owner approved D-07(b) for 0.4.0 on 2026-12-02. [Spec 010 merged](https://github.com/eaisdevelopment/aterm/pull/75) at `2e36e20`. |
 | H1.7 | BEL check and D-04 decision | BEL research recorded. The owner deferred Bell and approved persistent manual marks. [Evidence](../../tests/acceptance/rsh02-bel.md) |
@@ -173,7 +177,7 @@ three original branch refs still point to their reviewed heads after closure.
 | H2.3 | Attention trial | RSH-04 awaits daily-use evidence for manual marks. It informs later decisions. |
 | H2.4 | Keyboard and accessibility checks | On `043f83ee`, both displays verified keyboard-only terminal switching and return to the same streaming pane. Orca announced both project rows and launch controls, both state labels and Reattach. Native Wayland spoke the frame after Projects navigation. Earlier native Wayland checks covered long and duplicate names and the 512 × 384 logical-pixel layout at 200% scaling. The broader D-08 G-04 proposal remains a separate decision. [Keyboard implementation](https://github.com/eaisdevelopment/aterm/pull/103) · [Accessibility implementation](https://github.com/eaisdevelopment/aterm/pull/104) |
 | H2.5 | Required Weston CI | Verified on 2026-12-04. Native `wayland` passed on `main` at `87f51f9`. GitHub now requires `test`, `launch`, `wayland` and `qa/acodex` on `main`, including for administrators. The subsequent State label correction passed all required checks before merging. [Main CI](https://github.com/eaisdevelopment/aterm/actions/runs/47316147147) [#149](https://github.com/eaisdevelopment/aterm/pull/149) |
-| H2.6 | 0.4.0 release gates | Exact candidate `043f83ee` passed 138 of 148 required results with zero failures or stale entries, including 20 ownership and mark checks across both displays. CI, six compatibility cases per display, reproducible packaging, same-pane recovery after GUI SIGKILL and private systemd scope survival passed. The four owner observations per display and the linked spec 008 results account for the ten pending entries. Publication and the separate stable checkpoint still need approval. [Exact candidate CI](https://github.com/eaisdevelopment/aterm/actions/runs/47316873486) |
+| H2.6 | 0.4.0 release gates | The owner approved publication and the four walkthrough observations on both displays. Exact tag `043f83ee` passed all 148 results with no missing, failed, assumed or stale entries. The tag workflow passed packaging, X11 and native Wayland suites, launch, rollback and the invariant mutations. The published notes, checksum and all five assets matched the verified originals. The stable checkpoint decision is separate. [Published 0.4.0](https://github.com/eaisdevelopment/aterm/releases/tag/v0.4.0) · [Exact tag CI](https://github.com/eaisdevelopment/aterm/actions/runs/47339448184) |
 
 ## H3 · Discovery-driven work and contract freeze (0.5 to 1.0)
 
@@ -358,10 +362,19 @@ at the default switcher width. The correction verified complete Attached
 and Detached labels on both displays. Release candidate
 `043f83ee1b61db05b8abb528f63acce640ea10ac` passed all 138 technical
 results with no failures or stale entries. The four comprehension
-observations on each display and the linked spec 008 row await owner
-sign-off and publication approval. [Release gate #148](https://github.com/eaisdevelopment/aterm/pull/148)
+observations on each display and the linked spec 008 row received owner
+sign-off. The signed release gate verified all 148 results. [Release gate #148](https://github.com/eaisdevelopment/aterm/pull/148)
 [State label correction #149](https://github.com/eaisdevelopment/aterm/pull/149)
 [Exact candidate CI](https://github.com/eaisdevelopment/aterm/actions/runs/47316873486)
+
+GitHub published the approved tag on 4 December 2026 at 13:02:26 UTC.
+The archive downloaded from GitHub matched the isolated tag build byte
+for byte. The archive SHA-256 is
+`faed5d66160ffc587009b06ba57b9d7bff0af08f43f6f44619d7584dcb329595`.
+The attached status report, acceptance matrix, checklist, checksum and
+source archive were independently downloaded and verified.
+[Published release](https://github.com/eaisdevelopment/aterm/releases/tag/v0.4.0)
+[Tag workflow](https://github.com/eaisdevelopment/aterm/actions/runs/47339448184)
 
 The 1.0 draft `57ad655` includes both corrections. Its user guide and
 stability contract document Ctrl+Shift+P, plain Ctrl+P, and the keyboard
