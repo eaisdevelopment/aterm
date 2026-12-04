@@ -14,6 +14,7 @@ The package is flat at the repository root so `python3 -m aterm` runs without in
 - `aterm/navigator.py` — groups/projects tree; only projects are selectable.
 - `aterm/workspace.py` — one notebook per project in a `Gtk.Stack`.
 - `aterm/viewer.py` — text viewer, its GIO monitor, and atomic saves (`specs/003-file-editing/`).
+- `aterm/viewer_find.py` — find next/previous, go-to-line and the Ln/Col readout inside one viewer buffer (BL-D3); moves marks only, never edits.
 - `aterm/sets.py`, `aterm/files.py` — saved-set store and the on-demand file tree.
 - `aterm/deps.py`, `aterm/dialogs.py`, `aterm/app.py` — startup checks, dialogs, application shell.
 - `aterm/icons.py`, `packaging/icons/` — the app mark (16–512 px) and the GTK default-icon wiring.

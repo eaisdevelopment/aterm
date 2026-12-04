@@ -25,6 +25,7 @@ from aterm import watchcap  # noqa: E402
 from aterm.atomicfile import new_file_mode, write_atomic  # noqa: E402
 from aterm.files import submit_file_task  # noqa: E402
 from aterm.gutter import LineNumberGutter  # noqa: E402
+from aterm.viewer_find import ViewerNavigation  # noqa: E402
 
 DEBOUNCE_MS = 120
 MAX_RELOAD_DELAY_MS = 500
@@ -454,6 +455,10 @@ class ViewerTab:
         self.widget.pack_start(self.status_label, False, False, 0)
         self.widget.pack_start(self.watch_warning, False, False, 0)
         self.widget.pack_start(self.scrolled, True, True, 0)
+        # Find, go-to-line and the Ln/Col readout (BL-D3); its bars are
+        # no-show-all, so show_all() below shows only the readout.
+        self.navigation = ViewerNavigation(self.text_view)
+        self.widget.pack_start(self.navigation.widget, False, False, 0)
         self.widget.show_all()
         if not self._editable:
             self.toolbar.hide()
@@ -676,6 +681,18 @@ class ViewerTab:
             self._save_reporting_errors()
 
     def _on_key_press(self, _widget, event):
+        modifiers = event.state & Gtk.accelerator_get_default_mod_mask()
+        # Find and go-to-line work in read-only viewers too, and only on plain
+        # Ctrl: Shift+Ctrl letters belong to application accelerators (D-05).
+        # This handler is on the TextView, so a focused terminal still gets
+        # ^F and ^G as input.
+        if modifiers == Gdk.ModifierType.CONTROL_MASK:
+            if event.keyval in (Gdk.KEY_f, Gdk.KEY_F):
+                self.navigation.open_find()
+                return True
+            if event.keyval in (Gdk.KEY_g, Gdk.KEY_G):
+                self.navigation.open_go_to_line()
+                return True
         if not self._editable:
             return False
         control = bool(event.state & Gdk.ModifierType.CONTROL_MASK)
@@ -1000,6 +1017,13 @@ class ViewerTab:
             self.status_label.hide()
 
     def grab_focus(self) -> None:
+        # A deferred tab focus can arrive while the operator is using Find or
+        # Go to Line. Preserve that keyboard target inside this viewer.
+        window = self.widget.get_toplevel()
+        if isinstance(window, Gtk.Window):
+            focused = window.get_focus()
+            if focused is not None and focused.is_ancestor(self.navigation.widget):
+                return
         self.text_view.grab_focus()
 
     def _cancel_reload(self) -> None:
