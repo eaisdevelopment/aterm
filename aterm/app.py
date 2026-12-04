@@ -64,6 +64,7 @@ from aterm.terminal_close import TerminalClose  # noqa: E402
 from aterm.terminal_creation import TerminalCreation  # noqa: E402
 from aterm.terminal_overview import TerminalOverview  # noqa: E402
 from aterm.terminal_status import state_name  # noqa: E402
+from aterm.terminal_switcher import SwitcherController  # noqa: E402
 from aterm.tmux import (  # noqa: E402
     AsyncRunner,
     Discovery,
@@ -101,6 +102,14 @@ class AtermApplication(Gtk.Application):
             self.on_project_selected, on_show_grid=self.show_group_grid
         )
         self.workspace = Workspace(on_add_project=lambda: self.on_add_project())
+        self.switcher = SwitcherController(
+            self._store, self.workspace, self.navigator,
+            window=lambda: self.window, closing=lambda: self._closing,
+        )
+        switcher_action = Gio.SimpleAction.new("go-to-terminal", None)
+        switcher_action.connect("activate", lambda *_: self.switcher.show())
+        self.add_action(switcher_action)
+        self.set_accels_for_action("app.go-to-terminal", ["<Primary><Shift>P"])
         self.overview = TerminalOverview(
             self._store, self.workspace, self.navigator,
             window=lambda: self.window, window_title=WINDOW_TITLE,
@@ -162,10 +171,11 @@ class AtermApplication(Gtk.Application):
             closing=lambda: self._closing,
             begin=self._begin_lifecycle,
             error=lambda title, detail: dialogs.show_error(self.window, title, detail),
-            attach=lambda *live: self.attachment.attach(*live),
-            show_unknown=lambda *live: self.attachment.show_unknown(*live),
+            attach=lambda *live, **focus: self.attachment.attach(*live, **focus),
+            show_unknown=lambda *live, **focus: self.attachment.show_unknown(*live, **focus),
             refresh_layout=self._refresh_after_creation,
             sync_control=self._sync_add_terminal_button,
+            focus_epoch=lambda: self.workspace.focus_epoch,
         )
         self.terminal_close = TerminalClose(
             self._store,
@@ -175,7 +185,7 @@ class AtermApplication(Gtk.Application):
             tmux_path=lambda: self.tmux_path,
             closing=lambda: self._closing,
             begin=self._begin_lifecycle,
-            attach=lambda *live: self.attachment.attach(*live),
+            attach=lambda *live, **focus: self.attachment.attach(*live, **focus),
             refresh_overview=self.overview.refresh,
             submit=lambda *args: self.work.submit_session(*args),
         )
@@ -215,9 +225,9 @@ class AtermApplication(Gtk.Application):
             creation_pending=lambda terminal_id: self.terminal_creation.is_pending(terminal_id),
             warning=lambda message, retry: self.show_info_bar(message, on_retry=retry),
             error=lambda title, detail: dialogs.show_error(self.window, title, detail),
-            attach=lambda *live: self.attachment.attach(*live),
-            show_unknown=lambda *live: self.attachment.show_unknown(*live),
-            show_ended=lambda *live: self.attachment.show_ended(*live),
+            attach=lambda *live, **focus: self.attachment.attach(*live, **focus),
+            show_unknown=lambda *live, **focus: self.attachment.show_unknown(*live, **focus),
+            show_ended=lambda *live, **focus: self.attachment.show_ended(*live, **focus),
             completed=self._after_reconciliation,
             verified=self.recovery.prune,
         )
@@ -512,9 +522,12 @@ class AtermApplication(Gtk.Application):
         bar.show_all()
         self.info_bar = bar
 
-    def _after_reconciliation(self, discovery: Discovery | None, restored: set[str]) -> None:
+    def _after_reconciliation(
+        self, discovery: Discovery | None, restored: set[str], *, focus_epoch: int | None = None,
+    ) -> None:
         # Restoring tabs across projects must leave the selected project visible.
-        self.workspace.show_project(self.state.selected_project_id)
+        if self.workspace.allows_automatic_focus(focus_epoch):
+            self.workspace.show_project(self.state.selected_project_id)
         if discovery is not None and not discovery.error:
             self._clear_bar_if_recovered()
         self._reconnect_summary.update(restored)
@@ -860,7 +873,8 @@ class AtermApplication(Gtk.Application):
         self.overview.refresh()
 
     def _add_terminal_tab(
-        self, project: Project, terminal: Terminal, tab: TerminalTab, *, reveal: bool
+        self, project: Project, terminal: Terminal, tab: TerminalTab, *,
+        reveal: bool, select: bool = True,
     ) -> None:
         terminal_id = terminal.id
         tab.history_submit = lambda argv: self.runner.submit(argv, timeout=0.75)
@@ -872,11 +886,13 @@ class AtermApplication(Gtk.Application):
             on_rename=self._prompt_rename_terminal,
             on_context_menu=lambda event: self._show_terminal_menu(terminal_id, event),
             reveal=reveal,
+            select=select,
         )
         self.overview.watch_tab(project.id, terminal_id, tab)
         self.activity.watch_tab(project, terminal, tab)
 
     def _on_terminal_state(self, terminal_id: str, state: TerminalState) -> None:
+        self.switcher.state_changed(terminal_id, state)
         self.overview.state_changed(terminal_id, state)
         self.activity.attachment_changed(terminal_id)
 
@@ -1010,6 +1026,9 @@ def build_menu_bar(app: AtermApplication) -> Gtk.MenuBar:
     view_item = Gtk.MenuItem(label="View")
     view_menu = Gtk.Menu()
     view_item.set_submenu(view_menu)
+    switcher = Gtk.MenuItem(label="Go to Terminal…")
+    switcher.set_action_name("app.go-to-terminal")
+    view_menu.append(switcher)
     view_menu.append(item("Activity Dashboard", app.activity.show_dashboard))
     view_menu.append(item("Recover Terminals", app.show_terminal_recovery))
     view_menu.append(item("Marked Terminals", app.marks.show))

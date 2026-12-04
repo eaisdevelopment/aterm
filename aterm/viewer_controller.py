@@ -74,9 +74,13 @@ class ViewerController:
             project.id,
             key,
             request,
+            self.workspace.focus_epoch,
         )
 
-    def _finish_open_file(self, future, project_id: str, key: str, request: object) -> bool:
+    def _finish_open_file(
+        self, future, project_id: str, key: str, request: object,
+        focus_epoch: int | None = None,
+    ) -> bool:
         pending = (project_id, key)
         if self._pending.get(pending) is not request:
             return False
@@ -86,6 +90,7 @@ class ViewerController:
         project = find_project(self._state(), project_id)
         if project is None:
             return False
+        can_select = self.workspace.allows_automatic_focus(focus_epoch)
         callbacks = self._viewer_callbacks(project.id, key)
         try:
             snapshot = future.result()
@@ -97,7 +102,8 @@ class ViewerController:
 
         if self.workspace.tab_for_viewer(project.id, key) is not None:
             tab.destroy()
-            self.workspace.show_viewer(project.id, key)
+            if can_select:
+                self.workspace.show_viewer(project.id, key)
             return False
 
         label = os.path.basename(key) or key
@@ -108,7 +114,8 @@ class ViewerController:
             tab,
             label,
             on_close=self.close,
-            reveal=project.id == self._state().selected_project_id,
+            reveal=can_select and project.id == self._state().selected_project_id,
+            select=can_select,
             on_context_menu=lambda event, anchor: self.show_menu(
                 project_id, key, event, anchor=anchor
             ),

@@ -408,7 +408,7 @@ def test_create_close_and_load_share_the_lifecycle_slot(tmp_path, monkeypatch):
     monkeypatch.setattr(app.work, "submit_session", lambda *job: jobs.append(job))
     monkeypatch.setattr(dialogs, "confirm_close", lambda *args, **kwargs: True)
     monkeypatch.setattr(dialogs, "show_error", lambda _window, *message: errors.append(message))
-    monkeypatch.setattr(app.attachment, "attach", lambda _project, record: attached.append(record.id))
+    monkeypatch.setattr(app.attachment, "attach", lambda _project, record, **_: attached.append(record.id))
     monkeypatch.setattr(
         app.attachment, "show_ended", lambda _project, record, _reason: ended.append(record.id)
     )

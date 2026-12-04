@@ -99,6 +99,8 @@ class Workspace(Gtk.Stack):
         self._on_reset = None
         self._grid_group = None
         self._focus_source_id = None
+        self._focus_epoch = 0
+        self._automatic_focus_suspended = False
         self.add_named(self._grid, "grid")
         self.show_all()
         self.set_visible_child_name("none")
@@ -216,6 +218,7 @@ class Workspace(Gtk.Stack):
         on_rename: Callable[[Project, Terminal], object] | None = None,
         on_context_menu: Callable[[object], object] | None = None,
         reveal: bool = True,
+        select: bool = True,
     ) -> None:
         workspace = self.ensure_project(project)
         terminal_id = terminal.id
@@ -253,7 +256,8 @@ class Workspace(Gtk.Stack):
         index = workspace.notebook.append_page(page, label_box)
         page.show_all()
         label_box.show_all()
-        workspace.notebook.set_current_page(index)
+        if select:
+            workspace.notebook.set_current_page(index)
 
         entry = _TerminalEntry(
             page, tab, label_box, label, close, terminal.name,
@@ -278,6 +282,7 @@ class Workspace(Gtk.Stack):
         on_close: Callable[[Project, str], object],
         reveal: bool = True,
         on_context_menu: Callable[[object, Gtk.Widget | None], object] | None = None,
+        select: bool = True,
     ) -> None:
         workspace = self.ensure_project(project)
         if key in workspace.viewers:
@@ -297,7 +302,8 @@ class Workspace(Gtk.Stack):
         index = workspace.notebook.append_page(page, label_box)
         page.show_all()
         label_box.show_all()
-        workspace.notebook.set_current_page(index)
+        if select:
+            workspace.notebook.set_current_page(index)
 
         entry = _TabEntry(page, tab, label_box, label_widget, close, label, on_context_menu)
         workspace.viewers[key] = entry
@@ -323,7 +329,30 @@ class Workspace(Gtk.Stack):
                 return True
         return False
 
-    def _cancel_pending_focus(self) -> None:
+    @property
+    def focus_epoch(self) -> int:
+        """Identify the workspace focus context when an asynchronous job starts."""
+        return self._focus_epoch
+
+    def suspend_automatic_focus(self) -> None:
+        """Keep jobs started before or during a modal chooser from taking focus."""
+        self._focus_epoch += 1
+        self._automatic_focus_suspended = True
+        self.cancel_pending_focus()
+
+    def resume_automatic_focus(self) -> None:
+        """Allow new commands to reveal and focus their results."""
+        self._focus_epoch += 1
+        self._automatic_focus_suspended = False
+
+    def allows_automatic_focus(self, epoch: int | None = None) -> bool:
+        """Check whether a completion may still reveal or focus its result."""
+        return (
+            not self._automatic_focus_suspended
+            and (epoch is None or self._focus_epoch == epoch)
+        )
+
+    def cancel_pending_focus(self) -> None:
         """Drop a focus request that has not run yet.
 
         Focus is deferred to the idle queue, so a request made by a click can
@@ -350,7 +379,7 @@ class Workspace(Gtk.Stack):
         """
         # Every selection change, keyboard or pointer, supersedes a focus
         # request still waiting in the idle queue.
-        self._cancel_pending_focus()
+        self.cancel_pending_focus()
         # While the grid is on screen the terminals are its children, so a tab
         # shown without putting them back would be blank (UX-01).
         if self._grid_group is not None:
@@ -481,7 +510,7 @@ class Workspace(Gtk.Stack):
         Used when explicitly replacing the hierarchy with a saved layout. VTE
         destruction only detaches the client; the session keeps running.
         """
-        self._cancel_pending_focus()
+        self.cancel_pending_focus()
         for project_id in list(self._projects):
             self.remove_project(project_id)
         # A reset replaces the world every async completion belonged to. Bump
@@ -524,7 +553,8 @@ class Workspace(Gtk.Stack):
         self.show_project(project_id)
         return True
 
-    def remove_terminal(self, project_id: str, terminal_id: str):
+    def remove_terminal(self, project_id: str, terminal_id: str, *, reveal: bool = True):
+        """Remove a terminal, optionally opening its remaining project tabs."""
         workspace = self._projects.get(project_id)
         if workspace is None:
             return None
@@ -536,7 +566,8 @@ class Workspace(Gtk.Stack):
         index = workspace.notebook.page_num(entry.page)
         if index >= 0:
             workspace.notebook.remove_page(index)
-        self.show_project(project_id)
+        if reveal:
+            self.show_project(project_id)
         return entry.tab
 
     def rename_terminal(self, project_id: str, terminal_id: str, name: str) -> None:

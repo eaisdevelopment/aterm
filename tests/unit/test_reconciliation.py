@@ -25,17 +25,17 @@ def _reconciliation_for(store, creation_pending=lambda _terminal_id: False):
     tabs = {}
     controller = SessionReconciliation(
         store,
-        SimpleNamespace(tab_for=lambda _project_id, terminal_id: tabs.get(terminal_id)),
+        SimpleNamespace(focus_epoch=0, tab_for=lambda _project_id, terminal_id: tabs.get(terminal_id)),
         tmux_path=lambda: "/usr/bin/true",
         submit=lambda *job: jobs.append(job),
         closing=lambda: False,
         creation_pending=creation_pending,
         warning=lambda message, retry: warnings.append((message, retry)),
         error=lambda title, detail: errors.append((title, detail)),
-        attach=lambda _project, terminal: attached.append(terminal.id),
-        show_unknown=lambda _project, terminal: unknown.append(terminal.id),
-        show_ended=lambda _project, terminal, reason: ended.append((terminal.id, reason)),
-        completed=lambda discovery, restored: completed.append((discovery, restored)),
+        attach=lambda _project, terminal, **_: attached.append(terminal.id),
+        show_unknown=lambda _project, terminal, **_: unknown.append(terminal.id),
+        show_ended=lambda _project, terminal, reason, **_: ended.append((terminal.id, reason)),
+        completed=lambda discovery, restored, **_: completed.append((discovery, restored)),
         verified=lambda _discovery: None,
     )
     return SimpleNamespace(

@@ -6,7 +6,7 @@ from collections.abc import Callable
 from concurrent.futures import Future
 from typing import TYPE_CHECKING
 
-from aterm.model import Project, Terminal, iter_projects
+from aterm.model import iter_projects
 from aterm.sessions import ReconcileAction, reconcile_action
 from aterm.state import StateStore
 from aterm.tmux import (
@@ -44,10 +44,10 @@ class SessionReconciliation:
         creation_pending: Callable[[str], bool],
         warning: Callable[[str, Callable[[], None]], None],
         error: Callable[[str, str], None],
-        attach: Callable[[Project, Terminal], None],
-        show_unknown: Callable[[Project, Terminal], None],
-        show_ended: Callable[[Project, Terminal, str], None],
-        completed: Callable[[Discovery | None, set[str]], None],
+        attach: Callable[..., None],
+        show_unknown: Callable[..., None],
+        show_ended: Callable[..., None],
+        completed: Callable[..., None],
         verified: Callable[[Discovery], None],
     ) -> None:
         self._store = store
@@ -74,10 +74,12 @@ class SessionReconciliation:
             self._finish_discovery,
             tmux_path,
             self._store.generation,
+            self._workspace.focus_epoch,
         )
 
     def _finish_discovery(
         self, future: Future[Discovery], tmux_path: str, generation: int,
+        focus_epoch: int | None = None,
     ) -> bool:
         if self._closing() or generation != self._store.generation:
             return False
@@ -85,11 +87,11 @@ class SessionReconciliation:
             discovery = future.result()
         except Exception as exc:  # noqa: BLE001 - a failed inspection is unverified
             self._discovery_warning(str(exc))
-            self.reconcile(None)
+            self.reconcile(None, focus_epoch=focus_epoch)
             return False
         if discovery.error:
             self._discovery_warning(discovery.error)
-            self.reconcile(discovery)
+            self.reconcile(discovery, focus_epoch=focus_epoch)
             return False
         self._verified(discovery)
         if discovery.server_present:
@@ -98,9 +100,10 @@ class SessionReconciliation:
                 self._finish_safety,
                 discovery,
                 generation,
+                focus_epoch,
             )
         else:
-            self.reconcile(discovery)
+            self.reconcile(discovery, focus_epoch=focus_epoch)
         return False
 
     def _discovery_warning(self, error: str) -> None:
@@ -112,6 +115,7 @@ class SessionReconciliation:
 
     def _finish_safety(
         self, future: Future[CommandResult], discovery: Discovery, generation: int,
+        focus_epoch: int | None = None,
     ) -> bool:
         if self._closing() or generation != self._store.generation:
             return False
@@ -125,10 +129,10 @@ class SessionReconciliation:
                     "Could not enforce tmux survival options",
                     (result.stderr or "").strip() or "tmux rejected the survival options.",
                 )
-        self.reconcile(discovery)
+        self.reconcile(discovery, focus_epoch=focus_epoch)
         return False
 
-    def reconcile(self, discovery: Discovery | None) -> None:
+    def reconcile(self, discovery: Discovery | None, *, focus_epoch: int | None = None) -> None:
         """Build or update tabs for a discovery, with a Retry for unknown sessions."""
         restored = set()
         for project in iter_projects(self._store.layout):
@@ -145,15 +149,15 @@ class SessionReconciliation:
                     if action is not None:
                         restored.add(terminal.id)
                     if action is ReconcileAction.UNKNOWN:
-                        self._show_unknown(project, terminal)
+                        self._show_unknown(project, terminal, focus_epoch=focus_epoch)
                     elif action is ReconcileAction.ATTACH:
-                        self._attach(project, terminal)
+                        self._attach(project, terminal, focus_epoch=focus_epoch)
                     elif action is ReconcileAction.REATTACH:
                         tab.reattach()
                     elif action is ReconcileAction.ENDED:
                         reason = ended_session_message(discovery)
                         if tab is None:
-                            self._show_ended(project, terminal, reason)
+                            self._show_ended(project, terminal, reason, focus_epoch=focus_epoch)
                         else:
                             tab.show_ended(reason)
                 except Exception as exc:  # noqa: BLE001 - one tab must not block the rest
@@ -161,4 +165,4 @@ class SessionReconciliation:
                         "Could not restore terminal",
                         f"{terminal.name} ({terminal.session_name}): {exc}",
                     )
-        self._completed(discovery, restored)
+        self._completed(discovery, restored, focus_epoch=focus_epoch)

@@ -24,6 +24,7 @@ from tests.waiting import iterate_gtk, wait_until
 from aterm.app import create_application
 from aterm.config import save_config
 from aterm.model import AppState, Group, Project, Terminal
+from aterm.terminal_switcher import TerminalSwitcher
 
 
 pytestmark = needs_display
@@ -47,6 +48,8 @@ class _Tab:
     def disconnect_handlers(self):
         pass
 
+    def state(self):
+        return "terminal"
 
 
 def _pump():
@@ -239,3 +242,226 @@ class _FakeTerminalTab:
 
     def disconnect_handlers(self):
         return None
+
+
+def _switcher_dialog(window):
+    return next((dialog for dialog in Gtk.Window.list_toplevels()
+                 if isinstance(dialog, TerminalSwitcher)
+                 and dialog.get_transient_for() is window), None)
+
+
+def test_switcher_cancels_a_pending_viewer_focus_request(tmp_path, monkeypatch):
+    """A file opened before the switcher must not steal the restored keyboard."""
+    from concurrent.futures import Future
+    from pathlib import Path
+
+    app, project, _other, _tab = _app(tmp_path)
+    project.terminals.append(Terminal(id="t_1", name="One"))
+    _pump()
+    original = app.navigator.view
+    original.grab_focus()
+    queued = []
+
+    def hold_file_read(worker, completed, *args):
+        queued.append((worker, completed, args))
+
+    monkeypatch.setattr(app.viewers, "_submit", hold_file_read)
+    path = Path(project.path) / "pending.txt"
+    path.write_text("Pending file contents\n", encoding="utf-8")
+
+    try:
+        app.viewers.open_file(str(path))
+        app.lookup_action("go-to-terminal").activate(None)
+        dialog = _switcher_dialog(app.window)
+        assert dialog is not None
+        dialog.response(Gtk.ResponseType.CANCEL)
+        assert app.window.get_focus() is original
+
+        worker, completed, args = queued.pop()
+        result = Future()
+        result.set_result(worker())
+        completed(result, *args)
+        _pump()
+
+        assert app.window.get_focus() is original
+        assert app.workspace.current_terminal_id(project.id) == "t_1"
+        viewer = app.workspace.tab_for_viewer(project.id, str(path))
+        assert viewer is not None
+        viewer.destroy()
+    finally:
+        app.window.destroy()
+        app.work.close()
+
+
+def test_switcher_refuses_a_replacement_tab_with_the_same_id(tmp_path):
+    app, project, _other, first = _app(tmp_path)
+    terminal = Terminal(id="t_1", name="One")
+    project.terminals.append(terminal)
+    _pump()
+
+    try:
+        app.lookup_action("go-to-terminal").activate(None)
+        dialog = _switcher_dialog(app.window)
+        assert dialog is not None
+        assert app.workspace.remove_terminal(project.id, terminal.id) is first
+        app.workspace.add_terminal(
+            project, terminal, _Tab("Replacement"), on_close=lambda *_: None,
+            reveal=False,
+        )
+        dialog.response(Gtk.ResponseType.ACCEPT)
+        assert _switcher_dialog(app.window) is dialog
+        assert not dialog.switched
+        dialog.response(Gtk.ResponseType.CANCEL)
+    finally:
+        app.window.destroy()
+        app.work.close()
+
+
+def test_switcher_preserves_focus_when_an_older_terminal_creation_finishes(tmp_path, monkeypatch):
+    from concurrent.futures import Future
+
+    class AttachingTab(_Tab):
+        def __init__(self, _project, terminal, _tmux, **_):
+            super().__init__(terminal.name)
+            self.attached = False
+
+        def state(self):
+            return "terminal"
+
+        def attach(self):
+            self.attached = True
+
+    app, project, _other, _tab = _app(tmp_path)
+    project.terminals.append(Terminal(id="t_1", name="One"))
+    app.tmux_path = "/unused-in-test"
+    _pump()
+    original = app.navigator.view
+    original.grab_focus()
+    queued = []
+
+    def hold_creation(_worker, completed, *args):
+        queued.append((completed, args))
+
+    monkeypatch.setattr("aterm.terminal_attachment.TerminalTab", AttachingTab)
+    monkeypatch.setattr(app.work, "submit_session", hold_creation)
+    try:
+        app.on_add_terminal()
+        completed, args = queued.pop()
+        created = project.terminals[-1]
+        app.lookup_action("go-to-terminal").activate(None)
+        dialog = _switcher_dialog(app.window)
+        assert dialog is not None
+        dialog.response(Gtk.ResponseType.CANCEL)
+
+        result = Future()
+        result.set_result(None)
+        completed(result, *args)
+        _pump()
+
+        assert app.workspace.tab_for(project.id, created.id).attached
+        assert app.workspace.current_terminal_id(project.id) == "t_1"
+        assert app.window.get_focus() is original
+    finally:
+        app.window.destroy()
+        app.work.close()
+
+
+def test_retry_finishing_after_switcher_cancel_preserves_input(tmp_path, monkeypatch):
+    from concurrent.futures import Future
+
+    from aterm.tmux import CommandResult, Discovery
+
+    app, project, _other, _tab = _app(tmp_path)
+    current = Terminal("t_1", "One")
+    missing = Terminal("t_missing", "Missing")
+    project.terminals.extend((current, missing))
+    app.tmux_path = "/unused-in-test"
+    _pump()
+    original = app.navigator.view
+    original.grab_focus()
+    queued = []
+    monkeypatch.setattr(app.work, "submit_session", lambda *job: queued.append(job))
+
+    def complete(value):
+        _, callback, *args = queued.pop(0)
+        result = Future()
+        result.set_result(value)
+        callback(result, *args)
+
+    try:
+        app.show_info_bar("Retry session discovery", on_retry=app.reconciliation.start)
+        app.info_bar.emit("response", Gtk.ResponseType.OK)
+        app.lookup_action("go-to-terminal").activate(None)
+        dialog = _switcher_dialog(app.window)
+        assert dialog is not None
+        dialog.response(Gtk.ResponseType.CANCEL)
+        assert app.window.get_focus() is original
+
+        complete(Discovery(True, {current.session_name: False}))
+        complete(CommandResult(0, "", ""))
+        _pump()
+
+        assert app.workspace.tab_for(project.id, missing.id).state() == "ended"
+        assert app.workspace.current_terminal_id(project.id) == current.id
+        assert app.window.get_focus() is original
+    finally:
+        app.window.destroy()
+        app.work.close()
+
+
+def test_late_revival_preserves_the_terminal_chosen_in_the_switcher(tmp_path, monkeypatch):
+    from concurrent.futures import Future
+
+    from aterm.tmux import CommandResult
+
+    class FocusableTab(_Tab):
+        def __init__(self, name):
+            super().__init__(name)
+            self.widget = Gtk.Entry()
+            self.attached = False
+
+        def attach(self):
+            self.attached = True
+
+        def grab_focus(self):
+            self.widget.grab_focus()
+
+    app, project, other, ended = _app(tmp_path)
+    current = Terminal("t_1", "One")
+    target = Terminal("t_target", "Target")
+    project.terminals.append(current)
+    other.terminals.append(target)
+    ended.state = lambda: "ended"
+    app.tmux_path = "/unused-in-test"
+    chosen, revived = FocusableTab(target.name), FocusableTab(current.name)
+    app.workspace.add_terminal(other, target, chosen, on_close=lambda *_: None)
+    app.navigator.select_project(project.id)
+    queued = []
+    monkeypatch.setattr(app.work, "submit_session", lambda *job: queued.append(job))
+    monkeypatch.setattr("aterm.terminal_attachment.TerminalTab", lambda *_, **__: revived)
+
+    try:
+        app.close_terminal(project, current)
+        app.lookup_action("go-to-terminal").activate(None)
+        dialog = _switcher_dialog(app.window)
+        assert dialog is not None
+        dialog.get_focus().set_text(target.name)
+        dialog.response(Gtk.ResponseType.ACCEPT)
+        _pump()
+        assert app.workspace.visible_project_id() == other.id
+        assert app.window.get_focus() is chosen.widget
+
+        _, callback, *args = queued.pop(0)
+        result = Future()
+        result.set_result(CommandResult(0, "", ""))
+        callback(result, *args)
+        _pump()
+
+        assert app.workspace.tab_for(project.id, current.id) is revived
+        assert revived.attached
+        assert app.workspace.visible_project_id() == other.id
+        assert app.workspace.current_terminal_id(other.id) == target.id
+        assert app.window.get_focus() is chosen.widget
+    finally:
+        app.window.destroy()
+        app.work.close()

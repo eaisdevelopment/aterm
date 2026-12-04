@@ -32,6 +32,10 @@ All notable changes to ATerm are recorded here. The format follows
 
 ### Added
 
+- Open **View → Go to Terminal…** or press Ctrl+Shift+P to search terminals
+  across projects. Results show the terminal state and distinguish repeated
+  names by path and ID. Escape restores keyboard focus.
+  [Spec 008](specs/008-terminal-switcher/spec.md)
 - Open **View → Recover Terminals** to show an owned session hidden by a
   layout, or explicitly adopt an unverified session into a project.
   [Spec 010](specs/010-terminal-ownership/spec.md)

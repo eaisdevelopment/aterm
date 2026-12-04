@@ -66,31 +66,47 @@ class TerminalAttachment:
         tab.on_spawn_failed = lambda error: self._spawn_failed(terminal_id, tab, error)
         return tab
 
-    def attach(self, project: Project, terminal: Terminal) -> None:
+    def attach(
+        self, project: Project, terminal: Terminal, *, focus_epoch: int | None = None,
+    ) -> None:
         if self._workspace.tab_for(project.id, terminal.id) is not None:
             return
         tab = self._create_tab(project, terminal)
         selected = project.id == self._store.layout.selected_project_id
-        self._add_tab(project, terminal, tab, reveal=selected)
+        can_select = self._workspace.allows_automatic_focus(focus_epoch)
+        self._add_tab(project, terminal, tab, reveal=selected and can_select, select=can_select)
         tab.attach()
+        if not can_select:
+            return
         if self._workspace.grid_active():
             self._workspace.focus_grid_available(tab)
         elif selected:
             tab.grab_focus()
 
-    def show_unknown(self, project: Project, terminal: Terminal) -> None:
+    def show_unknown(
+        self, project: Project, terminal: Terminal, *, focus_epoch: int | None = None,
+    ) -> None:
         if self._workspace.tab_for(project.id, terminal.id) is not None:
             return
         tab = self._create_tab(project, terminal)
         self._mark_unknown(terminal.id, tab)
-        self._add_tab(project, terminal, tab, reveal=False)
+        self._add_tab(
+            project, terminal, tab, reveal=False,
+            select=self._workspace.allows_automatic_focus(focus_epoch),
+        )
 
-    def show_ended(self, project: Project, terminal: Terminal, reason: str) -> None:
+    def show_ended(
+        self, project: Project, terminal: Terminal, reason: str, *,
+        focus_epoch: int | None = None,
+    ) -> None:
         if self._workspace.tab_for(project.id, terminal.id) is not None:
             return
         tab = self._create_tab(project, terminal)
         tab.show_ended(reason)
-        self._add_tab(project, terminal, tab, reveal=False)
+        self._add_tab(
+            project, terminal, tab, reveal=False,
+            select=self._workspace.allows_automatic_focus(focus_epoch),
+        )
 
     def _current(self, terminal_id: str, tab: TerminalTab) -> tuple[Project, Terminal] | None:
         if self._closing():

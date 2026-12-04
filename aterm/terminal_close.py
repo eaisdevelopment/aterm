@@ -56,6 +56,7 @@ class _CloseRequest:
     generation: int
     tab: TerminalTab | None
     tmux_path: str | None
+    focus_epoch: int | None
 
 
 class TerminalClose:
@@ -71,7 +72,7 @@ class TerminalClose:
         tmux_path: Callable[[], str | None],
         closing: Callable[[], bool],
         begin: Callable[[str], bool],
-        attach: Callable[[Project, Terminal], None],
+        attach: Callable[..., None],
         refresh_overview: Callable[[], None],
         submit: Callable[..., None],
     ) -> None:
@@ -99,10 +100,12 @@ class TerminalClose:
         tab = self._workspace.tab_for(project.id, terminal.id)
         tmux_path = self._tmux_path()
         session_name = terminal.session_name
-        request = _CloseRequest(terminal_id, session_name, self._store.generation, tab, tmux_path)
-        self._request = request
-
         ended = tab is not None and tab.state() == "ended"
+        focus_epoch = self._workspace.focus_epoch if ended and tmux_path else None
+        request = _CloseRequest(
+            terminal_id, session_name, self._store.generation, tab, tmux_path, focus_epoch,
+        )
+        self._request = request
         if ended and tmux_path:
             # The tab can outlive its last observation. Check the exact session.
             argv = has_session_argv(tmux_path, session_name)
@@ -153,8 +156,11 @@ class TerminalClose:
             result = None
         if result is not None and result.returncode == 0:
             project, terminal = live
-            self._workspace.remove_terminal(project.id, terminal.id)
-            self._attach(project, terminal)
+            self._workspace.remove_terminal(
+                project.id, terminal.id,
+                reveal=self._workspace.allows_automatic_focus(request.focus_epoch),
+            )
+            self._attach(project, terminal, focus_epoch=request.focus_epoch)
             self._release(request)
         elif result is not None and session_gone(result.returncode, result.stderr):
             self._confirm(request, [], live=False)

@@ -52,10 +52,11 @@ class TerminalCreation:
         closing: Callable[[], bool],
         begin: Callable[[str], bool],
         error: Callable[[str, str], None],
-        attach: Callable[[Project, Terminal], None],
-        show_unknown: Callable[[Project, Terminal], None],
+        attach: Callable[..., None],
+        show_unknown: Callable[..., None],
         refresh_layout: Callable[[], None],
         sync_control: Callable[[], None],
+        focus_epoch: Callable[[], int | None] = lambda: None,
     ) -> None:
         self._store = store
         self._sessions = sessions
@@ -69,6 +70,7 @@ class TerminalCreation:
         self._show_unknown = show_unknown
         self._refresh_layout = refresh_layout
         self._sync_control = sync_control
+        self._focus_epoch = focus_epoch
         self._pending_id: str | None = None
 
     @property
@@ -135,9 +137,14 @@ class TerminalCreation:
             )
 
         self._pending_id = terminal.id
-        self._submit(work, self._finish, terminal.id, self._store.generation)
+        self._submit(
+            work, self._finish, terminal.id, self._store.generation, self._focus_epoch()
+        )
 
-    def _finish(self, future: Future[None], terminal_id: str, generation: int) -> bool:
+    def _finish(
+        self, future: Future[None], terminal_id: str, generation: int,
+        focus_epoch: int | None = None,
+    ) -> bool:
         if not self.is_pending(terminal_id):
             return False
         self._pending_id = None
@@ -150,14 +157,15 @@ class TerminalCreation:
         try:
             future.result()
         except Exception as exc:  # noqa: BLE001 - report every creation failure
-            self._handle_failure(live, exc, generation)
+            self._handle_failure(live, exc, generation, focus_epoch)
         else:
             if live is not None:
-                self._attach(*live)
+                self._attach(*live, focus_epoch=focus_epoch)
         return False
 
     def _handle_failure(
-        self, live: tuple[Project, Terminal] | None, failure: Exception, generation: int
+        self, live: tuple[Project, Terminal] | None, failure: Exception, generation: int,
+        focus_epoch: int | None,
     ) -> None:
         if live is None:
             self._refresh_layout()
@@ -166,7 +174,7 @@ class TerminalCreation:
             # so a follow-up probe could only report an unreachable server.
             self._forget(*live)
         elif isinstance(failure, TerminalKeptError):
-            self._keep_unknown(*live)
+            self._keep_unknown(*live, focus_epoch=focus_epoch)
         else:
             project, terminal = live
             tmux_path = self._tmux_path()
@@ -174,10 +182,10 @@ class TerminalCreation:
                 argv = has_session_argv(tmux_path, terminal.session_name)
                 self._submit(
                     lambda: run_metadata(argv), self._finish_probe,
-                    terminal.id, generation, failure,
+                    terminal.id, generation, failure, focus_epoch,
                 )
                 return
-            self._keep_unknown(project, terminal)
+            self._keep_unknown(project, terminal, focus_epoch=focus_epoch)
             failure_message = (
                 f"{failure}\n\ntmux is unavailable, so ATerm cannot check "
                 "whether the session exists. The terminal is kept as "
@@ -189,7 +197,7 @@ class TerminalCreation:
 
     def _finish_probe(
         self, future: Future[CommandResult], terminal_id: str, generation: int,
-        failure: Exception,
+        failure: Exception, focus_epoch: int | None = None,
     ) -> bool:
         if self._closing() or generation != self._store.generation:
             return False
@@ -202,12 +210,12 @@ class TerminalCreation:
             result = None
         verdict = classify_session_probe(result)
         if verdict == "present":
-            self._attach(*live)
+            self._attach(*live, focus_epoch=focus_epoch)
             return False
         if verdict == "missing":
             self._forget(*live)
         else:
-            self._keep_unknown(*live)
+            self._keep_unknown(*live, focus_epoch=focus_epoch)
         self._error("Could not create terminal", str(failure))
         return False
 
@@ -223,6 +231,8 @@ class TerminalCreation:
                 self._error("Cannot save configuration", str(exc))
         self._refresh_layout()
 
-    def _keep_unknown(self, project: Project, terminal: Terminal) -> None:
-        self._show_unknown(project, terminal)
+    def _keep_unknown(
+        self, project: Project, terminal: Terminal, *, focus_epoch: int | None,
+    ) -> None:
+        self._show_unknown(project, terminal, focus_epoch=focus_epoch)
         self._refresh_layout()

@@ -94,6 +94,7 @@ default handler: return `True` to consume, `False` to forward.
 | Right-click inside the terminal | Show a `Gtk.Menu` with Copy and Paste, installed on the terminal | `set_context_menu(menu)` |
 | F10 with VTE focus | Deliver the original event to the focused VTE before GTK applies its menu shortcut | `Gtk.Window.propagate_key_event()` |
 | Approved application chord | Claim only a D-05 approved Ctrl+Shift+letter that passed D8. Ctrl+Shift+E and Ctrl+Shift+U stay with the input method. | One `Gio.SimpleAction` binding |
+| Ctrl+Shift+P | Open Go to Terminal on the 0.4.0 candidate. Focus moves to its filter. Plain Ctrl+P keeps the existing VTE route. | `app.go-to-terminal` under [spec 008](../../008-terminal-switcher/spec.md) |
 | Shift+Page Up or Shift+Page Down | The history route in spec 009 is the single D-05 exception. VTE owns the existing behavior until that route ships. | Focused terminal key handler |
 | Any other key | The focused VTE and tmux receive the existing event path. Plain Ctrl+letter, Alt+letter, Alt+digit, Ctrl+Page Up and Ctrl+Page Down, Escape and the remaining function keys stay out of ATerm's global bindings. | Clipboard handler returns `False` for other keys |
 

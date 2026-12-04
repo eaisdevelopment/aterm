@@ -26,6 +26,8 @@ def close(tmp_path, monkeypatch):
         config_path=config_path, terminal=terminal, project=project, store=store,
         workspace=Mock(), path="/usr/bin/true", jobs=[], errors=[], confirmations=[], attached=[],
     )
+    fixture.workspace.focus_epoch = 0
+    fixture.workspace.allows_automatic_focus.return_value = True
     fixture.workspace.tab_for.return_value = Mock()
     fixture.workspace.tab_for.return_value.state.return_value = "ended"
     fixture.controller = TerminalClose(
@@ -36,7 +38,7 @@ def close(tmp_path, monkeypatch):
         tmux_path=lambda: fixture.path,
         closing=lambda: False,
         begin=store.claim_operation,
-        attach=lambda _project, record: fixture.attached.append(record),
+        attach=lambda _project, record, **_: fixture.attached.append(record),
         refresh_overview=lambda: None,
         submit=lambda *job: fixture.jobs.append(job),
     )

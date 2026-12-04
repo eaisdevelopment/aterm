@@ -33,8 +33,8 @@ class CreationFixture:
             closing=lambda: False,
             begin=self.store.claim_operation,
             error=lambda title, detail: self.errors.append((title, detail)),
-            attach=lambda _project, terminal: self.attached.append(terminal.id),
-            show_unknown=lambda _project, terminal: self.unknown.append(terminal.id),
+            attach=lambda _project, terminal, **_: self.attached.append(terminal.id),
+            show_unknown=lambda _project, terminal, **_: self.unknown.append(terminal.id),
             refresh_layout=lambda: None,
             sync_control=lambda: None,
         )

@@ -41,6 +41,7 @@ class AttachmentFixture:
         self.project = Project("p_1", "Work", "/tmp/work", [self.terminal])
         self.store = StateStore(AppState([Group("g_1", "Work", [self.project])]))
         self.workspace = Mock()
+        self.workspace.allows_automatic_focus.return_value = True
         self.tab = FakeTab()
         self.workspace.tab_for.return_value = self.tab
         self.jobs = []

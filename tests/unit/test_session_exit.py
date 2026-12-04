@@ -49,7 +49,7 @@ def test_the_menu_bar_offers_file_view_and_help():
     assert labels == ["File", "View", "Help"]
     view_menu = app.menu_bar.get_children()[1].get_submenu()
     assert _labels(view_menu) == [
-        "Activity Dashboard", "Recover Terminals",
+        "Go to Terminal…", "Activity Dashboard", "Recover Terminals",
         "Marked Terminals", "Jump to Next Marked Terminal",
     ]
     file_menu = app.menu_bar.get_children()[0].get_submenu()
