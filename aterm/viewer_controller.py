@@ -222,6 +222,7 @@ class ViewerController:
             exists=os.path.exists(tab.path),
             line_numbers=tab.show_line_numbers(),
             has_other_tabs=others,
+            wrap_lines=tab.wraps_lines(),
         )
         menu = Gtk.Menu()
         menu.attach_to_widget(self._window(), None)
@@ -286,6 +287,8 @@ class ViewerController:
             self._show_file_info(project, tab)
         elif action_id == tabmenu.LINE_NUMBERS:
             tab.set_show_line_numbers(not tab.show_line_numbers())
+        elif action_id == tabmenu.WRAP_LINES:
+            tab.set_wrap_lines(not tab.wraps_lines())
         elif action_id == tabmenu.CLOSE_TAB:
             return self.close(project, key)
         elif action_id == tabmenu.CLOSE_OTHERS:

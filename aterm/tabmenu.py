@@ -27,6 +27,7 @@ OPEN_EXTERNAL = "open_external"
 OPEN_TERMINAL = "open_terminal"
 FILE_INFO = "file_info"
 LINE_NUMBERS = "line_numbers"
+WRAP_LINES = "wrap_lines"
 CLOSE_TAB = "close_tab"
 CLOSE_OTHERS = "close_others"
 
@@ -77,6 +78,7 @@ def actions_for(
     exists: bool,
     line_numbers: bool,
     has_other_tabs: bool,
+    wrap_lines: bool = False,
 ) -> list[MenuAction]:
     """The menu for one file tab, in display order."""
     return [
@@ -115,6 +117,7 @@ def actions_for(
             checked=line_numbers,
             separator_before=True,
         ),
+        MenuAction(WRAP_LINES, "Wrap Lines", checkable=True, checked=wrap_lines),
         MenuAction(CLOSE_TAB, "Close Tab", separator_before=True),
         MenuAction(CLOSE_OTHERS, "Close Other File Tabs", enabled=has_other_tabs),
     ]

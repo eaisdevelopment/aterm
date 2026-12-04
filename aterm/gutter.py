@@ -118,6 +118,9 @@ class LineNumberGutter:
         if index == len(self._labels):
             label = Gtk.Label()
             label.set_xalign(1.0)
+            # A wrapped line is several rows tall; its number belongs on the
+            # first row, not centred over the block (BL-D12).
+            label.set_yalign(0.0)
             label.get_style_context().add_class("monospace")
             self._view.add_child_in_window(label, LEFT, LEFT_PADDING, top)
             self._labels.append(_NumberLabel(label, top))

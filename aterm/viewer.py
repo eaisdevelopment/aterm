@@ -496,6 +496,20 @@ class ViewerTab:
         if self.gutter is not None:
             self.gutter.set_visible(show)
 
+    def wraps_lines(self) -> bool:
+        return self.text_view.get_wrap_mode() != Gtk.WrapMode.NONE
+
+    def set_wrap_lines(self, wrap: bool) -> None:
+        """Soft-wrap long lines on screen only (BL-D12).
+
+        Wrapping is a display property of this tab: the buffer, the saved bytes
+        and the newlines are exactly what they were, and the setting lasts as
+        long as the tab, off by default.
+        """
+        self.text_view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR if wrap else Gtk.WrapMode.NONE)
+        # Keep the caret in view while the lines reflow around it.
+        self.text_view.scroll_to_mark(self.text_view.get_buffer().get_insert(), 0.0, False, 0, 0)
+
     def warning_text(self) -> str:
         return self.warning_label.get_text()
 
