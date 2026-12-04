@@ -163,6 +163,25 @@ class LayoutEditor:
         self._workspace.remove_project(project_id)
         return True
 
+    def reorder_terminals(self, project_id: str, terminal_ids: list[str]) -> bool:
+        project = find_project(self._store.layout, project_id)
+        if project is None:
+            return False
+        by_id = {terminal.id: terminal for terminal in project.terminals}
+        shown = [by_id[terminal_id] for terminal_id in terminal_ids if terminal_id in by_id]
+        shown_ids = {terminal.id for terminal in shown}
+        visible = iter(shown)
+        ordered = [
+            next(visible) if terminal.id in shown_ids else terminal
+            for terminal in project.terminals
+        ]
+        if ordered == project.terminals:
+            return True
+        return self.mutate_and_save(
+            project.terminals.__setitem__, self._store.layout.selected_project_id,
+            slice(None), ordered,
+        )
+
     def rename_terminal(self, terminal_id: str, name: str) -> bool:
         live = self._store.terminal(terminal_id)
         if live is None:

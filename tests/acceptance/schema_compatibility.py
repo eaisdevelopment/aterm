@@ -32,6 +32,7 @@ RELEASES = (
     ("v0.2.2", 2, "cbaef45f622dc3f637251b53baa86d8797aac54d"),
     ("v0.3.0", 3, "6c28a64b22a09274fff2c0bf1e94fbbc7eb73840"),
     ("v0.4.0", 4, "043f83ee1b61db05b8abb528f63acce640ea10ac"),
+    ("v1.0.0", 4, "b6ab9d17711b4870f40b42bfc5917b231e114e01"),
 )
 
 
