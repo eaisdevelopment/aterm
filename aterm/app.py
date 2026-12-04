@@ -74,7 +74,7 @@ from aterm.viewer_controller import ViewerController  # noqa: E402
 from aterm.window_geometry import WindowGeometryTracker  # noqa: E402
 from aterm.workspace import Workspace  # noqa: E402
 from aterm.workspace_state import (  # noqa: E402
-    WorkspaceTabs, load_workspace_tabs, save_workspace_tabs, workspace_tabs_path,
+    TabOrder, WorkspaceTabs, load_workspace_tabs, save_workspace_tabs, workspace_tabs_path,
 )
 
 APP_ID = "io.github.aterm.Aterm"
@@ -102,11 +102,15 @@ class AtermApplication(Gtk.Application):
         self.work = BackgroundWork(self.sessions.runner)
         self._about_version: Future | None = None
         self._restoring_files: dict[str, deque[str]] = {}
+        self._restoring_order: WorkspaceTabs = {}
         self._workspace_started = False
         self.navigator = Navigator(
             self.on_project_selected, on_show_grid=self.show_group_grid
         )
-        self.workspace = Workspace(on_add_project=lambda: self.on_add_project())
+        self.workspace = Workspace(
+            on_add_project=lambda: self.on_add_project(),
+            on_tab_order_changed=self._on_tab_order_changed,
+        )
         self.switcher = SwitcherController(
             self._store, self.workspace, self.navigator,
             window=lambda: self.window, closing=lambda: self._closing,
@@ -320,7 +324,13 @@ class AtermApplication(Gtk.Application):
         self._workspace_started = True
         saved = load_workspace_tabs(workspace_tabs_path(self.config_path))
         for project in iter_projects(self.state):
-            paths = deque(value for kind, value in saved.get(project.id, ()) if kind == "file")
+            order = saved.get(project.id, [])
+            if not order:
+                continue
+            terminals = [terminal.id for terminal in project.terminals]
+            self._restoring_order[project.id] = _order_with_current_terminals(order, terminals)
+            self.workspace.apply_tab_order(project.id, self._restoring_order[project.id])
+            paths = deque(value for kind, value in order if kind == "file")
             if paths:
                 self._restoring_files[project.id] = paths
                 self._restore_next_file(project.id)
@@ -340,21 +350,43 @@ class AtermApplication(Gtk.Application):
                 self._restore_next_file(project_id)
             else:
                 del self._restoring_files[project_id]
+                self._apply_restored_tab_order(project_id)
 
         self.viewers.open_in_project(project, paths[0], restored=restored)
 
-    def _snapshot_open_files(self) -> WorkspaceTabs:
-        projects = {project.id for project in iter_projects(self.state)}
+    def _apply_restored_tab_order(self, project_id: str) -> None:
+        if order := self._restoring_order.get(project_id):
+            self.workspace.apply_tab_order(project_id, order)
+
+    def _on_tab_order_changed(self, project_id: str) -> None:
+        project = find_project(self.state, project_id)
+        if project is None:
+            return
+        self._restoring_order.pop(project_id, None)
+        order = self.workspace.tab_order(project_id)
+        terminal_ids = [value for kind, value in order if kind == "terminal"]
+        if not self.layout_editor.reorder_terminals(project_id, terminal_ids):
+            current = [terminal.id for terminal in project.terminals]
+            self.workspace.apply_tab_order(project_id, _order_with_current_terminals(order, current))
+
+    def _snapshot_workspace_tabs(self) -> WorkspaceTabs:
         tabs: WorkspaceTabs = {}
-        for project_id, key, _viewer in self.workspace.viewer_entries():
-            if project_id in projects:
-                tabs.setdefault(project_id, []).append(("file", key))
-        for project_id, paths in self._restoring_files.items():
-            if project_id not in projects:
-                continue
-            order = tabs.setdefault(project_id, [])
-            opened = {path for _, path in order}
-            order.extend(("file", path) for path in paths if path not in opened)
+        for project in iter_projects(self.state):
+            order = self.workspace.tab_order(project.id)
+            present = set(order)
+            expected = [("terminal", terminal.id) for terminal in project.terminals]
+            expected.extend(("file", path) for path in self._restoring_files.get(project.id, ()))
+            missing = [ref for ref in expected if ref not in present]
+            if missing and (saved := self._restoring_order.get(project.id)):
+                active = order + missing
+                all_refs = set(active)
+                recorded = set(saved)
+                order = [ref for ref in saved if ref in all_refs]
+                order.extend(ref for ref in active if ref not in recorded)
+            else:
+                order.extend(missing)
+            if order:
+                tabs[project.id] = order
         return tabs
 
     def _close_with_workspace_snapshot(self) -> None:
@@ -365,7 +397,7 @@ class AtermApplication(Gtk.Application):
             self.window.destroy()
             return
         path = workspace_tabs_path(self.config_path)
-        tabs = self._snapshot_open_files()
+        tabs = self._snapshot_workspace_tabs()
         self.window.set_sensitive(False)
         self.work.submit_file(lambda: save_workspace_tabs(path, tabs), self._finish_window_close)
 
@@ -535,6 +567,7 @@ class AtermApplication(Gtk.Application):
         """Invalidate every completion that belongs to the previous world."""
         self._store.bump_generation()
         self._restoring_files.clear()
+        self._restoring_order.clear()
         self._reconnect_summary.clear()
         self.recovery.dismiss()
         self.marks.dismiss()
@@ -973,6 +1006,7 @@ class AtermApplication(Gtk.Application):
         )
         self.overview.watch_tab(project.id, terminal_id, tab)
         self.activity.watch_tab(project, terminal, tab)
+        self._apply_restored_tab_order(project.id)
 
     def _on_terminal_state(self, terminal_id: str, state: TerminalState) -> None:
         self.switcher.state_changed(terminal_id, state)
@@ -1125,6 +1159,18 @@ def build_menu_bar(app: AtermApplication) -> Gtk.MenuBar:
     bar.append(help_item)
     bar.show_all()
     return bar
+
+
+def _order_with_current_terminals(order: TabOrder, terminal_ids: list[str]) -> TabOrder:
+    """Use workspace positions and the relative order from the active layout."""
+    recorded = {value for kind, value in order if kind == "terminal"}
+    terminal_refs = iter(("terminal", value) for value in terminal_ids if value in recorded)
+    active = set(terminal_ids)
+    return [
+        ref if ref[0] == "file" else next(terminal_refs)
+        for ref in order
+        if ref[0] == "file" or ref[1] in active
+    ]
 
 
 def _route_terminal_f10(window: Gtk.Window, event: Gdk.EventKey) -> bool:
