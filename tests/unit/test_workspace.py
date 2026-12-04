@@ -381,6 +381,65 @@ def test_terminal_tab_strip_displays_short_names_and_keeps_full_long_names_acces
         window.destroy()
 
 
+def test_tab_order_restores_known_pages_without_changing_selection_or_notifying():
+    window = Gtk.Window()
+    changes = []
+    workspace = Workspace(on_tab_order_changed=changes.append)
+    window.add(workspace)
+    project = _project()
+    first_file = FakeTab()
+    first_file.widget = Gtk.Entry()
+    first_key, second_key = "/tmp/notes.txt", "/tmp/plan.txt"
+    try:
+        workspace.add_terminal(project, _terminal(), FakeTab(), on_close=lambda *_: None)
+        workspace.add_viewer(project, first_key, first_file, "Notes", on_close=lambda *_: None)
+        workspace.add_terminal(project, _terminal("t_2"), FakeTab(), on_close=lambda *_: None)
+        workspace.add_viewer(project, second_key, FakeTab(), "Plan", on_close=lambda *_: None)
+        workspace.show_viewer(project.id, first_key)
+        window.show_all()
+        assert wait_until(first_file.widget.get_mapped, iterate=iterate_gtk)
+        first_file.widget.grab_focus()
+        selected_page = first_file.widget.get_parent()
+
+        workspace.apply_tab_order(project.id, [
+            ("terminal", "t_2"), ("file", "/tmp/missing"), ("terminal", "t_2"),
+            ("file", second_key),
+        ])
+
+        notebook = workspace.notebook_for(project.id)
+        assert workspace.tab_order(project.id) == [
+            ("terminal", "t_2"), ("file", second_key),
+            ("terminal", "t_1"), ("file", first_key),
+        ]
+        assert notebook.get_nth_page(notebook.get_current_page()) is selected_page
+        assert window.get_focus() is first_file.widget
+        assert changes == []
+    finally:
+        window.destroy()
+
+
+def test_mixed_notebook_pages_are_reorderable_and_report_the_project():
+    changes = []
+    workspace = Workspace(on_tab_order_changed=changes.append)
+    project, other = _project(), _project("p_2")
+    key = "/tmp/notes.txt"
+    workspace.add_terminal(project, _terminal(), FakeTab(), on_close=lambda *_: None)
+    workspace.add_terminal(other, _terminal("t_2"), FakeTab(), on_close=lambda *_: None)
+    workspace.add_viewer(project, key, FakeTab(), "Notes", on_close=lambda *_: None)
+    notebook = workspace.notebook_for(project.id)
+    terminal_page, file_page = (notebook.get_nth_page(index) for index in range(2))
+    for page in (terminal_page, file_page):
+        assert notebook.get_tab_reorderable(page)
+        assert not notebook.get_tab_detachable(page)
+
+    notebook.reorder_child(file_page, 0)
+
+    assert changes == [project.id]
+    assert workspace.tab_order(project.id) == [("file", key), ("terminal", "t_1")]
+    assert workspace.tab_order(other.id) == [("terminal", "t_2")]
+    assert workspace.tab_order("unknown") == []
+
+
 def test_reset_destroys_every_tab_and_returns_to_the_blank_page():
     workspace = Workspace()
     project = _project()
