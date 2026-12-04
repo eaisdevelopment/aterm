@@ -369,6 +369,19 @@ compatibility check still pins the 0.4.0 rehearsal until the official tag
 is published. [1.0 draft](https://github.com/eaisdevelopment/aterm/pull/140)
 [Hosted checks](https://github.com/eaisdevelopment/aterm/actions/runs/47316986190)
 
+The private 1.0 rehearsal `7b3e0d2` pins the exact 0.4.0 release candidate
+`043f83ee`. Seven compatibility cases passed on each display, including
+writes by both schema-4 versions and return to the same panes. Missing and
+mismatched predecessor tags were rejected. The rehearsal matrix has 138
+verified technical rows, zero failed or stale rows and ten owner-dependent
+rows. It includes the twenty spec 007 and 010 results and all technical
+spec 008 results. Two archives matched byte-for-byte, the extracted GUI
+reattached after SIGKILL and the pinned desktop launcher showed 1.0.0 on
+both displays. STB-16 still reproduced when the private socket changed to
+an empty one. Returning to the original socket recovered the original
+pane and profile. Record the D-14(b) disposition and repeat the required
+gates at the official 1.0 candidate after publishing 0.4.0.
+
 ### Switcher controller rehearsal
 
 The 1.0 draft `6ee55de` carries the switcher through the controller
