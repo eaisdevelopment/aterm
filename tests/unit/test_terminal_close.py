@@ -12,7 +12,16 @@ from aterm.config import load_config, save_config
 from aterm.model import AppState, Group, Project, Terminal
 from aterm.state import StateStore
 from aterm.terminal_close import TerminalClose, query_terminal_processes
+from aterm.terminal_process_close import inspect_target
 from aterm.tmux import CommandResult, TmuxError
+
+
+_MISSING = CommandResult(1, "", "can't find session: aterm_t_1")
+_TARGET_ROW = CommandResult(0, "aterm_t_1 11 999999999 $1 10 %0 999999998 0 0\n", "")
+
+
+def _target():
+    return inspect_target("/usr/bin/true", "aterm_t_1", run=lambda _argv: _TARGET_ROW)
 
 
 @pytest.fixture
@@ -84,12 +93,15 @@ def test_ended_tab_reattaches_when_the_exact_session_still_exists(close, monkeyp
     assert close.store.operation is None
 
 
-def test_ended_tab_requires_confirmation_before_removing_a_proven_missing_record(close):
+def test_ended_tab_requires_confirmation_and_a_fresh_absence_check(close, monkeypatch):
+    monkeypatch.setattr(terminal_close, "run_metadata", lambda _argv: _MISSING)
     close.controller.start(close.terminal.id)
-    _deliver(close.jobs.pop(), CommandResult(1, "", "can't find session: aterm_t_1"))
+    _deliver(close.jobs.pop(), _MISSING)
 
     assert close.confirmations == [("Build", "aterm_t_1", [], False)]
-    assert not close.jobs
+    assert _record_in_config(close)
+    job = close.jobs.pop()
+    _deliver(job, job[0]())
     assert not close.project.terminals
     assert not _record_in_config(close)
     close.workspace.remove_terminal.assert_called_once_with("p_1", "t_1")
@@ -130,36 +142,63 @@ def test_cancelling_the_proven_missing_close_retains_the_record(close, monkeypat
 def test_live_close_shows_processes_and_uses_one_exact_kill(close, monkeypatch):
     close.workspace.tab_for.return_value.state.return_value = "terminal"
     calls = []
-    monkeypatch.setattr(
-        terminal_close, "run_metadata", lambda argv: calls.append(argv) or CommandResult(0, "", ""),
-    )
+
+    def run(argv):
+        calls.append(argv)
+        if argv[3] == "list-panes":
+            return _TARGET_ROW
+        return CommandResult(0, "aterm-verified-close\n", "")
+
+    monkeypatch.setattr(terminal_close, "run_metadata", run)
+    monkeypatch.setattr("aterm.terminal_process_close._pin_tree", lambda *_args: ([], False))
     close.controller.start(close.terminal.id)
-    _deliver(close.jobs.pop(), ["bash", "sleep"])
+    _deliver(close.jobs.pop(), (_target(), ["bash", "sleep"]))
 
     assert close.confirmations == [("Build", "aterm_t_1", ["bash", "sleep"], True)]
     assert not calls
     job = close.jobs.pop()
     _deliver(job, job[0]())
 
-    assert calls == [["/usr/bin/true", "-L", "aterm", "kill-session", "-t", "=aterm_t_1"]]
+    assert [argv[3] for argv in calls] == ["list-panes", "list-panes", "if-shell"]
+    assert calls[0][6] == calls[1][6] == "=aterm_t_1:"
+    assert calls[2][6] == "=aterm_t_1:"
+    assert calls[2][8].startswith("kill-session -t '$1' ;")
     assert not _record_in_config(close)
     close.workspace.remove_terminal.assert_called_once_with("p_1", "t_1")
     assert close.store.operation is None
 
 
-@pytest.mark.parametrize("detail", ["can't find session: aterm_t_1", "Permission denied"])
-def test_kill_completion_removes_only_a_session_that_is_gone(close, detail):
+def test_failed_kill_retains_the_session_record(close):
     close.workspace.tab_for.return_value.state.return_value = "detached"
     close.controller.start(close.terminal.id)
-    _deliver(close.jobs.pop(), [])
-    _deliver(close.jobs.pop(), CommandResult(1, "", detail))
+    _deliver(close.jobs.pop(), (_target(), []))
+    _deliver(close.jobs.pop(), error=TmuxError("Permission denied"))
 
-    if "can't find session" in detail:
-        assert not _record_in_config(close)
-        assert not close.errors
-    else:
-        assert _record_in_config(close)
-        assert close.errors == [("Could not close terminal", detail)]
+    assert _record_in_config(close)
+    assert close.errors == [("Could not close terminal", "Permission denied")]
+
+
+def test_unverified_process_warning_after_verified_session_close(close):
+    close.workspace.tab_for.return_value.state.return_value = "terminal"
+    close.controller.start(close.terminal.id)
+    _deliver(close.jobs.pop(), (_target(), []))
+    _deliver(close.jobs.pop(), True)
+
+    assert not _record_in_config(close)
+    assert close.errors[0][0] == "Processes may still be running"
+
+
+def test_replacement_session_keeps_previously_missing_record(close, monkeypatch):
+    monkeypatch.setattr(terminal_close, "run_metadata", lambda _argv: _TARGET_ROW)
+    close.controller.start(close.terminal.id)
+    _deliver(close.jobs.pop(), _MISSING)
+    job = close.jobs.pop()
+    with pytest.raises(TmuxError, match="session changed"):
+        job[0]()
+    _deliver(job, error=TmuxError("Session changed"))
+
+    assert _record_in_config(close)
+    assert close.errors == [("Could not close terminal", "Session changed")]
 
 
 @pytest.mark.parametrize("ended", [False, True])
@@ -174,7 +213,7 @@ def test_layout_replacement_inside_confirmation_cancels_removal_or_kill(close, m
 
     monkeypatch.setattr(dialogs, "confirm_close", replace_layout)
     close.controller.start(close.terminal.id)
-    answer = CommandResult(1, "", "can't find session: aterm_t_1") if ended else []
+    answer = _MISSING if ended else (_target(), [])
     _deliver(close.jobs.pop(), answer)
 
     assert not close.jobs
@@ -204,7 +243,7 @@ def test_ended_check_from_a_replaced_layout_neither_reattaches_nor_removes(close
 def test_kill_completion_cannot_prune_the_same_id_in_a_replacement_layout(close):
     close.workspace.tab_for.return_value.state.return_value = "terminal"
     close.controller.start(close.terminal.id)
-    _deliver(close.jobs.pop(), [])
+    _deliver(close.jobs.pop(), (_target(), []))
     kill = close.jobs.pop()
 
     replacement = deepcopy(close.store.layout)
@@ -214,7 +253,9 @@ def test_kill_completion_cannot_prune_the_same_id_in_a_replacement_layout(close)
     close.store.replace_layout(replacement)
     save_config(close.config_path, replacement)
 
-    _deliver(kill, CommandResult(0, "", ""))
+    with pytest.raises(TmuxError, match="session changed"):
+        kill[0]()
+    _deliver(kill, False)
 
     assert close.store.terminal(record.id)[1] is record
     assert _record_in_config(close) == [record]
@@ -223,13 +264,10 @@ def test_kill_completion_cannot_prune_the_same_id_in_a_replacement_layout(close)
 
 
 def test_query_processes_walks_the_pane_tree(monkeypatch):
-    responses = iter([
-        CommandResult(0, "123\n", ""),
-        CommandResult(0, "  123   1 bash\n  124 123 sleep\n", ""),
-    ])
-    monkeypatch.setattr(terminal_close, "run_metadata", lambda _argv: next(responses))
+    result = CommandResult(0, "  123   1 bash\n  124 123 sleep\n", "")
+    monkeypatch.setattr(terminal_close, "run_metadata", lambda _argv: result)
 
-    assert query_terminal_processes("/usr/bin/true", "aterm_t_1") == ["bash", "sleep"]
+    assert query_terminal_processes([123]) == ["bash", "sleep"]
 
 
 def test_ended_record_can_be_removed_without_a_tmux_command(close):
