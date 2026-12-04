@@ -80,10 +80,12 @@ def _exercise(app, state, backend: str, keyboard: list[str]) -> None:
     from aterm.model import iter_projects, project_path_context
 
     window = app.window
+    projects = {project.id: project for project in iter_projects(state)}
+    navigator_order = ("p_0", "p_2", "p_1", "p_3", "p_5", "p_4")
     targets = [
-        (project, terminal)
-        for project in iter_projects(state)
-        for terminal in project.terminals
+        (projects[project_id], terminal)
+        for project_id in navigator_order
+        for terminal in projects[project_id].terminals
     ]
     check("fixture.targets-attached", until(
         lambda: all(
@@ -107,7 +109,7 @@ def _exercise(app, state, backend: str, keyboard: list[str]) -> None:
         target = project.id, terminal.id
         dialog = _open_switcher(app, backend, keyboard)
         if not activated:
-            check("SC-003.layout-order", [
+            check("SC-003.navigator-order", [
                 (item[0], item[1]) for item in dialog._store
             ] == expected_targets)
             check("SC-003.visible-disambiguation", all(

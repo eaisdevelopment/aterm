@@ -14,7 +14,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk, Pango  # noqa: E402
 
 from aterm.activity import ActivityBadge  # noqa: E402
-from aterm.model import AppState, project_path_context  # noqa: E402
+from aterm.model import AppState, project_path_context, projects_in_display_order  # noqa: E402
 
 COL_KIND = 0
 COL_ID = 1
@@ -134,7 +134,7 @@ class Navigator(Gtk.ScrolledWindow):
         self.show_all()
 
     def load(self, state: AppState, preserve_selection: bool = True) -> None:
-        """Rebuild groups and projects.
+        """Rebuild groups and show each group's projects alphabetically.
 
         ``state.selected_project_id`` wins. When it is absent, the current
         selection is preserved only if ``preserve_selection`` is true.
@@ -151,7 +151,7 @@ class Navigator(Gtk.ScrolledWindow):
                     [KIND_GROUP, group.id, group.name, GRID_ICON, "", None, None,
                      group_status, None],
                 )
-                for project in group.projects:
+                for project in projects_in_display_order(group):
                     badge = self._activity_badges.get(project.id)
                     status = self._status_summaries.get((KIND_PROJECT, project.id))
                     label = project.name

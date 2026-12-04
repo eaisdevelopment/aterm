@@ -173,6 +173,11 @@ def iter_projects(state: AppState):
         yield from group.projects
 
 
+def projects_in_display_order(group: Group) -> list[Project]:
+    """Sort the group's project names for display without changing its layout."""
+    return sorted(group.projects, key=lambda project: project.name.casefold())
+
+
 def project_path_context(state: AppState) -> dict[str, str]:
     """Return directory context for display names that need disambiguation."""
     projects = list(iter_projects(state))
