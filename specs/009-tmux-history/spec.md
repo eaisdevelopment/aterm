@@ -22,6 +22,7 @@ I can use the wheel to browse output and return to the live bottom. An applicati
 - **FR-004** Pane metadata is read on ATerm's bounded tmux executor and cached for the current attachment. Refresh after attachment, pointer entry or a scroll with stale flags. Unsure liveness or mouse state pauses routing until fresh metadata is available. Buffered work applies only to the same current tab, pane and layout generation, and drops on failure or expiry. Coalesce history wheel ticks into at most one history command per burst. Refreshes are coalesced and stay off the GTK thread.
 - **FR-005** All commands use argument arrays on the dedicated `aterm` server and address the pane with exact session matching and a trailing colon. History navigation leaves the session, pane, foreground process and selected workspace in place. It does not reset text-recency monitoring while the operator browses history.
 - **FR-006** Dedicated tmux mouse mode stays off. Child mouse reporting and VTE clipboard behavior follow SEC-13. The Ctrl+B prefix and existing Ctrl+B followed by `[` route stay available. A tmux-buffer clipboard bridge stays in backlog item BL-K2. The `smcup@` terminal override is a fallback for a later owner trial if wheel routing misfires.
+- **FR-007** **Find in Terminal History…** opens an ATerm query field for the attached terminal selected through its tab menu. Search uses literal text in tmux copy mode. **Next**, **Previous** and **Return to Live** operate on the same validated attachment and pane. The original Ctrl+F and Ctrl+G routes remain available in the live terminal. Find text and controls send zero input to the foreground program. An existing selection or incompatible tmux mode is protected.
 
 ## Acceptance
 
@@ -32,6 +33,7 @@ I can use the wheel to browse output and return to the live bottom. An applicati
 | SC-003 | Exercise actual htop and vim with `mouse=a` where the program requests mouse reporting. Verify the mouse-reporting flag, program response and absence of history entry on both backends. Report a program or display separately when its input or mouse state cannot be verified. |
 | SC-004 | Unit and live guards check exact pane targets with trailing colon, command arrays, coalesced worker submission, fresh flags, stale-generation discard and entry/exit at the bottom. The production path neither reads pane contents nor runs tmux commands on the GTK main thread. |
 | SC-005 | On X11 and native Wayland recheck mouse-off server policy, clipboard selection with Shift+drag while a child requests mouse reporting, and activity timer continuity when history is browsed. Capture the same pane identity before and after. |
+| SC-006 | On both displays, search for literal text that includes punctuation and output accumulated during detachment. Verify next and previous, no match, return to live, selection protection and stale pane identity. Compare raw PTY input, visible target, pane geometry and recency before and after. |
 
 ## Decision evidence
 

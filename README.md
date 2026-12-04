@@ -131,7 +131,11 @@ or none - and never the application's modules.
 Mouse mode is deliberately off: with it on, tmux takes the drag and Ctrl+C would stop copying a
 selection and start interrupting the program. To read output that has scrolled away, use the
 prefix: **Ctrl+B then `[`** enters copy-mode, where the arrow keys/PgUp move, `q` returns, and
-**Ctrl+B then `]`** pastes tmux's buffer. Wheel scrolling is not wired to the session history yet.
+**Ctrl+B then `]`** pastes tmux's buffer.
+
+Right-click a connected terminal tab and choose **Find in Terminal History…**
+to search its tmux scrollback for literal text. Enter or **Next** looks for an
+older match. **Previous** looks forward. Choose **Return to Live** when finished.
 
 ## Groups
 
@@ -157,6 +161,12 @@ remembered but only applied on X11; size and maximized state work everywhere.
 - **Quit and Close All Sessions…** confirms which sessions in the current layout it will end.
   It lists each target and its processes. ATerm ends those sessions individually, removes
   the corresponding entries, and quits.
+
+**View ▸ All Terminals** lists the current layout's terminals by group and
+project with their status. Select a row and press Enter or click
+**Open Terminal** to focus the existing tab. Escape or **Back to Workspace**
+returns to the previous view. **Recover Terminals…** appears when the layout
+has retained terminal records outside it.
 
 **Help ▸ About ATerm** shows the version, the project link and the licence holder.
 
@@ -200,11 +210,20 @@ replaces it. It *is* a recovery route when the current file is damaged, with one
 whatever the configuration looked like **before the most recent successful save**, so any change
 you made after that save is not in it. It is best-effort, not a backup schedule.
 
-### Recovering a damaged config.json by hand
+### Recovering a damaged config.json
 
-If ATerm reports "Cannot read configuration" and quits, or refuses to start, the file is damaged
-(non-UTF-8, invalid JSON, or failing validation). ATerm never rewrites a file it could not read,
-so the damaged file is still there:
+When the **Cannot read configuration** dialog offers a validated copy, check
+its path, modification time, schema version and record counts. Select the
+copy you want and click **Restore Configuration**. ATerm keeps the original
+bytes in a separate `config.json.unreadable-…` file beside the configuration.
+If either file changes after preview, review the refreshed choices and confirm
+again. After a restore, ATerm opens the selected layout and reconnects to its
+existing sessions on the same tmux server.
+
+### Recovering by hand
+
+Use manual recovery if ATerm cannot offer guided restore. Check file
+permissions if the configuration cannot be read.
 
 1. Quit ATerm. Do not delete anything yet.
 2. Keep a copy of the damaged file, so the failure can be inspected later:
