@@ -829,3 +829,106 @@ class AsyncRunner:
 
     def close(self) -> None:
         self._pool.shutdown(wait=False)
+
+
+@dataclass(frozen=True)
+class HistoryFindTarget:
+    """The server, session and program behind one attached terminal."""
+
+    server_pid: int
+    session_id: str
+    pane_id: str
+    pane_pid: int
+
+
+def _history_find_client(client_pid: int, session_name: str) -> str:
+    if client_pid <= 0:
+        raise ValueError("invalid tmux client PID")
+    return (
+        "#{L:#{?#{&&:#{==:#{client_pid}," + str(client_pid)
+        + "},#{==:#{client_session}," + session_name + "}},1,}}"
+    )
+
+
+def history_find_target_argv(tmux_path: str, session_name: str, client_pid: int) -> list[str]:
+    _validate_session_name(session_name)
+    return [
+        tmux_path, "-L", TMUX_SERVER, "display-message", "-p", "-t", f"={session_name}:",
+        "#{pid} #{session_id} #{pane_id} #{pane_pid} #{pane_dead} "
+        + _history_find_client(client_pid, session_name),
+    ]
+
+
+def parse_history_find_target(stdout: str) -> HistoryFindTarget | None:
+    match = re.fullmatch(r"([1-9][0-9]*) (\$[0-9]+) (%[0-9]+) ([1-9][0-9]*) 0 1", stdout.strip())
+    if match is None:
+        return None
+    server_pid, session_id, pane_id, pane_pid = match.groups()
+    return HistoryFindTarget(int(server_pid), session_id, pane_id, int(pane_pid))
+
+
+def history_find_argv(
+    tmux_path: str,
+    session_name: str,
+    client_pid: int,
+    identity: HistoryFindTarget,
+    direction: str = "live",
+    query: str = "",
+    reverse: bool = False,
+) -> list[str]:
+    """Apply a literal search or exit to the same live pane in one tmux queue."""
+    _validate_session_name(session_name)
+    if (
+        re.fullmatch(r"\$[0-9]+", identity.session_id) is None
+        or re.fullmatch(r"%[0-9]+", identity.pane_id) is None
+        or identity.server_pid <= 0
+        or identity.pane_pid <= 0
+    ):
+        raise ValueError("invalid history pane")
+    target = f"={session_name}:"
+    client = _history_find_client(client_pid, session_name)
+    conditions = (
+        client, "#{!:#{pane_dead}}",
+        "#{==:#{pid}," + str(identity.server_pid) + "}",
+        "#{==:#{session_id}," + identity.session_id + "}",
+        "#{==:#{pane_id}," + identity.pane_id + "}",
+        "#{==:#{pane_pid}," + str(identity.pane_pid) + "}",
+    )
+    live = "1"
+    for condition in conditions:
+        live = "#{&&:" + condition + "," + live + "}"
+
+    if direction == "live":
+        action = (
+            f'if-shell -F -t {target} "#{{==:#{{pane_mode}},copy-mode}}" '
+            f"{{ send-keys -t {target} -X cancel }} ; display-message -p live"
+        )
+    else:
+        if direction not in {"backward", "forward"} or not query or "\0" in query:
+            raise ValueError("invalid history search")
+        # Encode every UTF-8 byte for tmux's quoted argument parser. In particular
+        # '$', '#', quotes and semicolons cannot be parsed as syntax. Omitting
+        # send-keys -F also disables expansion of the decoded query.
+        literal = '"' + "".join(f"\\{byte:03o}" for byte in query.encode("utf-8")) + '"'
+        send = f"send-keys -t {target} -X search-{direction}-text {literal}"
+        # In Emacs bindings, moving backwards places the cursor before the match
+        # and moving forwards places it after. On reversal the first result is
+        # therefore still the same match. Vi bindings advance it themselves.
+        repeat = (
+            f'if-shell -F -t {target} "#{{==:#{{mode-keys}},emacs}}" {{ {send} }} ; '
+            if reverse else ""
+        )
+        action = (
+            f'display-message -p -t {target} "#{{?pane_in_mode,existing,entered}}" ; '
+            f"copy-mode -t {target} ; {repeat}{send} ; "
+            f'display-message -p -t {target} "#{{?search_present,match,no-match}}"'
+        )
+    protected = "#{||:#{selection_present},#{&&:#{pane_in_mode},#{!=:#{pane_mode},copy-mode}}}"
+    command = (
+        f'if-shell -F -t {target} "{protected}" '
+        f"{{ display-message -p protected }} {{ {action} }}"
+    )
+    return [
+        tmux_path, "-L", TMUX_SERVER, "if-shell", "-F", "-t", target,
+        live, command, "display-message -p stale",
+    ]

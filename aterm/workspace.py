@@ -748,7 +748,7 @@ class Workspace(Gtk.Stack):
             isinstance(widget, Gtk.Stack)
             and (child := widget.get_child_by_name("terminal")) is not None
         ):
-            widgets.append(child)
+            widgets.append(child.get_child() if isinstance(child, Gtk.Overlay) else child)
         for target in widgets:
             accessible = target.get_accessible()
             if accessible.get_name() != name:

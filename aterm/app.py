@@ -528,6 +528,21 @@ class AtermApplication(Gtk.Application):
 
         rename.connect("activate", rename_clicked_terminal)
         menu.append(rename)
+        project_id = live[0].id
+        tab = self.workspace.tab_for(project_id, terminal_id)
+        find = Gtk.MenuItem(label="Find in Terminal History…")
+        find.set_sensitive(isinstance(tab, TerminalTab) and tab.can_find_history())
+
+        def find_in_clicked_terminal(_item) -> None:
+            if (
+                isinstance(tab, TerminalTab) and tab.can_find_history()
+                and self.workspace.tab_for(project_id, terminal_id) is tab
+                and self.workspace.show_terminal(project_id, terminal_id)
+            ):
+                tab.open_history_find()
+
+        find.connect("activate", find_in_clicked_terminal)
+        menu.append(find)
         menu.append(Gtk.SeparatorMenuItem())
         monitor = Gtk.CheckMenuItem(label="Monitor activity")
         monitor.set_active(live[1].monitor_activity)
