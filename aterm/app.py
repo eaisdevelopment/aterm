@@ -26,12 +26,9 @@ from aterm.activity_controller import ActivityController  # noqa: E402
 from aterm.background_work import BackgroundWork  # noqa: E402
 from aterm.bulk_session_close import BulkSessionClose  # noqa: E402
 from aterm.config import (  # noqa: E402
-    ConfigError,
-    load_config,
     resolve_config_path,
     save_config,
     secure_config_directory,
-    valid_config_backups,
 )
 from aterm.deps import report_failures, run_checks  # noqa: E402
 from aterm.files import FileTree  # noqa: E402
@@ -57,6 +54,7 @@ from aterm.session_reconciliation import SessionReconciliation  # noqa: E402
 from aterm.sessions import (  # noqa: E402
     SessionService,
 )
+from aterm.startup_recovery import recover_startup_config  # noqa: E402
 from aterm.state import StateStore, TerminalState  # noqa: E402
 from aterm.terminal import TerminalTab  # noqa: E402
 from aterm.terminal_attachment import TerminalAttachment  # noqa: E402
@@ -266,6 +264,7 @@ class AtermApplication(Gtk.Application):
         self._reconnect_summary: set[str] = set()
         self._reconnect_summary_source: int | None = None
         self._closing = False
+        self._opening_config = False
 
     @property
     def runner(self) -> AsyncRunner:
@@ -283,31 +282,20 @@ class AtermApplication(Gtk.Application):
 
     def do_activate(self) -> None:  # noqa: N802 - GTK vfunc name
         if self.window is None:
+            if self._opening_config:
+                return
             self._closing = False
+            self._opening_config = True
             try:
-                self.state = load_config(self.config_path)
-            except ConfigError as exc:
-                message = f"ATerm did not modify the file.\n\n{exc}"
-                backups = valid_config_backups(self.config_path)
-                if backups:
-                    copies = [
-                        f"{backup.path}\n"
-                        f"Version {backup.version} · Groups {backup.groups} · "
-                        f"Projects {backup.projects} · Terminals {backup.terminals} · "
-                        f"Outside layout {backup.outside_layout}"
-                        for backup in backups
-                    ]
-                    message += "\n\nReadable configuration copies\n" + "\n\n".join(copies)
-                else:
-                    message += "\n\nATerm found no readable configuration copies."
-                dialogs.show_error(
-                    None,
-                    "Cannot read configuration",
-                    message,
-                    help_link=(CONFIG_RECOVERY_URL, "Configuration recovery guide"),
+                state = recover_startup_config(
+                    self.config_path, help_url=CONFIG_RECOVERY_URL, work=self.work
                 )
+            finally:
+                self._opening_config = False
+            if state is None:
                 self.quit()
                 return
+            self.state = state
             secure_config_directory(self.config_path.parent)
             icons.apply_default_icon()
             self.window = build_window(self)

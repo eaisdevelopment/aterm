@@ -6,14 +6,17 @@ Writes replace it atomically. Runtime liveness stays in memory.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import stat
+import tempfile
 import threading
 from dataclasses import dataclass
 from pathlib import Path
+from typing import BinaryIO
 
-from aterm.atomicfile import write_atomic  # noqa: E402
+from aterm.atomicfile import fsync_directory, write_atomic  # noqa: E402
 from aterm.model import (
     AppState,
     Group,
@@ -318,7 +321,8 @@ def load_config(path: str | os.PathLike) -> AppState:
     """
     path = Path(path)
     try:
-        raw = path.read_bytes()
+        with _open_regular_config(path) as source:
+            raw = source.read()
     except FileNotFoundError:
         return AppState()
     except OSError as exc:
@@ -377,6 +381,8 @@ class ConfigBackup:
     projects: int
     terminals: int
     outside_layout: int
+    modified_ns: int
+    revision: _ConfigRevision
 
 
 def valid_config_backups(path: Path) -> list[ConfigBackup]:
@@ -389,17 +395,15 @@ def valid_config_backups(path: Path) -> list[ConfigBackup]:
     backups = []
     for backup in paths:
         try:
-            fd = os.open(backup, os.O_RDONLY | os.O_NONBLOCK)
-            with os.fdopen(fd, "rb") as source:
-                if not stat.S_ISREG(os.fstat(fd).st_mode):
-                    continue
-                version, state = _load_config_bytes(backup, source.read())
+            raw, revision = _read_config_snapshot(backup)
+            version, state = _load_config_bytes(backup, raw)
         except (ConfigError, OSError):
             continue
         projects = list(iter_projects(state))
         backups.append(ConfigBackup(
             backup, version, len(state.groups), len(projects),
             sum(len(project.terminals) for project in projects), len(state.outside_layout),
+            revision.modified_ns, revision,
         ))
     return backups
 
@@ -473,3 +477,132 @@ def save_config(path: str | os.PathLike, state: AppState) -> None:
             write_atomic(path, payload, mode=0o600, prefix=".config.")
         except OSError as exc:
             raise ConfigError(path, f"cannot write configuration: {exc}") from exc
+
+
+class ConfigRecoveryChanged(ConfigError):
+    """The files must be previewed again before restoring."""
+
+
+@dataclass(frozen=True)
+class _ConfigRevision:
+    """Identify the named entry, its open target, and the exact bytes read."""
+
+    entry: tuple[int, ...]
+    target: tuple[int, ...]
+    modified_ns: int
+    digest: bytes
+
+
+@dataclass(frozen=True)
+class ConfigRecoveryPreview:
+    """Recovery options bound to the unreadable active file seen at startup."""
+
+    path: Path
+    active_revision: _ConfigRevision | None
+    backups: tuple[ConfigBackup, ...]
+    preservation_error: str | None = None
+
+
+def _stat_revision(info: os.stat_result) -> tuple[int, ...]:
+    return (info.st_dev, info.st_ino, info.st_mode, info.st_size,
+            info.st_mtime_ns, info.st_ctime_ns)
+
+
+def _open_regular_config(path: Path) -> BinaryIO:
+    source = os.fdopen(os.open(path, os.O_RDONLY | os.O_NONBLOCK), "rb")
+    try:
+        if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+            raise OSError("configuration is not a regular file")
+    except OSError:
+        source.close()
+        raise
+    return source
+
+
+def _read_config_snapshot(path: Path) -> tuple[bytes, _ConfigRevision]:
+    entry = _stat_revision(path.lstat())
+    with _open_regular_config(path) as source:
+        info = os.fstat(source.fileno())
+        target = _stat_revision(info)
+        raw = source.read()
+        if (target != _stat_revision(os.fstat(source.fileno()))
+                or entry != _stat_revision(path.lstat())
+                or target != _stat_revision(path.stat())):
+            raise ConfigRecoveryChanged(path, "file changed while it was being read")
+    return raw, _ConfigRevision(entry, target, info.st_mtime_ns, hashlib.sha256(raw).digest())
+
+
+def preview_config_recovery(path: Path) -> ConfigRecoveryPreview:
+    """Offer only validated copies and only when the original can be preserved."""
+    try:
+        raw, revision = _read_config_snapshot(path)
+    except FileNotFoundError as exc:
+        raise ConfigRecoveryChanged(path, "active configuration is no longer available") from exc
+    except OSError as exc:
+        return ConfigRecoveryPreview(path, None, tuple(valid_config_backups(path)), str(exc))
+    try:
+        _load_config_bytes(path, raw)
+    except ConfigError:
+        return ConfigRecoveryPreview(path, revision, tuple(valid_config_backups(path)))
+    raise ConfigRecoveryChanged(path, "active configuration is now readable")
+
+
+def _read_previewed(path: Path, expected: _ConfigRevision) -> bytes:
+    try:
+        raw, revision = _read_config_snapshot(path)
+    except OSError as exc:
+        raise ConfigRecoveryChanged(path, "file is no longer readable") from exc
+    if revision != expected:
+        raise ConfigRecoveryChanged(path, "file changed after the recovery preview")
+    return raw
+
+
+def _verify_config_revision(path: Path, expected: _ConfigRevision) -> None:
+    try:
+        entry = _stat_revision(path.lstat())
+        target = _stat_revision(path.stat())
+    except OSError as exc:
+        raise ConfigRecoveryChanged(path, "file is no longer readable") from exc
+    if entry != expected.entry or target != expected.target:
+        raise ConfigRecoveryChanged(path, "file changed after the recovery preview")
+
+
+def _preserve_unreadable_config(path: Path, raw: bytes) -> Path:
+    descriptor, name = tempfile.mkstemp(prefix=f"{path.name}.unreadable-", dir=path.parent)
+    preserved = Path(name)
+    try:
+        with os.fdopen(descriptor, "wb") as target:
+            target.write(raw)
+            target.flush()
+            os.fsync(target.fileno())
+        fsync_directory(path.parent)
+    except OSError:
+        preserved.unlink(missing_ok=True)
+        raise
+    return preserved
+
+
+def restore_config_backup(preview: ConfigRecoveryPreview, backup: ConfigBackup) -> Path:
+    """Preserve the original bytes, then install the exact previewed backup."""
+    path = preview.path
+    active_revision = preview.active_revision
+    if active_revision is None or backup not in preview.backups:
+        raise ConfigError(path, "the selected backup is unavailable for guided restore")
+
+    def revalidate() -> None:
+        _verify_config_revision(backup.path, backup.revision)
+        _verify_config_revision(path, active_revision)
+
+    with _SAVE_LOCK:
+        original = _read_previewed(path, active_revision)
+        replacement = _read_previewed(backup.path, backup.revision)
+        _load_config_bytes(backup.path, replacement)
+        try:
+            preserved = _preserve_unreadable_config(path, original)
+        except OSError as exc:
+            raise ConfigError(path, f"could not preserve the unreadable configuration: {exc}") from exc
+        try:
+            write_atomic(path, replacement, prefix=".config-restore.", before_replace=revalidate)
+        except OSError as exc:
+            raise ConfigError(path, f"could not restore the configuration: {exc}") from exc
+    return preserved

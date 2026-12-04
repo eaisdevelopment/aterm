@@ -76,8 +76,8 @@ def test_application_id_is_valid_and_handles_command_line():
     assert app.get_flags() & Gio.ApplicationFlags.HANDLES_COMMAND_LINE
 
 
-@pytest.mark.parametrize("backup", [None, b'invalid', b'{"groups": []}'])
-def test_startup_error_names_only_a_readable_config_backup(tmp_path, monkeypatch, backup):
+@pytest.mark.parametrize("backup", [None, b"invalid"])
+def test_startup_error_without_a_readable_config_backup(tmp_path, monkeypatch, backup):
     app = create_application()
     app.config_path = tmp_path / "config.json"
     app.config_path.write_bytes(b"broken")
@@ -92,7 +92,8 @@ def test_startup_error_names_only_a_readable_config_backup(tmp_path, monkeypatch
     assert len(messages) == 1
     args, kwargs = messages[0]
     assert args[1] == "Cannot read configuration"
-    assert (str(backup_path) in args[2]) == (backup == b'{"groups": []}')
+    assert "ATerm found no readable configuration copies." in args[2]
+    assert str(backup_path) not in args[2]
     assert kwargs["help_link"] == (CONFIG_RECOVERY_URL, "Configuration recovery guide")
     assert app.config_path.read_bytes() == b"broken"
 
@@ -121,23 +122,29 @@ def test_invalid_config_dialog_lists_readable_copies_without_writing(tmp_path):
     seen = []
 
     def inspect_dialog():
-        dialog = next(window for window in Gtk.Window.list_toplevels()
-                      if isinstance(window, Gtk.MessageDialog) and window.get_visible())
+        dialog = next((window for window in Gtk.Window.list_toplevels()
+                       if isinstance(window, Gtk.MessageDialog) and window.get_visible()), None)
+        if dialog is None:
+            return GLib.SOURCE_CONTINUE
         links = [child for child in dialog.get_message_area().get_children()
                  if isinstance(child, Gtk.LinkButton)]
-        seen.append((dialog.props.secondary_text, [link.get_uri() for link in links]))
+        restore = dialog.get_widget_for_response(Gtk.ResponseType.APPLY)
+        seen.append((dialog.props.secondary_text, [link.get_uri() for link in links],
+                     restore.get_sensitive()))
         dialog.response(Gtk.ResponseType.CLOSE)
         return GLib.SOURCE_REMOVE
 
-    GLib.idle_add(inspect_dialog)
+    GLib.timeout_add(10, inspect_dialog)
     app.do_activate()
 
-    detail, links = seen[0]
+    detail, links, restore_sensitive = seen[0]
     assert f"{rolling}\nVersion 4 · Groups 1 · Projects 1 · Terminals 1 · Outside layout 1" in detail
     assert f"{pre_v2}\nVersion 1 · Groups 0 · Projects 0 · Terminals 0 · Outside layout 0" in detail
     assert str(invalid) not in detail
     assert str(pipe) not in detail
+    assert detail.count("Modified ") == 2
     assert links == [CONFIG_RECOVERY_URL]
+    assert not restore_sensitive
     assert {path: path.read_bytes() for path in paths} == original_bytes
     assert set(directory.iterdir()) == original_names
     assert stat.S_IMODE(directory.stat().st_mode) == 0o750
