@@ -228,8 +228,15 @@ def test_the_readout_counts_characters_not_bytes(tmp_path):
 @needs_display
 def test_the_readout_follows_an_external_reload(tmp_path):
     tab, window = _viewer(tmp_path)
-    tab.navigation.go_to_line("3:4")
-    (tmp_path / "notes.txt").write_text("one\n", encoding="utf-8")
-    assert wait_until(lambda: tab.text() == "one\n", iterate=iterate_gtk)
-    assert tab.navigation.position_label.get_text() == "Ln 2, Col 1"
-    window.destroy()
+    try:
+        # Set the pre-reload caret without starting a GTK scroll animation.
+        # Go to Line and its focus behavior have separate tests above.
+        buffer = tab.text_view.get_buffer()
+        buffer.place_cursor(buffer.get_iter_at_line_offset(2, 3))
+        assert tab.navigation.position_label.get_text() == "Ln 3, Col 4"
+        (tmp_path / "notes.txt").write_text("one\n", encoding="utf-8")
+        assert wait_until(lambda: tab.text() == "one\n", iterate=iterate_gtk)
+        assert tab.navigation.position_label.get_text() == "Ln 2, Col 1"
+    finally:
+        tab.disconnect_handlers()
+        window.destroy()
