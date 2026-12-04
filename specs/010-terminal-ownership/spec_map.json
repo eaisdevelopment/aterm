@@ -269,7 +269,7 @@
       "text": "ATerm saves the association before it attaches.",
       "code": [
         "aterm/recovery_controller.py:262-271",
-        "aterm/layout_editor.py:178-205"
+        "aterm/layout_editor.py:197-224"
       ],
       "status": "reviewed",
       "spec_text": "i can open sessions without a tab, review a compatible session on aterm's server, and choose a project for adopt. aterm saves the association before it attaches. if saving fails, the session stays in sessions without a tab. the list gives me identity hints without granting ownership."
@@ -280,7 +280,7 @@
       "text": "If saving fails, the session stays in **Sessions without a tab**.",
       "code": [
         "aterm/recovery_controller.py:255-271",
-        "aterm/layout_editor.py:193-205",
+        "aterm/layout_editor.py:212-224",
         "aterm/recovery_controller.py:172-184"
       ],
       "status": "reviewed",
@@ -329,8 +329,8 @@
       "code": [
         "aterm/layouts_controller.py:92-95",
         "aterm/layouts_controller.py:104-118",
-        "aterm/app.py:439-449",
-        "aterm/app.py:265-271",
+        "aterm/app.py:554-564",
+        "aterm/app.py:274-280",
         "aterm/state.py:65-68"
       ],
       "status": "reviewed",
@@ -575,7 +575,7 @@
       "line": 38,
       "text": "The recovery dialog opens from **View → Recover Terminals**.",
       "code": [
-        "aterm/app.py:1029-1035",
+        "aterm/app.py:1146-1152",
         "aterm/app.py:AtermApplication.show_terminal_recovery",
         "aterm/recovery_controller.py:68-83"
       ],
@@ -612,7 +612,7 @@
       "text": "It persists the visible project association and removal from the outside-layout collection together, and attaches only after the write.",
       "code": [
         "aterm/recovery_controller.py:262-271",
-        "aterm/layout_editor.py:178-205",
+        "aterm/layout_editor.py:197-224",
         "aterm/config.py:468-475"
       ],
       "status": "reviewed",
@@ -636,7 +636,7 @@
       "text": "A failed write leaves the record in its previous location.",
       "code": [
         "aterm/recovery_controller.py:262-271",
-        "aterm/layout_editor.py:178-205"
+        "aterm/layout_editor.py:197-224"
       ],
       "status": "reviewed",
       "spec_text": "fr-005 show here makes a known terminal visible. aterm verifies that the exact session is live and still has the creation timestamp shown by discovery. it persists the visible project association and removal from the outside-layout collection together, and attaches only after the write. if verification fails, the entry keeps its prior association until reconciliation confirms an end. a failed write leaves the record in its previous location."
@@ -683,7 +683,7 @@
       "text": "Successful adoption persists ownership before attach.",
       "code": [
         "aterm/recovery_controller.py:255-271",
-        "aterm/layout_editor.py:178-205"
+        "aterm/layout_editor.py:197-224"
       ],
       "status": "reviewed",
       "spec_text": "fr-006 adopt requires an explicitly chosen existing project, a compatible derived terminal identity and a fresh check of the live session and its creation timestamp. matching a saved layout or a session-name pattern provides a hint. an otherwise eligible session whose name cannot yield a valid terminal id stays visible with an explanation of the unavailable action. successful adoption persists ownership before attach. failed persistence keeps the session unverified. if attach fails after persistence, the normal terminal reconciliation rules apply. for either recovery action, an empty layout prompts the operator to add a destination using the existing add project flow."
@@ -694,7 +694,7 @@
       "text": "Failed persistence keeps the session unverified.",
       "code": [
         "aterm/recovery_controller.py:255-271",
-        "aterm/layout_editor.py:178-205",
+        "aterm/layout_editor.py:197-224",
         "aterm/recovery_controller.py:172-184"
       ],
       "status": "reviewed",
@@ -706,7 +706,7 @@
       "text": "If attach fails after persistence, the normal terminal reconciliation rules apply.",
       "code": [
         "aterm/recovery_controller.py:262-271",
-        "aterm/app.py:206-216",
+        "aterm/app.py:215-225",
         "aterm/terminal_attachment.py:121-132",
         "aterm/terminal_attachment.py:172-189"
       ],
@@ -721,7 +721,7 @@
         "aterm/recovery.py:76-82",
         "aterm/recovery.py:130-139",
         "aterm/recovery_controller.py:94-96",
-        "aterm/app.py:214-216"
+        "aterm/app.py:223-225"
       ],
       "status": "reviewed",
       "spec_text": "fr-006 adopt requires an explicitly chosen existing project, a compatible derived terminal identity and a fresh check of the live session and its creation timestamp. matching a saved layout or a session-name pattern provides a hint. an otherwise eligible session whose name cannot yield a valid terminal id stays visible with an explanation of the unavailable action. successful adoption persists ownership before attach. failed persistence keeps the session unverified. if attach fails after persistence, the normal terminal reconciliation rules apply. for either recovery action, an empty layout prompts the operator to add a destination using the existing add project flow."
@@ -782,7 +782,7 @@
       "code": [
         "aterm/recovery_controller.py:RecoveryController._refresh_terminal_recovery",
         "aterm/recovery_controller.py:RecoveryController._begin_recovery",
-        "aterm/app.py:206-216",
+        "aterm/app.py:215-225",
         "aterm/background_work.py:BackgroundWork.submit_session"
       ],
       "status": "reviewed",
