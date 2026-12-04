@@ -39,6 +39,12 @@ use the full path to the checkout's `bin/aterm`. See
 4. To leave terminals working while you close the window, choose
    **File → Quit (sessions keep running)**. Return to ATerm on the same tmux socket to reconnect.
 
+Use **View → Go to Terminal…** or **Ctrl+Shift+P** to find a terminal in the current layout.
+Type parts of its group, project or terminal name. The results show each terminal's state and
+paths distinguish projects that share a name. Click a result or select it with **Up** and **Down**
+and press **Enter**. Press **Escape** to close the switcher and return focus to where you opened it.
+Plain **Ctrl+P** still goes to the terminal.
+
 For terminal history, use **Shift+Page Up** and **Shift+Page Down**, or scroll with the wheel.
 If a full-screen program requests mouse reporting, the wheel goes to that program while the
 terminal follows the live screen. **Ctrl+B** followed by **[** opens tmux copy mode. Press **q**

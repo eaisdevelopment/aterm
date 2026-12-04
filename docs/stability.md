@@ -97,10 +97,17 @@ sessions. Quitting and detaching leave tmux processes running.
 | `F10` | Deliver the event to the terminal before the window menu |
 | `Shift+Page Up`, `Shift+Page Down` | Browse tmux history, with forward navigation returning to live output |
 | `Ctrl+B` | Send the tmux prefix sequence to the dedicated server |
+| `Ctrl+P` | Pass the key through to the terminal |
+| `Ctrl+Shift+P` | Open **Go to Terminal…** with focus in the filter and no input sent to the terminal |
 | Wheel | Browse tmux history, or deliver scroll input to a live child that requested mouse reporting |
 | Plain application chords including `Alt+letter`, `Alt+digit`, and `Escape` | Keep VTE and tmux handling |
+
+With the switcher open, typing filters the current layout's terminal tabs by group, project or
+terminal name. **Enter** or a click activates the chosen tab. **Escape** restores the previously
+focused widget if it is still available. Activation and cancellation send no terminal input.
 
 `Ctrl+Shift+E` and `Ctrl+Shift+U` stay available to the input method. With the focus outside a
 terminal, GTK and the focused widget handle clipboard and menu keys.
 [Terminal input contract](../specs/001-aterm-mvp/contracts/terminal-interaction.md),
+[Switcher and keyboard policy](../specs/008-terminal-switcher/spec.md),
 [History behavior](../specs/009-tmux-history/spec.md).
