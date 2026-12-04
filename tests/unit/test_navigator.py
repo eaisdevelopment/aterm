@@ -90,6 +90,40 @@ def test_load_builds_groups_then_projects_in_order():
     ) == "p_3"
 
 
+def test_projects_sort_by_casefolded_name_without_changing_layout_or_selection():
+    state = _state()
+    first, second = state.groups
+    first.name, second.name = "Z group", "A group"
+    first.projects = [
+        Project("p_z", "zebra", "/tmp/zebra"),
+        Project("p_a", "alpha", "/tmp/alpha"),
+        Project("p_d", "STRASSE", "/tmp/strasse-one"),
+        Project("p_f", "Straße", "/tmp/strasse-two"),
+        Project("p_c", "Beta", "/tmp/beta"),
+    ]
+    state.selected_project_id = "p_f"
+    seen = []
+    nav = Navigator(on_project_selected=lambda project_id, focus: seen.append((project_id, focus)))
+    nav.load(state)
+
+    def displayed():
+        group = _group_iter(nav, 0)
+        return [row[COL_ID] for row in nav.store[nav.store.get_path(group)].iterchildren()]
+
+    assert displayed() == ["p_a", "p_c", "p_d", "p_f", "p_z"]
+    assert [row[COL_NAME] for row in nav.store] == ["Z group", "A group"]
+    assert [project.id for project in first.projects] == ["p_z", "p_a", "p_d", "p_f", "p_c"]
+    assert nav.selected_project_id() == "p_f"
+    assert seen == [("p_f", True)]
+
+    first.projects[3].rename("aardvark")
+    nav.load(state)
+
+    assert displayed() == ["p_f", "p_a", "p_c", "p_d", "p_z"]
+    assert nav.selected_project_id() == "p_f"
+    assert seen == [("p_f", True)]
+
+
 def test_group_rows_cannot_be_selected_and_project_selection_notifies():
     seen = []
     nav = Navigator(on_project_selected=lambda project_id, focus: seen.append((project_id, focus)))

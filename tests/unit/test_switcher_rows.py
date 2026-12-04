@@ -38,6 +38,20 @@ def test_build_rows_keeps_layout_order_and_current_terminal_states():
     )
 
 
+def test_switcher_follows_alphabetical_projects_and_preserves_terminal_order():
+    group = Group("g", "Group", [
+        Project("p_late", "zebras", "/projects/z", [Terminal("t_end", "End")]),
+        Project("p_first", "alpha", "/projects/a", [Terminal("t_2", "Two"), Terminal("t_1", "One")]),
+        Project("p_middle", "Beta", "/projects/b", [Terminal("t_mid", "Middle")]),
+    ])
+    rows = build_rows(AppState([group]), {}, lambda *_: True)
+
+    assert [(row.project_id, row.terminal_id) for row in rows] == [
+        ("p_first", "t_2"), ("p_first", "t_1"), ("p_middle", "t_mid"), ("p_late", "t_end"),
+    ]
+    assert [project.id for project in group.projects] == ["p_late", "p_first", "p_middle"]
+
+
 def test_names_use_path_context_and_show_ids_for_remaining_collisions():
     first = Terminal("t_primary", "Build")
     second = Terminal("t_other", "Build")

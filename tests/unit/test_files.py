@@ -3,13 +3,14 @@ from collections import deque
 import gi
 
 gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
 
 import pytest
-from gi.repository import Gtk
+from gi.repository import Gdk, Gtk
 
 from display_marker import needs_display
 
-from aterm import files
+from aterm import files, tabmenu
 from aterm.files import FileEntry, FileTree, FileScanError, scan_directory
 from tests.waiting import iterate_gtk, wait_until
 
@@ -272,6 +273,69 @@ def test_refresh_restores_the_same_scroll_anchor_after_rows_are_inserted(tmp_pat
             lambda: _find_iter(tree, str(added)) is not None and top_position() == before,
             iterate=iterate_gtk,
         )
+    finally:
+        window.destroy()
+
+
+@needs_display
+def test_right_click_copies_the_clicked_file_and_folder_without_opening(tmp_path, monkeypatch):
+    selected = tmp_path / "already-selected.txt"
+    clicked = tmp_path / "copy me #.txt"
+    directory = tmp_path / "my folder"
+    selected.touch()
+    clicked.touch()
+    directory.mkdir()
+
+    opened, copied, menus = [], [], []
+    monkeypatch.setattr(files.clipboard, "copy_text", copied.append)
+    monkeypatch.setattr(Gtk.Menu, "popup_at_pointer", lambda menu, event: menus.append(menu))
+    tree = FileTree(opened.append, submit=_submit)
+    tree.set_root(str(tmp_path), "project")
+    window = Gtk.Window(default_width=400, default_height=240)
+    window.add(tree)
+    window.show_all()
+    expected_labels = [action.label for action in tabmenu.copy_path_actions()]
+
+    def secondary_click(row):
+        area = tree.view.get_cell_area(row, tree.view.get_column(0))
+        event = Gdk.Event.new(Gdk.EventType.BUTTON_PRESS)
+        event.window = tree.view.get_bin_window()
+        event.set_device(window.get_display().get_default_seat().get_pointer())
+        event.button = Gdk.BUTTON_SECONDARY
+        event.x = area.x + 10
+        event.y = area.y + area.height // 2
+        hit = tree.view.get_path_at_pos(int(event.x), int(event.y))
+        assert hit is not None and hit[0].compare(row) == 0
+        return tree.view.emit("button-press-event", event)
+
+    try:
+        _pump()
+        selected_iter = _find_iter(tree, str(selected))
+        tree.view.get_selection().select_iter(selected_iter)
+        for clicked_path in (clicked, directory):
+            row = tree.store.get_path(_find_iter(tree, str(clicked_path)))
+            for index in range(len(expected_labels)):
+                assert secondary_click(row)
+                menu = menus.pop()
+                items = menu.get_children()
+                assert [item.get_label() for item in items] == expected_labels
+                items[index].activate()
+                menu.destroy()
+
+            assert not tree.view.row_expanded(row)
+            model, restored_selection = tree.view.get_selection().get_selected()
+            assert model.get_value(restored_selection, files.COL_PATH) == str(selected)
+            assert opened == []
+
+        for kind in (files.KIND_LOADING, files.KIND_ERROR, files.KIND_PLACEHOLDER, files.KIND_MORE):
+            model_iter = tree.store.append(None, ["Synthetic row", str(tmp_path), kind, 0])
+            _pump()
+            secondary_click(tree.store.get_path(model_iter))
+        assert not menus and not opened
+        assert copied == [
+            clicked.name, clicked.name, str(clicked), str(tmp_path), clicked.as_uri(),
+            directory.name, directory.name, str(directory), str(tmp_path), directory.as_uri(),
+        ]
     finally:
         window.destroy()
 

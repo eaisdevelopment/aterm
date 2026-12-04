@@ -92,6 +92,21 @@ def test_menu_lists_the_agreed_actions_in_order():
     ]
 
 
+def test_path_actions_reuse_the_viewer_labels_and_compute_only_path_copy_values():
+    path = "/project/name with space/#file.txt"
+    actions = tabmenu.copy_path_actions()
+
+    assert list(actions) == list(_actions().values())[:5]
+    assert [tabmenu.copy_path_value(action.id, path, "/project") for action in actions] == [
+        "#file.txt",
+        "name with space/#file.txt",
+        path,
+        "/project/name with space",
+        "file:///project/name%20with%20space/%23file.txt",
+    ]
+    assert tabmenu.copy_path_value(tabmenu.COPY_TEXT, path, "/project") is None
+
+
 def test_save_and_save_as_need_an_editable_file():
     clean = _actions()
     assert clean[tabmenu.SAVE].enabled is False
