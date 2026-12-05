@@ -42,6 +42,13 @@ require_safe_root() {
     "$real_home"/*|/tmp/*) ;;
     *) echo "refuse --root outside \$HOME or /tmp: $ROOT" >&2; exit 2 ;;
   esac
+  # Compare the string it was given with the string it resolves to *before*
+  # adopting the resolved one. Canonicalising first makes a linked root equal
+  # to its target, so the check could never fail (KT03 review).
+  [ "$real_root" = "$ROOT" ] || {
+    echo "refuse --root reached through a link: $ROOT" >&2
+    exit 2
+  }
   ROOT="$real_root"
 }
 require_safe_root
@@ -69,13 +76,12 @@ run() { if [ "$APPLY" -eq 1 ]; then "$@"; else say "would run: $*"; fi; }
 # call and before the first deletion. A foreign or malformed root must cause
 # zero systemd calls and zero file changes (KT03 review).
 validate_owned_manifest() {
-  "$PYTHON" - "$ROOT" "$UNIT_DIR" "$MARKER" "$INVENTORY" <<'PY'
+  "$PYTHON" - "$ROOT" "$UNIT_DIR" "$MARKER" "$INVENTORY" "$MARKER_NAME" <<'PY'
 import os
 import sys
 
-root, unit_dir, marker, inventory = sys.argv[1:5]
+root, unit_dir, marker, inventory, root_marker_name = sys.argv[1:6]
 units = ("aterm-monitor.service", "aterm-monitor.slice")
-unit_paths = {os.path.realpath(os.path.join(unit_dir, name)) for name in units}
 
 
 def refuse(message):
@@ -83,10 +89,29 @@ def refuse(message):
     raise SystemExit(2)
 
 
-def canonical(path):
-    return os.path.realpath(path)
+def exact(path, what):
+    """The path must be the path itself: a link is a different thing.
+
+    Comparing realpaths on both sides makes every symlink equal to its target,
+    so a check written that way can never fail (KT03 review). The raw string is
+    compared first, and any difference from its own realpath is a refusal.
+    """
+    if os.path.realpath(path) != path:
+        refuse("%s is reached through a link: %s" % (what, path))
+    return path
 
 
+exact(root, "the root")
+exact(unit_dir, "the unit directory")
+exact(marker, "the ownership marker")
+unit_paths = {exact(os.path.join(unit_dir, name), "a unit path") for name in units}
+
+if os.path.islink(marker):
+    refuse("the ownership marker is a symlink, not a file this tool wrote: %s" % marker)
+if not os.path.isfile(marker):
+    refuse("cannot read the ownership marker %s" % marker)
+if marker != os.path.join(root, root_marker_name):
+    refuse("the ownership marker is not the one this root names: %s" % marker)
 try:
     marker_lines = open(marker, encoding="utf-8").read().splitlines()
 except OSError:
@@ -94,7 +119,7 @@ except OSError:
 if not marker_lines or marker_lines[0] != "aterm-monitor v1":
     refuse("the marker is not one this tool wrote")
 fields = dict(line.split("=", 1) for line in marker_lines[1:] if "=" in line)
-if canonical(fields.get("root", "")) != root:
+if fields.get("root", "") != root:
     refuse("the marker names a different root than %s" % root)
 declared = sorted(
     line.split("=", 1)[1] for line in marker_lines if line.startswith("unit=")
@@ -115,30 +140,26 @@ except OSError as exc:
 if not entries:
     refuse("the inventory is empty")
 
+# The exhaustive list of what this tool renders, as exact strings. An inventory
+# that names somebody else's file inside $ROOT used to be accepted and the file
+# deleted; an entry that only resolves to one of these paths is a different
+# path and is refused (KT03 review).
+allowed = set(unit_paths)
+allowed.add(marker)
+allowed.add(os.path.join(root, "aterm-monitor.py"))
+allowed.add(os.path.join(root, "README.md"))
+
 accepted = set()
 for entry in entries:
     if not os.path.isabs(entry):
         refuse("relative inventory entry: %s" % entry)
     if ".." in entry.split(os.sep):
         refuse("inventory entry contains a traversal: %s" % entry)
-    if os.path.islink(entry):
-        refuse("inventory entry is a symlink: %s" % entry)
-    real = canonical(entry)
-    if real in unit_paths:
-        accepted.add(real)
+    exact(entry, "an inventory entry")
+    if entry in allowed:
+        accepted.add(entry)
         continue
-    try:
-        inside = os.path.commonpath([real, root]) == root
-    except ValueError:
-        inside = False
-    if not inside or real == root:
-        refuse("inventory entry is outside the managed paths: %s" % entry)
-    parent = os.path.dirname(real)
-    while parent not in (root, "/"):
-        if os.path.islink(parent):
-            refuse("inventory entry has a symlinked parent: %s" % entry)
-        parent = os.path.dirname(parent)
-    accepted.add(real)
+    refuse("inventory entry is not a file this tool writes: %s" % entry)
 
 if not unit_paths.issubset(accepted):
     refuse("the inventory does not list the unit files this tool writes")

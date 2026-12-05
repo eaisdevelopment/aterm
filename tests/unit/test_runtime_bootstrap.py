@@ -281,7 +281,7 @@ def test_an_entry_naming_another_unit_is_refused(tmp_path):
     done = _run(tmp_path, "--root", str(root), "--uninstall", "--apply", stub_dir=stub)
 
     assert done.returncode != 0
-    assert "outside the managed paths" in done.stderr
+    assert "not a file this tool writes" in done.stderr
     assert not log.exists()
 
 
@@ -300,10 +300,10 @@ def test_a_missing_inventory_is_refused(tmp_path):
 def test_a_fully_owned_manifest_is_accepted(tmp_path):
     """The guards must not refuse what this tool actually wrote."""
     root, unit, state = _owned_fixture(tmp_path, [])
-    (root / "config.json").write_text("{}", encoding="utf-8")
+    (root / "aterm-monitor.py").write_text("# runtime\n", encoding="utf-8")
     (state / "managed-files").write_text(
         f"{root}/.aterm-monitor-root\n"
-        f"{root}/config.json\n"
+        f"{root}/aterm-monitor.py\n"
         f"{unit}/aterm-monitor.service\n"
         f"{unit}/aterm-monitor.slice\n",
         encoding="utf-8",
@@ -313,3 +313,118 @@ def test_a_fully_owned_manifest_is_accepted(tmp_path):
 
     assert done.returncode == 0, done.stderr
     assert "would remove 4 managed file(s)" in done.stdout
+
+
+# ---- KT03 review: the inventory is an allowlist, not a permission to delete ----
+
+def test_an_inventory_entry_for_a_foreign_file_inside_the_root_is_refused(tmp_path):
+    """Existing inside $ROOT is not the same as written by this tool.
+
+    The validator accepted any real file whose canonical path sat under the
+    root, so an inventory naming somebody else's file inside it was deleted.
+    """
+    root, unit, state = _owned_fixture(tmp_path, [])
+    precious = root / "precious.txt"
+    precious.write_text("keep me", encoding="utf-8")
+    (state / "managed-files").write_text(
+        f"{precious}\n"
+        f"{unit}/aterm-monitor.service\n"
+        f"{unit}/aterm-monitor.slice\n",
+        encoding="utf-8",
+    )
+    stub, log = _systemctl_stub(tmp_path)
+
+    done = _run(tmp_path, "--root", str(root), "--uninstall", "--apply", stub_dir=stub)
+
+    assert done.returncode != 0
+    assert "not a file this tool writes" in done.stderr
+    assert precious.read_text(encoding="utf-8") == "keep me"
+    assert not log.exists(), "systemd was contacted before the inventory was validated"
+
+
+def test_a_symlinked_ownership_marker_is_refused(tmp_path):
+    """The marker is the proof of ownership; a link is somebody else's file."""
+    root, unit, state = _owned_fixture(tmp_path, [])
+    marker = root / ".aterm-monitor-root"
+    forged = tmp_path / "forged-marker"
+    forged.write_text(marker.read_text(encoding="utf-8"), encoding="utf-8")
+    marker.unlink()
+    marker.symlink_to(forged)
+    (state / "managed-files").write_text(
+        f"{unit}/aterm-monitor.service\n{unit}/aterm-monitor.slice\n",
+        encoding="utf-8",
+    )
+    stub, log = _systemctl_stub(tmp_path)
+
+    done = _run(tmp_path, "--root", str(root), "--uninstall", "--apply", stub_dir=stub)
+
+    assert done.returncode != 0
+    assert "marker" in done.stderr and "symlink" in done.stderr
+    assert forged.is_file(), "the file the marker pointed at must survive"
+    assert not log.exists()
+
+
+def test_the_rendered_runtime_files_are_still_removable(tmp_path):
+    """The allowlist must not refuse what the service actually runs from $ROOT."""
+    root, unit, state = _owned_fixture(tmp_path, [])
+    runtime = root / "aterm-monitor.py"
+    runtime.write_text("# runtime\n", encoding="utf-8")
+    readme = root / "README.md"
+    readme.write_text("runtime notes\n", encoding="utf-8")
+    (state / "managed-files").write_text(
+        f"{root}/.aterm-monitor-root\n"
+        f"{runtime}\n"
+        f"{readme}\n"
+        f"{unit}/aterm-monitor.service\n"
+        f"{unit}/aterm-monitor.slice\n",
+        encoding="utf-8",
+    )
+
+    done = _run(tmp_path, "--root", str(root), "--uninstall")
+
+    assert done.returncode == 0, done.stderr
+    assert "would remove 5 managed file(s)" in done.stdout
+
+
+def test_a_symlinked_inventory_entry_that_resolves_to_an_owned_file_is_refused(
+    tmp_path,
+):
+    """Resolving both sides makes every link equal to its target (KT03 review).
+
+    The entry names a link, not the file this tool wrote. A check that compares
+    realpaths accepts it; exact strings refuse it.
+    """
+    root, unit, state = _owned_fixture(tmp_path, [])
+    owned = root / "aterm-monitor.py"
+    owned.write_text("# runtime\n", encoding="utf-8")
+    link = root / "alias.py"
+    link.symlink_to(owned)
+    (state / "managed-files").write_text(
+        f"{link}\n{unit}/aterm-monitor.service\n{unit}/aterm-monitor.slice\n",
+        encoding="utf-8",
+    )
+    stub, log = _systemctl_stub(tmp_path)
+
+    done = _run(tmp_path, "--root", str(root), "--uninstall", "--apply", stub_dir=stub)
+
+    assert done.returncode != 0
+    assert "reached through a link" in done.stderr
+    assert owned.read_text(encoding="utf-8") == "# runtime\n"
+    assert not log.exists()
+
+
+def test_a_root_reached_through_a_link_is_refused(tmp_path):
+    """The raw path is compared with its realpath before the resolved one is used."""
+    real = tmp_path / "real-root"
+    real.mkdir()
+    alias = tmp_path / "alias-root"
+    alias.symlink_to(real)
+    home = tmp_path / "home"
+    home.mkdir()
+    stub, log = _systemctl_stub(tmp_path)
+
+    done = _run(tmp_path, "--root", str(alias), "--uninstall", "--apply", stub_dir=stub)
+
+    assert done.returncode != 0
+    assert "reached through a link" in done.stderr
+    assert not log.exists()
