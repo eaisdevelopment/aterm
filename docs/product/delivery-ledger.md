@@ -1,5 +1,35 @@
 # ATerm delivery ledger
 
+## ATerm 1.2.0
+
+The owner approved publication and the recorded X11 and native Wayland
+comprehension findings on 5 December 2026. ATerm 1.2.0 was published at
+2026-12-05T07:56:58Z on
+`0c25ee9b20a51b90a9846e04091edb89e7cfd514`. All 172 acceptance results passed
+on the release revision. The tagged tests, launch, native Wayland and mutation
+jobs passed. Downloaded source, checksum, acceptance report and checklist
+matched the verified release. Installed rollback to 1.1.0 and 1.0.0 kept the
+original visible and outside-layout panes and foreground processes.
+
+[Release](https://github.com/eaisdevelopment/aterm/releases/tag/v1.2.0) ·
+[Acceptance report](https://github.com/eaisdevelopment/aterm/releases/download/v1.2.0/acceptance-report.md) ·
+[Release checklist](https://github.com/eaisdevelopment/aterm/releases/download/v1.2.0/release-checklist.md) ·
+[Tag workflow](https://github.com/eaisdevelopment/aterm/actions/runs/47496323392)
+
+| Item | Shipped behavior |
+| --- | --- |
+| BL-A3 | Project-name type-ahead selects the intended project and retains navigator focus. |
+| BL-D3 | Viewer find next/previous, go-to-line and line/column readout operate on the open buffer. |
+| BL-D12 | Viewer Wrap Lines preserves the text and saved bytes. |
+| BL-D11 | All Terminals shows current-layout states and opens existing tabs. |
+| BL-P1 | Literal terminal-history search provides next, previous and return to live. |
+| BL-P2 | Startup recovery previews a validated copy and preserves the damaged bytes. |
+| BL-D7 | Release-pinned Debian pilot builder source is included. Package asset publication remains a separate decision. |
+
+The owner explicitly moved Supervisor and the resource monitor to a later
+release. AgentMonitor retains its proposed 1.3 assignment. The stable rollback
+checkpoint still points to 1.0.0 under its existing approval.
+
 ## ATerm 1.1.0
 
 The owner approved the X11 and native Wayland walkthrough and publication on
