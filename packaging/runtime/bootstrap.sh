@@ -19,6 +19,36 @@ done
 
 [ "$(id -u)" -eq 0 ] && { echo "refuse to run as root: this is a user service" >&2; exit 2; }
 
+# A renderer that will later `rm -rf "$ROOT"` must not accept any path it is
+# handed. Refuse anything that is not absolute, that is / or $HOME, that
+# contains $HOME, or that sits outside the two places this tool may write.
+require_safe_root() {
+  case "$ROOT" in
+    /*) ;;
+    *) echo "refuse --root that is not an absolute path: $ROOT" >&2; exit 2 ;;
+  esac
+  case "$ROOT" in
+    *$'\n'*) echo "refuse --root containing a newline" >&2; exit 2 ;;
+    *'|'*) echo "refuse --root containing '|': $ROOT" >&2; exit 2 ;;
+  esac
+  real_home="$(cd "$HOME" && pwd -P)"
+  real_root="$(realpath -m -- "$ROOT")"
+  [ "$real_root" != "/" ] || { echo "refuse --root /" >&2; exit 2; }
+  [ "$real_root" != "$real_home" ] || { echo "refuse --root equal to \$HOME" >&2; exit 2; }
+  case "$real_home/" in
+    "$real_root"/*) echo "refuse --root that contains \$HOME: $ROOT" >&2; exit 2 ;;
+  esac
+  case "$real_root" in
+    "$real_home"/*|/tmp/*) ;;
+    *) echo "refuse --root outside \$HOME or /tmp: $ROOT" >&2; exit 2 ;;
+  esac
+  ROOT="$real_root"
+}
+require_safe_root
+
+# sed replacement text: escape the characters sed treats specially.
+sed_value() { printf '%s' "$1" | sed -e 's/[\\&|]/\\&/g'; }
+
 UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/aterm-monitor"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/aterm-monitor"
@@ -53,7 +83,13 @@ if [ "$APPLY" -eq 1 ]; then
   mkdir -p "$CONFIG_DIR/credentials" "$STATE_DIR" "$UNIT_DIR"
   chmod 700 "$CONFIG_DIR" "$CONFIG_DIR/credentials" "$STATE_DIR"
 fi
-mkdir -p "$ROOT"
+# Render-only writes nothing at all: creating $ROOT here is what made a dry
+# run touch the owner's home.
+if [ "$APPLY" -eq 1 ]; then
+  mkdir -p "$ROOT"
+else
+  say "would create: $ROOT"
+fi
 
 say "rendering into $ROOT"
 say "  state:       $STATE_DIR"
@@ -62,8 +98,10 @@ say "  unit dir:    $UNIT_DIR"
 
 if [ "$APPLY" -eq 1 ]; then
   cp "$HERE/aterm-monitor.slice" "$UNIT_DIR/aterm-monitor.slice"
-  sed -e "s|@ROOT@|$ROOT|g" -e "s|@CONFIG_DIR@|$CONFIG_DIR|g" \
-      -e "s|@STATE_DIR@|$STATE_DIR|g" -e "s|@PYTHON@|$PYTHON|g" \
+  sed -e "s|@ROOT@|$(sed_value "$ROOT")|g" \
+      -e "s|@CONFIG_DIR@|$(sed_value "$CONFIG_DIR")|g" \
+      -e "s|@STATE_DIR@|$(sed_value "$STATE_DIR")|g" \
+      -e "s|@PYTHON@|$(sed_value "$PYTHON")|g" \
       "$HERE/aterm-monitor.service.in" > "$UNIT_DIR/aterm-monitor.service"
   systemctl --user daemon-reload
   systemctl --user enable --now aterm-monitor.service
