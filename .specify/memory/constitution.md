@@ -1,5 +1,10 @@
 <!--
 Sync Impact Report
+- Version change: 2.6.0 → 2.7.0 (2026-12-05)
+- Reason: owner approved opt-in AgentMonitor F01–F22 and read-only Supervisor telemetry for 1.3.
+- Modified principle: I. Adds an explicit scope exception for the isolated monitoring service
+  and its GTK/browser consumers. Principles II–V and agent-neutral terminal launch still apply.
+- Alignment: docs/specification/ATerm_MVP_Specification.md and specs/017-application-monitoring.
 - Version change: 2.3.0 → 2.4.0 (2026-12-02)
 - Reason: D-06(a) approved tmux-owned bounded pane history alongside ordinary emulator scrollback.
 - Modified principle: II. The live terminal stays on the real VTE PTY. The dedicated tmux server's
@@ -77,6 +82,14 @@ ownership and recovery in spec 010, and operator-set terminal marks in spec 007.
   code editing, image previews, database server, custom background daemon, or cloud service.
   There is no recovery after a reboot or tmux-server loss, no Windows or macOS build, and no
   portability framework.
+- The opt-in 1.3 monitoring feature in [spec 017](../../specs/017-application-monitoring/spec.md)
+  has a limited exception to the exclusions on provider APIs, subscription observation and a local
+  service. Its approved scope is read-side provider identity, quota and billing, a user-managed
+  monitoring registry, observation and alert history, authenticated monitoring interfaces and
+  read-only ATerm application telemetry for Supervisor. It has independent local data and provider
+  profiles. It MUST NOT control installed agents, inject terminal input, start or stop existing
+  terminal processes, or infer agent progress. The normal terminal remains usable when the
+  monitoring service is disabled, absent, or offline.
 - ATerm MUST avoid project indexing, code analysis, and unnecessary background processing.
   Required GIO monitoring of open files and necessary asynchronous or worker execution are in
   scope; the prohibition is on unnecessary work, not on every background mechanism.
@@ -343,4 +356,4 @@ integrated desktop session. (§6, §10, §11)
 - **Ratification**: amendments are ratified when merged with an updated version line. The
   current version is the authority for the next Constitution Check.
 
-**Version**: 2.6.0 | **Ratified**: 2026-11-27 | **Last Amended**: 2026-12-02
+**Version**: 2.7.0 | **Ratified**: 2026-11-27 | **Last Amended**: 2026-12-05

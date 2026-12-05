@@ -1,0 +1,262 @@
+{
+  "release": "1.3.0",
+  "candidate_revision": null,
+  "requirements": [
+    {
+      "id": "F01",
+      "title": "Organizations and accounts",
+      "tickets": [
+        "KT05"
+      ],
+      "status": "Not run",
+      "evidence": []
+    },
+    {
+      "id": "F02",
+      "title": "Provider installations and capabilities",
+      "tickets": [
+        "KT11"
+      ],
+      "status": "Not run",
+      "evidence": []
+    },
+    {
+      "id": "F03",
+      "title": "Claude identity and quota",
+      "tickets": [
+        "KT06"
+      ],
+      "status": "Not run",
+      "evidence": []
+    },
+    {
+      "id": "F04",
+      "title": "Codex identity and quota",
+      "tickets": [
+        "KT09"
+      ],
+      "status": "Not run",
+      "evidence": []
+    },
+    {
+      "id": "F05",
+      "title": "Ollama cloud balances",
+      "tickets": [
+        "KT10"
+      ],
+      "status": "Not run",
+      "evidence": []
+    },
+    {
+      "id": "F06",
+      "title": "Organization provider coverage",
+      "tickets": [
+        "KT11"
+      ],
+      "status": "Not run",
+      "evidence": []
+    },
+    {
+      "id": "F07",
+      "title": "Quota overview",
+      "tickets": [
+        "KT08"
+      ],
+      "status": "Not run",
+      "evidence": []
+    },
+    {
+      "id": "F08",
+      "title": "Account details and provenance",
+      "tickets": [
+        "KT08"
+      ],
+      "status": "Not run",
+      "evidence": []
+    },
+    {
+      "id": "F09",
+      "title": "Background collection and run history",
+      "tickets": [
+        "KT07"
+      ],
+      "status": "Not run",
+      "evidence": []
+    },
+    {
+      "id": "F10",
+      "title": "Runtime processes and sessions",
+      "tickets": [
+        "KT12"
+      ],
+      "status": "Not run",
+      "evidence": []
+    },
+    {
+      "id": "F11",
+      "title": "Account association and existing-tab navigation",
+      "tickets": [
+        "KT13",
+        "KT14"
+      ],
+      "status": "Not run",
+      "evidence": []
+    },
+    {
+      "id": "F12",
+      "title": "Anthropic API billing",
+      "tickets": [
+        "KT15"
+      ],
+      "status": "Not run",
+      "evidence": []
+    },
+    {
+      "id": "F13",
+      "title": "OpenAI API billing",
+      "tickets": [
+        "KT16"
+      ],
+      "status": "Not run",
+      "evidence": []
+    },
+    {
+      "id": "F14",
+      "title": "Ollama usage analytics",
+      "tickets": [
+        "KT17"
+      ],
+      "status": "Not run",
+      "evidence": []
+    },
+    {
+      "id": "F15",
+      "title": "Financial overview and pools",
+      "tickets": [
+        "KT17"
+      ],
+      "status": "Not run",
+      "evidence": []
+    },
+    {
+      "id": "F16",
+      "title": "Reports, history and charts",
+      "tickets": [
+        "KT18"
+      ],
+      "status": "Not run",
+      "evidence": []
+    },
+    {
+      "id": "F17",
+      "title": "Spending rate and forecasts",
+      "tickets": [
+        "KT19"
+      ],
+      "status": "Not run",
+      "evidence": []
+    },
+    {
+      "id": "F18",
+      "title": "Alerts and rules",
+      "tickets": [
+        "KT20"
+      ],
+      "status": "Not run",
+      "evidence": []
+    },
+    {
+      "id": "F19",
+      "title": "Authentication and scoped access",
+      "tickets": [
+        "KT21"
+      ],
+      "status": "Not run",
+      "evidence": []
+    },
+    {
+      "id": "F20",
+      "title": "Health, diagnostics and data operations",
+      "tickets": [
+        "KT22"
+      ],
+      "status": "Not run",
+      "evidence": []
+    },
+    {
+      "id": "F21",
+      "title": "Optional browser companion",
+      "tickets": [
+        "KT21"
+      ],
+      "status": "Not run",
+      "evidence": []
+    },
+    {
+      "id": "F22",
+      "title": "Product and support links",
+      "tickets": [
+        "KT23"
+      ],
+      "status": "Not run",
+      "evidence": []
+    }
+  ],
+  "telemetry": [
+    {
+      "id": "TEL-01",
+      "title": "Authorized, versioned telemetry contract",
+      "status": "Not run",
+      "evidence": []
+    },
+    {
+      "id": "TEL-02",
+      "title": "Bounded collector and lifecycle evidence",
+      "status": "Not run",
+      "evidence": []
+    },
+    {
+      "id": "TEL-03",
+      "title": "Installed Supervisor consumer and same-pane behavior",
+      "status": "Not run",
+      "evidence": []
+    }
+  ],
+  "release_gates": [
+    {
+      "id": "G0",
+      "status": "Not run",
+      "evidence": []
+    },
+    {
+      "id": "G1",
+      "status": "Not run",
+      "evidence": []
+    },
+    {
+      "id": "G2",
+      "status": "Not run",
+      "evidence": []
+    },
+    {
+      "id": "G3",
+      "status": "Not run",
+      "evidence": []
+    },
+    {
+      "id": "G4",
+      "status": "Not run",
+      "evidence": []
+    },
+    {
+      "id": "G5",
+      "status": "Not run",
+      "evidence": []
+    },
+    {
+      "id": "G6",
+      "status": "Not run",
+      "evidence": []
+    }
+  ]
+}

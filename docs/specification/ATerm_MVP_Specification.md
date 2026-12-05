@@ -13,6 +13,8 @@ A project is an existing directory on the local filesystem. The user can run sev
 
 ATerm is not an IDE, an AI agent orchestrator, a task management system, or a replacement for the CLI applications themselves. Claude Code, Codex, and other agents are ordinary interactive programs from ATerm's perspective. Their installation, authentication, subscriptions, configuration, execution and agent-specific functionality remain outside ATerm.
 
+From ATerm 1.3, the owner-approved [monitoring extension](../../specs/017-application-monitoring/spec.md) may authenticate user-created monitoring profiles, read supported provider observations and expose read-only application telemetry. Regular CLI agent authentication and execution remain independent of the extension. The core terminal workflow remains available when the extension is absent or offline.
+
 The objective is to deliver a small, reliable working application quickly. Prefer established components and straightforward implementations. Do not implement additional product features on the basis that they might be useful later.
 
 ### 1.1 Required capabilities
@@ -32,6 +34,8 @@ The objective is to deliver a small, reliable working application quickly. Prefe
 ### 1.2 Out of scope
 
 No agent-specific integrations, agent launch templates, AI provider APIs, model or subscription management, agent status inference, automated orchestration, prompt dispatch, task queues, SSH or remote execution, Git integrations, Git worktrees, project indexing, semantic search, LSP, autocomplete, code editing, image previews, database server, custom background daemon or cloud service.
+
+The monitoring extension is the sole exception defined by spec 017 for its provider reads and local service. It authorizes no agent launch, agent administration, or terminal command dispatch.
 
 Terminal marks store the operator's navigation choices on existing terminal records.
 
