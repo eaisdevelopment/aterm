@@ -73,7 +73,7 @@ Codex drafts or updates the appropriate specifications before integration. If on
 ## Release sequencing
 
 - Keep the BL-A3 repair eligible for a 1.1 patch if the owner needs it before the next minor release. The viewer controls introduce new behavior and are candidates for the next minor release.
-- Preserve the proposed 1.2 scope for the Supervisor panel and read-only resource monitor. Verify viewer changes independently so their integration and acceptance can finish while the 1.2 product scope is decided. Merge the two scopes into a release candidate only after the owner approves the release assignment.
+- On 5 December 2026, the owner assigned the completed backlog bundle to 1.2.0 and moved the Supervisor panel and read-only resource monitor to a later release.
 - Keep the AgentMonitor transfer in the proposed 1.3 scope. BL-D19 still depends on the read-only monitor and has its own approval. Pending decisions in the [decision packet](backlog-followup-decisions.md) carry no release assignment.
 
 ## Completion
