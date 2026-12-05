@@ -52,6 +52,12 @@ sed_value() { printf '%s' "$1" | sed -e 's/[\\&|]/\\&/g'; }
 UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/aterm-monitor"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/aterm-monitor"
+# Only files this tool wrote may ever be removed, and only under a root it
+# marked itself. The marker is the proof of ownership; the inventory is the
+# exhaustive list of what is ours (KT03 safety checkpoint).
+MARKER_NAME=".aterm-monitor-root"
+MARKER="$ROOT/$MARKER_NAME"
+INVENTORY="$STATE_DIR/managed-files"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PYTHON="$(command -v python3 || true)"
 [ -n "$PYTHON" ] || { echo "python3 not found" >&2; exit 2; }
@@ -59,17 +65,133 @@ PYTHON="$(command -v python3 || true)"
 say() { printf '%s\n' "$*"; }
 run() { if [ "$APPLY" -eq 1 ]; then "$@"; else say "would run: $*"; fi; }
 
+# Everything the uninstall will act on is validated before the first systemd
+# call and before the first deletion. A foreign or malformed root must cause
+# zero systemd calls and zero file changes (KT03 review).
+validate_owned_manifest() {
+  "$PYTHON" - "$ROOT" "$UNIT_DIR" "$MARKER" "$INVENTORY" <<'PY'
+import os
+import sys
+
+root, unit_dir, marker, inventory = sys.argv[1:5]
+units = ("aterm-monitor.service", "aterm-monitor.slice")
+unit_paths = {os.path.realpath(os.path.join(unit_dir, name)) for name in units}
+
+
+def refuse(message):
+    sys.stderr.write("refuse to remove anything: %s\n" % message)
+    raise SystemExit(2)
+
+
+def canonical(path):
+    return os.path.realpath(path)
+
+
+try:
+    marker_lines = open(marker, encoding="utf-8").read().splitlines()
+except OSError:
+    refuse("cannot read the ownership marker %s" % marker)
+if not marker_lines or marker_lines[0] != "aterm-monitor v1":
+    refuse("the marker is not one this tool wrote")
+fields = dict(line.split("=", 1) for line in marker_lines[1:] if "=" in line)
+if canonical(fields.get("root", "")) != root:
+    refuse("the marker names a different root than %s" % root)
+declared = sorted(
+    line.split("=", 1)[1] for line in marker_lines if line.startswith("unit=")
+)
+if declared != sorted(units):
+    refuse("the marker's unit list does not match what this tool writes")
+
+if not os.path.isfile(inventory):
+    refuse("no inventory at %s, so nothing proves what is ours" % inventory)
+try:
+    entries = [
+        line
+        for line in open(inventory, encoding="utf-8").read().splitlines()
+        if line
+    ]
+except OSError as exc:
+    refuse("cannot read the inventory: %s" % exc)
+if not entries:
+    refuse("the inventory is empty")
+
+accepted = set()
+for entry in entries:
+    if not os.path.isabs(entry):
+        refuse("relative inventory entry: %s" % entry)
+    if ".." in entry.split(os.sep):
+        refuse("inventory entry contains a traversal: %s" % entry)
+    if os.path.islink(entry):
+        refuse("inventory entry is a symlink: %s" % entry)
+    real = canonical(entry)
+    if real in unit_paths:
+        accepted.add(real)
+        continue
+    try:
+        inside = os.path.commonpath([real, root]) == root
+    except ValueError:
+        inside = False
+    if not inside or real == root:
+        refuse("inventory entry is outside the managed paths: %s" % entry)
+    parent = os.path.dirname(real)
+    while parent not in (root, "/"):
+        if os.path.islink(parent):
+            refuse("inventory entry has a symlinked parent: %s" % entry)
+        parent = os.path.dirname(parent)
+    accepted.add(real)
+
+if not unit_paths.issubset(accepted):
+    refuse("the inventory does not list the unit files this tool writes")
+print("\n".join(sorted(accepted)))
+PY
+}
+
+# Stop must succeed before anything is removed. An already-absent or inactive
+# unit counts as stopped; any other failure aborts, because removing files
+# under a unit that is still running is how a "cleanup" becomes an outage.
+stop_unit() {
+  if [ "$APPLY" -ne 1 ]; then
+    say "would run: systemctl --user disable --now aterm-monitor.service"
+    return 0
+  fi
+  if systemctl --user disable --now aterm-monitor.service; then
+    return 0
+  fi
+  load_state="$(systemctl --user show -p LoadState --value aterm-monitor.service 2>/dev/null || true)"
+  active="$(systemctl --user is-active aterm-monitor.service 2>/dev/null || true)"
+  case "$load_state:$active" in
+    not-found:*|*:inactive) return 0 ;;
+  esac
+  echo "failed to stop aterm-monitor.service (LoadState=${load_state:-unknown}, active=${active:-unknown}); nothing was removed" >&2
+  exit 1
+}
+
 if [ "$STOP" -eq 1 ]; then
-  run systemctl --user disable --now aterm-monitor.service || true
+  stop_unit
   say "stopped (files left in place; use --uninstall to remove them)"
   exit 0
 fi
 
 if [ "$UNINSTALL" -eq 1 ]; then
-  run systemctl --user disable --now aterm-monitor.service || true
-  run rm -f "$UNIT_DIR/aterm-monitor.service" "$UNIT_DIR/aterm-monitor.slice"
-  run rm -rf "$ROOT"
-  say "removed the unit and $ROOT; state in $STATE_DIR and credentials in $CONFIG_DIR are kept"
+  # Validate first: a foreign root, a missing or mismatched inventory, or an
+  # inventory naming anything this tool did not write is refused here, before
+  # the unit is touched and before any file is removed.
+  managed_list="$(validate_owned_manifest)" || exit 2
+  stop_unit
+  removed=0
+  if [ "$APPLY" -eq 1 ]; then
+    while IFS= read -r managed; do
+      [ -n "$managed" ] || continue
+      rm -f -- "$managed" && removed=$((removed + 1))
+    done <<< "$managed_list"
+    rm -f -- "$INVENTORY"
+    # Non-recursive: an empty root goes, one holding anything else stays.
+    rmdir -- "$ROOT" 2>/dev/null || true
+  else
+    count="$(printf '%s\n' "$managed_list" | grep -c . || true)"
+    say "would remove $count managed file(s) listed in $INVENTORY, never the whole root"
+  fi
+  say "removed $removed managed file(s); state in $STATE_DIR and credentials in $CONFIG_DIR are kept"
   exit 0
 fi
 
@@ -87,6 +209,14 @@ fi
 # run touch the owner's home.
 if [ "$APPLY" -eq 1 ]; then
   mkdir -p "$ROOT"
+  : > "$INVENTORY"
+  {
+    printf 'aterm-monitor v1\n'
+    printf 'root=%s\n' "$ROOT"
+    printf 'unit=aterm-monitor.service\n'
+    printf 'unit=aterm-monitor.slice\n'
+  } > "$MARKER"
+  printf '%s\n' "$MARKER" >> "$INVENTORY"
 else
   say "would create: $ROOT"
 fi
@@ -98,11 +228,13 @@ say "  unit dir:    $UNIT_DIR"
 
 if [ "$APPLY" -eq 1 ]; then
   cp "$HERE/aterm-monitor.slice" "$UNIT_DIR/aterm-monitor.slice"
+  printf '%s\n' "$UNIT_DIR/aterm-monitor.slice" >> "$INVENTORY"
   sed -e "s|@ROOT@|$(sed_value "$ROOT")|g" \
       -e "s|@CONFIG_DIR@|$(sed_value "$CONFIG_DIR")|g" \
       -e "s|@STATE_DIR@|$(sed_value "$STATE_DIR")|g" \
       -e "s|@PYTHON@|$(sed_value "$PYTHON")|g" \
       "$HERE/aterm-monitor.service.in" > "$UNIT_DIR/aterm-monitor.service"
+  printf '%s\n' "$UNIT_DIR/aterm-monitor.service" >> "$INVENTORY"
   systemctl --user daemon-reload
   systemctl --user enable --now aterm-monitor.service
 else
