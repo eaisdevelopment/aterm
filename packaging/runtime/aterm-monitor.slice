@@ -1,0 +1,5 @@
+[Unit]
+Description=ATerm monitoring slice (keeps the collector out of app.slice)
+
+[Slice]
+# No limits here on purpose: a cap belongs to TEL-01's measured budget, not to packaging.

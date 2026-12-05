@@ -1,0 +1,26 @@
+# Rendered by bootstrap.sh; do not edit in place.
+[Unit]
+Description=ATerm monitoring collector (isolated runtime)
+Documentation=file://@ROOT@/README.md
+After=default.target
+
+[Service]
+Type=simple
+Slice=aterm-monitor.slice
+WorkingDirectory=@ROOT@
+EnvironmentFile=-@CONFIG_DIR@/monitor.env
+Environment=ATERM_MONITOR_DATA=@STATE_DIR@
+Environment=ATERM_MONITOR_CREDENTIALS=@CONFIG_DIR@/credentials
+Environment=ATERM_MONITOR_PORT=8737
+Environment=ATERM_MONITOR_WORKERS=2
+ExecStart=@PYTHON@ @ROOT@/aterm-monitor.py
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=read-only
+ProtectSystem=strict
+ReadWritePaths=@STATE_DIR@
+
+[Install]
+WantedBy=default.target
