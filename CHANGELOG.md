@@ -6,6 +6,30 @@ All notable changes to ATerm are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.2.0]
+
+### Added
+
+- Open **View → All Terminals** to inspect the current layout's terminals by
+  group and project, see their states and jump to an existing tab.
+- Use **Find in Terminal History…** from a connected terminal tab's menu to
+  search literal text, move between matches and return to live output.
+- Use viewer find next and previous, go-to-line and the line/column readout
+  on the open file buffer. Enable **Wrap Lines** from the file-tab menu.
+- Restore a validated configuration copy from the startup error dialog after
+  reviewing its path, timestamp, schema and record counts. The damaged file's
+  bytes are preserved separately before replacement.
+
+### Fixed
+
+- Search project names when typing in the Projects pane and keep keyboard
+  focus in the navigator until the operator opens a project.
+
+### Internal
+
+- Add an Ubuntu 24.04 Debian package pilot built from a pinned release tag
+  and full commit. Package distribution requires a separate decision.
+
 
 ## [1.1.0]
 

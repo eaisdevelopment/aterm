@@ -1,6 +1,6 @@
 # ATerm user guide
 
-This guide covers ATerm 1.1.
+This guide covers ATerm 1.2.
 
 ## Start ATerm
 
@@ -10,13 +10,13 @@ On Ubuntu 24.04 with a desktop session, install the system packages.
 sudo apt install git python3 python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91 tmux
 ```
 
-Clone the repository and install a desktop launcher pinned to the 1.1 tag. The installer
+Clone the repository and install a desktop launcher pinned to the 1.2 tag. The installer
 reads release tags from the Git checkout.
 
 ```sh
 git clone https://github.com/eaisdevelopment/aterm.git
 cd aterm
-bin/install-desktop --tag v1.1.0
+bin/install-desktop --tag v1.2.0
 ```
 
 If you already have a checkout, run `git fetch --tags` there before installing.
@@ -48,6 +48,16 @@ Type parts of its group, project or terminal name. The results show each termina
 paths distinguish projects that share a name. Click a result or select it with **Up** and **Down**
 and press **Enter**. Press **Escape** to close the switcher and return focus to where you opened it.
 Plain **Ctrl+P** still goes to the terminal.
+
+Use **View → All Terminals** for a persistent list of the current layout’s terminals.
+Each row shows its group, project, name and state. Select a row and press Enter
+or choose **Open Terminal**. Escape or **Back to Workspace** returns to the
+previous view. **Recover Terminals…** opens the existing recovery flow for
+records outside the layout.
+
+Right-click a connected terminal tab and choose **Find in Terminal History…**
+to search for literal text. Enter or **Next** finds an older match, **Previous**
+finds a newer match, and **Return to Live** restores the live pane.
 
 For terminal history, use **Shift+Page Up** and **Shift+Page Down**, or scroll with the wheel.
 If a full-screen program requests mouse reporting, the wheel goes to that program while the
@@ -128,3 +138,14 @@ external change conflicts with an unsaved edit, the viewer asks how to proceed. 
 to keep your work at a different path. A file tab's context menu offers absolute and relative
 paths, File Info, and the file manager handoff. For files larger than the edit limit or files with
 save restrictions, the viewer describes why the original is read-only.
+
+Use **Ctrl+F** in the viewer for find next and previous, and **Ctrl+G** for
+go-to-line. The position readout shows the logical line and column. These
+controls operate on the open buffer, including unsaved text. Right-click the
+file tab and enable **Wrap Lines** to fit long lines to the current width.
+The setting lasts for that tab and preserves the file’s text and newlines.
+
+If startup reports a damaged configuration, review the backup path, time,
+schema and counts, select a copy, and choose **Restore Configuration**. ATerm
+keeps the damaged bytes in a separate `config.json.unreadable-…` file. A changed
+copy requires a fresh preview and confirmation.
