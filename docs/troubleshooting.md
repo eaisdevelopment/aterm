@@ -1,6 +1,6 @@
 # ATerm support and recovery
 
-ATerm 1.3.1 supports Ubuntu 24.04 on X11 and native Wayland with the system Python 3.12, PyGObject, GTK 3, VTE 2.91 and distribution tmux. CI uses
+ATerm 1.3.2 supports Ubuntu 24.04 on X11 and native Wayland with the system Python 3.12, PyGObject, GTK 3, VTE 2.91 and distribution tmux. CI uses
 Ubuntu 24.04. Report the exact distribution version and display backend when asking about another
 environment.
 
@@ -57,7 +57,7 @@ automatic pre-migration copies.
 
 1. Quit ATerm with sessions running. Make a fresh copy of the current profile using the
    procedure above. This preserves terminal associations added since the upgrade.
-2. For a return from ATerm 1.3.1 to 1.2.0, 1.1, 1.0.0 or 0.4.0, keep the active schema 4 profile.
+2. For a return from ATerm 1.3.2 to 1.3.1, 1.2.0, 1.1, 1.0.0 or 0.4.0, keep the active schema 4 profile.
    These earlier releases can reopen its saved layouts, marks and terminal ownership records.
    Keep the profile copy to preserve open file tabs and workspace order.
    For a return to a release that uses an earlier schema, restore the earlier profile from your
@@ -98,8 +98,8 @@ paths, credentials, and file contents may be private. [ATerm issues](https://git
 
 ## The update banner is missing or an update failed
 
-The checker is available from 1.3.1. An older running window needs one initial
-upgrade and restart, even if the desktop launcher already points at the new
+The checker is available from 1.3.1. A running version older than that needs
+one initial upgrade and restart, even if the desktop launcher already points at the new
 export. Check **Help → About ATerm**. Startup is quiet when GitHub is unreachable
 or there is no newer stable release; use **Help → Check for Updates…** for
 explicit feedback. `ATERM_DISABLE_UPDATE_CHECK=1` disables automatic checks.

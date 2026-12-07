@@ -1,6 +1,6 @@
 # ATerm user guide
 
-This guide covers the published ATerm 1.3.1 workflows. See the [demo kit](demo/README.md)
+This guide covers the published ATerm 1.3.2 workflows. See the [demo kit](demo/README.md)
 for a repeatable introduction with disposable projects.
 
 ## Start ATerm
@@ -11,13 +11,13 @@ On Ubuntu 24.04 with a desktop session, install the system packages.
 sudo apt install git python3 python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91 tmux
 ```
 
-Clone the repository and install a desktop launcher pinned to the 1.3.1 tag. The installer
+Clone the repository and install a desktop launcher pinned to the 1.3.2 tag. The installer
 reads release tags from the Git checkout.
 
 ```sh
 git clone https://github.com/eaisdevelopment/aterm.git
 cd aterm
-bin/install-desktop --tag v1.3.1
+bin/install-desktop --tag v1.3.2
 ```
 
 If you already have a checkout, run `git fetch --tags` there before installing.
@@ -164,8 +164,8 @@ working while it runs. A completed installation offers **Restart now** or
 **Later**; it does not close your window automatically. Restart uses the normal
 unsaved-file choices and preserves running tmux sessions.
 
-Older copies need one initial upgrade to gain the checker. Install the published
-1.3.1 source archive as described in the [README](../README.md#install-and-start),
+Versions before 1.3.1 need one initial upgrade to gain the checker. Install the published
+1.3.2 source archive as described in the [README](../README.md#install-and-start),
 quit with sessions running and reopen from the desktop entry. Merely opening an
 already-running old instance does not switch its code.
 
@@ -183,8 +183,9 @@ backlog items. Use your shell or file manager for those operations in this relea
 
 ## Before a presentation
 
-Use the [demo kit](demo/README.md) and its separate profile rather than live
-client or personal data. Leave optional activity automation off; quiet text
+You can demonstrate your usual workspace, keeping private data out of view,
+or choose the [optional demo kit](demo/README.md) for disposable sample projects.
+Leave optional activity automation off; quiet text
 is not proof that an agent needs input. The core workflow requires no agent
 account or sign-in. The [brief](demo/brief.md) separates shipped results,
 release evidence, limitations and future work.

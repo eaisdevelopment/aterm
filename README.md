@@ -9,9 +9,9 @@ folders at once. Group projects, keep a separate set of terminals for each one,
 and browse and edit files beside the running work. Close the window and return
 to the same terminal sessions while their tmux server remains running.
 
-**Current release: [1.3.1](https://github.com/eaisdevelopment/aterm/releases/tag/v1.3.1).**
+**Current release: [1.3.2](https://github.com/eaisdevelopment/aterm/releases/tag/v1.3.2).**
 [User guide](docs/user-guide.md) · [Demo walkthrough](docs/demo/README.md) ·
-[Support and recovery](docs/troubleshooting.md) · [Release notes](docs/releases/v1.3.1.md)
+[Support and recovery](docs/troubleshooting.md) · [Release notes](docs/releases/v1.3.2.md)
 
 ## What you can do
 
@@ -47,14 +47,14 @@ by the Ubuntu release checks.
 
 ## Install and start
 
-Download `aterm-1.3.1.tar.gz` and `SHA256SUMS` from the
-[release](https://github.com/eaisdevelopment/aterm/releases/tag/v1.3.1). In the
+Download `aterm-1.3.2.tar.gz` and `SHA256SUMS` from the
+[release](https://github.com/eaisdevelopment/aterm/releases/tag/v1.3.2). In the
 download directory:
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
-tar -xzf aterm-1.3.1.tar.gz
-cd aterm-1.3.1
+tar -xzf aterm-1.3.2.tar.gz
+cd aterm-1.3.2
 ./bin/install-desktop
 ```
 
@@ -66,11 +66,11 @@ From a Git checkout, fetch the release tags and pin the desktop launcher:
 
 ```sh
 git fetch --tags
-./bin/install-desktop --tag v1.3.1
+./bin/install-desktop --tag v1.3.2
 ```
 
-This creates a separate export under `$XDG_DATA_HOME/aterm/v1.3.1`, normally
-`~/.local/share/aterm/v1.3.1`. Later edits in the checkout do not change that
+This creates a separate export under `$XDG_DATA_HOME/aterm/v1.3.2`, normally
+`~/.local/share/aterm/v1.3.2`. Later edits in the checkout do not change that
 pinned installation. See [updates and rollback](docs/user-guide.md#update-aterm).
 
 ## Try a five-minute workflow
@@ -81,9 +81,10 @@ pinned installation. See [updates and rollback](docs/user-guide.md#update-aterm)
 4. Open a text file in **Files**. Edit and save it with **Ctrl+S**.
 5. Choose **Quit (sessions keep running)**, reopen ATerm and reconnect.
 
-For a repeatable presentation with two disposable projects and no real project
-data, use the [demo kit](docs/demo/README.md). It includes a setup command,
-a timed walkthrough and questions to expect from colleagues.
+You can demonstrate your normal ATerm workspace. The [optional demo kit](docs/demo/README.md)
+provides two disposable projects if you prefer sample data, plus a timed
+walkthrough and questions to expect from colleagues. It is not needed to update
+or use the application.
 
 ## Run from source
 
@@ -228,8 +229,8 @@ coincide. Removing the project from ATerm does not remove its directory.
 
 ## Tests
 
-The [1.3.1 release evidence](https://github.com/eaisdevelopment/aterm/releases/tag/v1.3.1)
-records 1,585 tests passed on each of X11 and native Wayland, plus launch,
+The [1.3.2 release evidence](https://github.com/eaisdevelopment/aterm/releases/tag/v1.3.2)
+records 1,587 tests passed on each of X11 and native Wayland, plus launch,
 schema compatibility, lint and seven invariant mutations. Those counts apply to
 that pinned release, not every later checkout or a physical usability study.
 

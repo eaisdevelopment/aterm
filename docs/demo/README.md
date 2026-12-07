@@ -4,12 +4,20 @@
 8–10 minutes, followed by questions. **Aim:** show useful working software and
 its boundaries, then collect concrete workflow feedback.
 
-Start with the [one-page brief](brief.md). The core workflow baseline is published
-ATerm 1.3.1. The demo kit and cleaned artwork are presentation polish prepared
-on top of that baseline; record the actual revision from **About ATerm** rather
-than describing an unpublished candidate as a published release.
+Start with the [one-page brief](brief.md). The current release is ATerm 1.3.2.
+You can demonstrate the normal installed
+application and your usual workspace. The sample-project launcher is optional;
+it is not part of the application update. Record the actual version from
+**About ATerm**.
 
 ## Prepare before colleagues arrive
+
+For the normal app, install the current update, restart when convenient and
+choose suitable projects without private material on screen. Skip the optional
+fixture setup below if you will use that workspace. The walkthrough works with
+your own project names in place of Atlas and Beacon.
+
+### Optional sample workspace
 
 1. Use Ubuntu 24.04 with the required GTK/VTE/tmux system packages. Choose a
    readable desktop scale and enlarge the window before the presentation.
@@ -76,9 +84,8 @@ terminal output or credentials.
 
 ## About appearance
 
-These captures show the polished candidate through the real application About
-flow on an isolated X11 display. They illustrate the cleaned artwork and
-compact dialog, not a claim that this candidate is already a published release.
+These captures show the 1.3.2 application About flow on an isolated X11
+display. They illustrate the cleaned artwork and compact dialog.
 The HiDPI 2× check is recorded separately in the QA evidence.
 
 | Light theme | Dark theme |

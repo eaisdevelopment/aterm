@@ -1,6 +1,6 @@
 # ATerm compatibility contract
 
-This contract applies through ATerm 1.3.1. The owner approved the original
+This contract applies through ATerm 1.3.2. The owner approved the original
 schema 4 compatibility contract on 4 December 2026. The release
 gate records the exact revision, historical release pins, and acceptance evidence.
 

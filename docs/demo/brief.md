@@ -18,22 +18,20 @@ one workspace, and lets you return to the same running terminal sessions.”
 | Persistent terminal sessions | Same heartbeat PID before and after normal GUI quit/reopen | The same tmux server/socket must survive. Reboot and explicit session closure end processes. |
 | Named layouts and explicit recovery | Save/load a layout; recover an omitted owned terminal | A layout stores associations, not a checkpoint of process memory. |
 | File browsing and editing | Find, edit, save, file info and path copying | Not a full IDE; some files are read-only for safety or encoding reasons. |
-| User-controlled updates | Startup offer, manual check, separate install and restart choices | An older copy needs one initial upgrade. Internet is needed for release lookup/download, not ordinary terminal work. |
+| User-controlled updates | Startup offer, manual check, separate install and restart choices | Versions before 1.3.1 need an initial upgrade. Internet is needed for release lookup/download, not ordinary terminal work. |
 | Optional local application telemetry | Separate read-only Supervisor contract and service | Not required for the demo; not provider balance monitoring or a full Supervisor dashboard. |
 
 ## Evidence appropriate to cite
 
-The [published 1.3.1 release](https://github.com/eaisdevelopment/aterm/releases/tag/v1.3.1)
-records **1,585 tests passed on each of X11 and native Wayland**, launch and
+The [published 1.3.2 release](https://github.com/eaisdevelopment/aterm/releases/tag/v1.3.2)
+records **1,587 tests passed on each of X11 and native Wayland**, launch and
 reattachment checks, schema compatibility, lint and all seven documented
 invariant mutations. Its attached report distinguishes native input injection,
-manual observations, historical evidence and test limits. The release's tag
-workflow did not schedule; its exact-source main checks, same exporter and fresh
-mutation run were completed directly and disclosed.
-
+manual observations, historical evidence and test limits.
 Those numbers describe a pinned release. They are not proof of every possible
 workflow, a performance guarantee or a substitute for the colleague's usability
-feedback. Record the actual polish/demo candidate revision separately.
+feedback. Record the actual application version used in the presentation. The sample
+workspace is optional; the normal updated application contains the same polish.
 
 ## What is not promised
 
