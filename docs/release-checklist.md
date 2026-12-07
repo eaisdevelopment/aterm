@@ -38,6 +38,8 @@ map to plan physical keyboard and pointer checks and select regressions.
 | Closing, saved layouts, terminal status, or recovery | C1–C7, C-02, C-03, and applicable ownership rows. Cancel and confirm destructive actions. Compare the sessions listed in the dialog with the sessions actually closed. |
 | File tree, viewer, or file writes | E1–E7 and the applicable file-edit and dirty-viewer rows. Verify reload, replacement, monitoring cleanup, and consent to discard. |
 | Configuration, installation, or packaging | A3, C1–C3, C7, and F1–F4. Check upgrades, rollback, and errors with isolated data. |
+| Optional Supervisor application telemetry | Active delivery A0–A4: no provider dependencies, normal app with telemetry absent/offline, actual authorized Unix consumer, health/freshness/resources/events/restart gap and zero PTY input. |
+| Heavy-test containment and incident evidence | Active delivery A5: actual separate bounded service, kernel memory/task/swap/runtime limits, successful/failed/timed-out cleanup, unchanged adjacent processes and only explicit safe incident targets. |
 
 - [ ] Preserve the owner's running GUI and sessions. Run destructive checks
       with a private D-Bus, configuration directory, and tmux socket.
@@ -53,6 +55,24 @@ map to plan physical keyboard and pointer checks and select regressions.
       Record any exception already approved for this release and represented in
       its gate configuration.
 
+For the core telemetry release, also complete
+[A0–A7](product/plan/non-provider-delivery.md) against the same candidate:
+
+- [ ] Record normal launcher mapping separately from alive-only or API-driven
+      window checks. State X11/native Wayland and the actual input mechanism.
+- [ ] Exercise optional service install, update, stop, removal and retry after
+      interrupted durable publication/removal beside a live pane. Preserve
+      config bytes, the pane/foreground identity and current attached client.
+      Identify injected exceptions separately from SIGKILL or power-loss tests.
+- [ ] Record the default collector's idle and 48-session CPU/memory results,
+      measurement duration and kernel/service resource limits. An initial or
+      unavailable metric is not zero; stale observations remain explicit.
+- [ ] Verify no provider UI/backend/credentials/bundles, full Supervisor panel,
+      host resource UI or automatic prompts were added under this release.
+- [ ] Reconcile all 40 backlog IDs and every current open PR head, preserving
+      owners, evidence-gated decisions and explicit next actions. A proposed
+      closure is not a remote closure.
+
 ## Publish and verify
 
 - [ ] Obtain the release decision and run the documented
@@ -61,5 +81,7 @@ map to plan physical keyboard and pointer checks and select regressions.
 - [ ] Verify the published notes and source archive SHA-256. Confirm the
       completed checklist, acceptance report and pinned installation
       instructions are available from the release.
-- [ ] Record the owner's sign-off for the rollback checkpoint and move
-      `stable` with `scripts/ops/move-stable.sh`. Check the remote tag.
+- [ ] Record the separate decisions on public `.deb` distribution and moving
+      `stable`. If a stable move is authorized, use `scripts/ops/move-stable.sh`
+      and verify the remote tag. Otherwise record the unchanged checkpoint;
+      publication alone does not authorize either action.
