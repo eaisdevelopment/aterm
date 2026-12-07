@@ -71,6 +71,8 @@ from aterm.tmux import (  # noqa: E402
     Discovery,
 )
 from aterm.version import runtime_version  # noqa: E402
+from aterm.update_controller import UpdateController  # noqa: E402
+from aterm.update_restart import schedule_restart  # noqa: E402
 from aterm.viewer_controller import ViewerController  # noqa: E402
 from aterm.window_geometry import WindowGeometryTracker  # noqa: E402
 from aterm.workspace import Workspace  # noqa: E402
@@ -276,6 +278,11 @@ class AtermApplication(Gtk.Application):
         self._reconnect_summary_source: int | None = None
         self._closing = False
         self._opening_config = False
+        self.restart_target: Path | None = None
+        self.updates = UpdateController(
+            self.work.submit_file, closing=lambda: self._closing,
+            restart=self.on_restart_updated,
+        )
 
     @property
     def runner(self) -> AsyncRunner:
@@ -318,6 +325,7 @@ class AtermApplication(Gtk.Application):
             self.window.show_all()
             self._start_telemetry_registration()
             self._restore_open_files()
+            GLib.idle_add(self.updates.start)
         self.window.present()
 
     def _start_telemetry_registration(self) -> None:
@@ -412,7 +420,7 @@ class AtermApplication(Gtk.Application):
             return
         self._closing = True
         if not self._workspace_started:
-            self.window.destroy()
+            self._destroy_for_quit()
             return
         path = workspace_tabs_path(self.config_path)
         tabs = self._snapshot_workspace_tabs()
@@ -425,8 +433,25 @@ class AtermApplication(Gtk.Application):
                 future.result()
             except OSError as exc:
                 dialogs.show_error(self.window, "Could not remember open file tabs", str(exc))
-            self.window.destroy()
+                if self.restart_target is not None:
+                    self.restart_target = None
+                    self._closing = False
+                    self.window.set_sensitive(True)
+                    return GLib.SOURCE_REMOVE
+            self._destroy_for_quit()
         return GLib.SOURCE_REMOVE
+
+    def _destroy_for_quit(self) -> None:
+        if self.restart_target is not None:
+            try:
+                schedule_restart(self.restart_target)
+            except OSError as exc:
+                self.restart_target = None
+                self._closing = False
+                self.window.set_sensitive(True)
+                dialogs.show_error(self.window, "Could not restart ATerm", str(exc))
+                return
+        self.window.destroy()
 
     def _on_window_close_requested(self, *_args) -> bool:
         if not self._closing and self.viewers.confirm_dirty():
@@ -435,6 +460,7 @@ class AtermApplication(Gtk.Application):
 
     def _on_window_destroyed(self, *_args) -> None:
         self._closing = True
+        self.updates.close()
         if self._telemetry_heartbeat is not None:
             GLib.source_remove(self._telemetry_heartbeat)
             self._telemetry_heartbeat = None
@@ -980,6 +1006,13 @@ class AtermApplication(Gtk.Application):
         if self.window is not None:
             self.window.close()
 
+    def on_restart_updated(self, root: Path) -> None:
+        """Use normal dirty-file and workspace persistence gates, leaving tmux alive."""
+        if self.window is None or self._closing or not self.viewers.confirm_dirty():
+            return
+        self.restart_target = root
+        self._close_with_workspace_snapshot()
+
     def on_about(self) -> None:
         details = dialogs.about_details()
         dialog = Gtk.AboutDialog(transient_for=self.window, modal=True)
@@ -1215,6 +1248,7 @@ def build_menu_bar(app: AtermApplication) -> Gtk.MenuBar:
     help_item = Gtk.MenuItem(label="Help")
     help_menu = Gtk.Menu()
     help_item.set_submenu(help_menu)
+    help_menu.append(item("Check for Updates…", lambda: app.updates.check(manual=True)))
     help_menu.append(item("About ATerm", app.on_about))
     bar.append(help_item)
     bar.show_all()
@@ -1327,6 +1361,9 @@ def build_window(app: AtermApplication) -> Gtk.ApplicationWindow:
     root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
     app.menu_bar = build_menu_bar(app)
     root.pack_start(app.menu_bar, False, False, 0)
+    update_area = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    app.updates.attach(update_area)
+    root.pack_start(update_area, False, False, 0)
     root.pack_start(outer, True, True, 0)
     window.add(root)
     return window

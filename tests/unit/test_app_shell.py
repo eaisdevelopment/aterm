@@ -261,8 +261,10 @@ def test_window_layout_is_nested_panes_with_navigator_and_workspace():
 
     root = window.get_child()
     assert isinstance(root, Gtk.Box)
-    menu_bar, outer = root.get_children()
+    menu_bar, update_area, outer = root.get_children()
     assert isinstance(menu_bar, Gtk.MenuBar)
+    assert isinstance(update_area, Gtk.Box)
+    assert not update_area.get_children()  # no startup banner until a check needs one
     assert isinstance(outer, Gtk.Paned)
     assert outer.get_orientation() == Gtk.Orientation.HORIZONTAL
 
@@ -612,7 +614,7 @@ def test_navigator_pane_reserves_room_for_several_projects():
     app = create_application()
     window = build_test_window(app)
     root = window.get_child()
-    outer = root.get_children()[1]
+    outer = next(child for child in root.get_children() if isinstance(child, Gtk.Paned))
     left = outer.get_child1()
     navigator_pane = left.get_child1()
     assert navigator_pane.get_size_request()[1] >= 200
@@ -621,7 +623,7 @@ def test_navigator_pane_reserves_room_for_several_projects():
 
 def _left_panes(window):
     root = window.get_child()
-    outer = root.get_children()[1]
+    outer = next(child for child in root.get_children() if isinstance(child, Gtk.Paned))
     return outer.get_child1()
 
 
