@@ -73,6 +73,7 @@ def test_application_id_is_valid_and_handles_command_line():
     assert Gio.Application.id_is_valid(APP_ID)
     app = create_application()
     assert app.get_application_id() == APP_ID
+    assert GLib.get_prgname() == APP_ID
     assert app.get_flags() & Gio.ApplicationFlags.HANDLES_COMMAND_LINE
 
 

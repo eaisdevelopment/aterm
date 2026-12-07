@@ -8,6 +8,9 @@ All notable changes to ATerm are recorded here. The format follows
 
 ## [1.3.0]
 
+- Keep the native Wayland window ID aligned with the installed ATerm desktop
+  entry when launched through either the Python module or source launcher.
+
 ### Added
 
 - Optional local application telemetry for Supervisor consumers: app/service

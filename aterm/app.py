@@ -1089,6 +1089,8 @@ class AtermApplication(Gtk.Application):
 
 
 def create_application(tmux_path: str | None = None) -> AtermApplication:
+    """Use the desktop ID for GTK 3's native Wayland application identity."""
+    GLib.set_prgname(APP_ID)
     return AtermApplication(tmux_path)
 
 
