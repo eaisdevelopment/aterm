@@ -1,6 +1,7 @@
 # ATerm user guide
 
-This guide covers ATerm 1.2.
+This guide covers the published ATerm 1.3.1 workflows. See the [demo kit](demo/README.md)
+for a repeatable introduction with disposable projects.
 
 ## Start ATerm
 
@@ -10,13 +11,13 @@ On Ubuntu 24.04 with a desktop session, install the system packages.
 sudo apt install git python3 python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91 tmux
 ```
 
-Clone the repository and install a desktop launcher pinned to the 1.2 tag. The installer
+Clone the repository and install a desktop launcher pinned to the 1.3.1 tag. The installer
 reads release tags from the Git checkout.
 
 ```sh
 git clone https://github.com/eaisdevelopment/aterm.git
 cd aterm
-bin/install-desktop --tag v1.2.0
+bin/install-desktop --tag v1.3.1
 ```
 
 If you already have a checkout, run `git fetch --tags` there before installing.
@@ -91,7 +92,7 @@ adopting it.
 
 ## Monitor and mark terminals
 
-Right-click an agent terminal tab and enable **Monitor activity**. **View → Activity Dashboard**
+Right-click a terminal tab and enable **Monitor activity**. **View → Activity Dashboard**
 lists the watched terminals across projects. Click a row or press Enter on it to jump to its terminal.
 The project
 badge shows the highest-priority watched terminal in that project. Hover over it to identify the
@@ -149,3 +150,41 @@ If startup reports a damaged configuration, review the backup path, time,
 schema and counts, select a copy, and choose **Restore Configuration**. ATerm
 keeps the damaged bytes in a separate `config.json.unreadable-…` file. A changed
 copy requires a fresh preview and confirmation.
+
+## Update ATerm
+
+After the window opens, ATerm checks the public GitHub latest-stable release
+metadata on a worker. A newer version offers **Install update** or **Later**.
+An offline startup stays quiet. Use **Help → Check for Updates…** to check
+explicitly and receive retry feedback.
+
+**Install update** downloads the official source package and checksums, verifies
+the tagged revision and installs a separate per-user export. You can continue
+working while it runs. A completed installation offers **Restart now** or
+**Later**; it does not close your window automatically. Restart uses the normal
+unsaved-file choices and preserves running tmux sessions.
+
+Older copies need one initial upgrade to gain the checker. Install the published
+1.3.1 source archive as described in the [README](../README.md#install-and-start),
+quit with sessions running and reopen from the desktop entry. Merely opening an
+already-running old instance does not switch its code.
+
+Automatic checks send public release requests with an ATerm version User-Agent,
+without project, terminal or credential data. Set `ATERM_DISABLE_UPDATE_CHECK=1`
+to disable automatic checks. Manual checks remain available. Keep older exports
+for [rollback](troubleshooting.md#return-to-an-earlier-release).
+
+## Copy a path versus copy a file
+
+The Files context menu currently copies names, paths and URIs as clipboard text.
+It does not copy a file or directory to another project. Creating new files or
+folders directly in the tree and cross-project file Copy/Paste are recorded
+backlog items. Use your shell or file manager for those operations in this release.
+
+## Before a presentation
+
+Use the [demo kit](demo/README.md) and its separate profile rather than live
+client or personal data. Leave optional activity automation off; quiet text
+is not proof that an agent needs input. The core workflow requires no agent
+account or sign-in. The [brief](demo/brief.md) separates shipped results,
+release evidence, limitations and future work.

@@ -38,3 +38,27 @@ def test_default_icon_is_applied_when_a_display_is_available():
 def test_apply_default_icon_reports_failure_instead_of_raising(monkeypatch, tmp_path):
     monkeypatch.setattr(icons, "icon_directory", lambda: tmp_path)
     assert icons.apply_default_icon() is False
+
+
+@needs_display
+def test_about_logo_resolves_transparent_device_pixels_at_hidpi_scale():
+    dialog = Gtk.AboutDialog()
+    try:
+        assert icons.apply_about_logo(dialog)
+        assert dialog.get_logo_icon_name() == "aterm-about"
+        theme = Gtk.IconTheme.get_for_screen(dialog.get_screen())
+        logo = theme.load_icon_for_scale("aterm-about", 128, 2, Gtk.IconLookupFlags.FORCE_SIZE)
+        assert (logo.get_width(), logo.get_height()) == (256, 256)
+        assert logo.get_has_alpha()
+        assert bytes(logo.get_pixels())[3] == 0
+        dialog.show_all()
+        while Gtk.events_pending():
+            Gtk.main_iteration_do(False)
+        assert dialog.get_allocated_height() < 500
+    finally:
+        dialog.destroy()
+
+
+def test_missing_about_logo_keeps_the_dialog_usable(monkeypatch, tmp_path):
+    monkeypatch.setattr(icons, "icon_directory", lambda: tmp_path)
+    assert icons.apply_about_logo(None) is False

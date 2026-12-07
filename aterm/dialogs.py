@@ -287,8 +287,8 @@ def about_details() -> dict:
         "program_name": "ATerm",
         "version": __version__,
         "comments": (
-            "Terminal work organised by project, with sessions that outlive "
-            "the window."
+            "Your projects, terminals and files in one workspace. "
+            "Terminal sessions keep running when the window closes."
         ),
         "website": "https://github.com/eaisdevelopment/aterm",
         "license": (

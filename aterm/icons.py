@@ -18,6 +18,7 @@ from gi.repository import GLib, Gtk  # noqa: E402
 
 ICON_SIZES = (16, 24, 32, 48, 64, 128, 256, 512)
 DEFAULT_SIZE = 512
+ABOUT_SIZE = 160
 
 
 def icon_directory() -> Path:
@@ -46,3 +47,35 @@ def apply_default_icon() -> bool:
     except (GLib.Error, ValueError):
         return False
     return True
+
+
+def apply_about_logo(dialog: Gtk.AboutDialog) -> bool:
+    """Let GTK choose device pixels for a compact, sharp About logo at any scale."""
+    path = icon_directory() / "aterm-about.png"
+    if not path.is_file():
+        return False
+    try:
+        theme = Gtk.IconTheme.get_for_screen(dialog.get_screen())
+        directory = str(icon_directory())
+        if directory not in theme.get_search_path():
+            theme.append_search_path(directory)
+        if theme.lookup_icon_for_scale(
+            "aterm-about", 128, dialog.get_scale_factor(), Gtk.IconLookupFlags.FORCE_SIZE,
+        ) is None:
+            return False
+        # A separate name avoids an older desktop-theme copy of 'aterm'.
+        # Unlike a pre-shrunk pixbuf, an icon name renders at the device scale.
+        dialog.set_logo_icon_name("aterm-about")
+        children = list(dialog.get_content_area().get_children())
+        while children:
+            child = children.pop()
+            if isinstance(child, Gtk.Image) and child.get_storage_type() == Gtk.ImageType.ICON_NAME:
+                name, _size = child.get_icon_name()
+                if name == "aterm-about":
+                    child.set_pixel_size(ABOUT_SIZE)
+                    return True
+            if isinstance(child, Gtk.Container):
+                children.extend(child.get_children())
+    except (GLib.Error, ValueError):
+        return False
+    return False

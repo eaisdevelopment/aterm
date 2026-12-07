@@ -2,7 +2,7 @@
 Type=Application
 Version=1.0
 Name=ATerm
-Comment=Organise terminal sessions across projects
+Comment=Organise projects, terminals and files with persistent sessions
 Exec=@REPO@/bin/aterm
 Terminal=false
 Icon=aterm

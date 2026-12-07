@@ -1,6 +1,6 @@
 # ATerm support and recovery
 
-ATerm 1.1 supports Ubuntu 24.04 on X11 and native Wayland with the system Python 3.12, PyGObject, GTK 3, VTE 2.91 and distribution tmux. CI uses
+ATerm 1.3.1 supports Ubuntu 24.04 on X11 and native Wayland with the system Python 3.12, PyGObject, GTK 3, VTE 2.91 and distribution tmux. CI uses
 Ubuntu 24.04. Report the exact distribution version and display backend when asking about another
 environment.
 
@@ -57,9 +57,9 @@ automatic pre-migration copies.
 
 1. Quit ATerm with sessions running. Make a fresh copy of the current profile using the
    procedure above. This preserves terminal associations added since the upgrade.
-2. For a return from ATerm 1.1 to 1.0.0 or 0.4.0, keep the active schema 4 profile.
-   Both earlier releases can reopen its saved layouts, marks and terminal ownership records.
-   Keep the profile copy to preserve 1.1's open file tabs and workspace order.
+2. For a return from ATerm 1.3.1 to 1.2.0, 1.1, 1.0.0 or 0.4.0, keep the active schema 4 profile.
+   These earlier releases can reopen its saved layouts, marks and terminal ownership records.
+   Keep the profile copy to preserve open file tabs and workspace order.
    For a return to a release that uses an earlier schema, restore the earlier profile from your
    pre-upgrade copy. To restore only `config.json`, copy the matching `config.json.pre-vN` to
    `config.json` within the active profile after saving its current contents. Find the matching
@@ -95,3 +95,23 @@ backend, `tmux -V`, and the steps that reproduce the problem. For recovery repor
 the app quit, the host restarted, or a layout changed, and which state the terminal label showed.
 Share an anonymised excerpt when you include a config, logs or screenshots. Terminal output,
 paths, credentials, and file contents may be private. [ATerm issues](https://github.com/eaisdevelopment/aterm/issues)
+
+## The update banner is missing or an update failed
+
+The checker is available from 1.3.1. An older running window needs one initial
+upgrade and restart, even if the desktop launcher already points at the new
+export. Check **Help → About ATerm**. Startup is quiet when GitHub is unreachable
+or there is no newer stable release; use **Help → Check for Updates…** for
+explicit feedback. `ATERM_DISABLE_UPDATE_CHECK=1` disables automatic checks.
+
+A failed download or checksum verification does not close your running app.
+Retry through the banner or manual check. Existing changed version directories
+are refused rather than overwritten. Keep those files and use the error to
+identify the destination before taking any manual action. The updater can
+make its own user-owned release directory private; it refuses symlinked,
+foreign-owned or world-writable release directories.
+
+After a successful installation, choose **Restart now** or quit with sessions
+running and reopen from the desktop menu. Do not remove the export while its
+launcher points there. For rollback, reinstall the retained older export's
+desktop entry and reopen on the same socket.
