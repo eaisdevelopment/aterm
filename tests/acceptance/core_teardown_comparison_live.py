@@ -24,6 +24,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 from types import SimpleNamespace
 import uuid
 
@@ -540,7 +541,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     except Exception as error:
         # No argv, environments, terminal contents or free-form product errors.
-        print(json.dumps({"comparison_failed": type(error).__name__}), file=sys.stderr)
+        sites = [{"file": Path(frame.filename).name, "function": frame.name, "line": frame.lineno}
+                 for frame in traceback.extract_tb(error.__traceback__)[-4:]]
+        print(json.dumps({"comparison_failed": type(error).__name__, "failure_site": sites}), file=sys.stderr)
         return 125
 
 
