@@ -8,18 +8,15 @@ read -r window gtk_seconds user_seconds root_seconds ci_seconds load_seconds <<<
 test "$#" -le 3
 archive=$(realpath -- "${1:?pass an exact ATerm source tar}")
 test -f "$archive"
-archive_strip=$(/usr/bin/python3 "$script_dir/archive_input.py" "$archive")
 baseline=''
 if [ $# -ge 2 ]; then
   baseline=$(realpath -- "$2")
   test -f "$baseline"
-  baseline_strip=$(/usr/bin/python3 "$script_dir/archive_input.py" "$baseline")
 fi
 compatibility_baseline=''
 if [ $# -eq 3 ]; then
   compatibility_baseline=$(realpath -- "$3")
   test -f "$compatibility_baseline"
-  compatibility_strip=$(/usr/bin/python3 "$script_dir/archive_input.py" "$compatibility_baseline")
 fi
 guard_evidence=${ATERM_GUARD_EVIDENCE_DIR:-}
 if [ -n "$guard_evidence" ]; then
@@ -39,12 +36,27 @@ cleanup() {
     /usr/bin/timeout 20s docker rm --force "$candidate" >/dev/null || \
       printf 'Unable to remove owned telemetry fixture %s\n' "$candidate" >&2
   fi
-  rm -f -- "$cidfile"
+  rm -f -- "$cidfile" "$owned_dir/candidate.tar" "$owned_dir/baseline.tar" "$owned_dir/compatibility.tar"
   rmdir -- "$owned_dir" 2>/dev/null || true
 }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+# Freeze validated bytes under the owned 0700 parent; later Docker copies never
+# reopen the caller's original path. Keep each snapshot hash as an extraction gate.
+layout=$(/usr/bin/python3 "$script_dir/archive_input.py" "$archive" "$owned_dir/candidate.tar")
+read -r archive_strip archive_sha <<< "$layout"
+archive="$owned_dir/candidate.tar"
+if [ -n "$baseline" ]; then
+  layout=$(/usr/bin/python3 "$script_dir/archive_input.py" "$baseline" "$owned_dir/baseline.tar")
+  read -r baseline_strip baseline_sha <<< "$layout"
+  baseline="$owned_dir/baseline.tar"
+fi
+if [ -n "$compatibility_baseline" ]; then
+  layout=$(/usr/bin/python3 "$script_dir/archive_input.py" "$compatibility_baseline" "$owned_dir/compatibility.tar")
+  read -r compatibility_strip compatibility_sha <<< "$layout"
+  compatibility_baseline="$owned_dir/compatibility.tar"
+fi
 # Create before start so every running fixture already has its exact owned CID.
 /usr/bin/timeout 30s docker create --cidfile "$cidfile" --pull=never --network=none \
   --memory=1g --memory-swap=1g --cpus=2 --pids-limit=512 \
@@ -69,15 +81,21 @@ done
 test "$ready" -eq 1
 /usr/bin/timeout 15s docker exec "$container_id" systemctl start user@12345.service
 /usr/bin/timeout 30s docker cp "$archive" "$container_id:/opt/aterm-desktop.tar"
+copied=$(/usr/bin/timeout 10s docker exec "$container_id" sha256sum /opt/aterm-desktop.tar)
+test "${copied%% *}" = "$archive_sha"
 /usr/bin/timeout 10s docker exec "$container_id" mkdir /opt/aterm-desktop
 /usr/bin/timeout 30s docker exec "$container_id" tar -xf /opt/aterm-desktop.tar -C /opt/aterm-desktop --strip-components="$archive_strip"
 if [ -n "$baseline" ]; then
   /usr/bin/timeout 30s docker cp "$baseline" "$container_id:/opt/aterm-v1.2.0.tar"
+  copied=$(/usr/bin/timeout 10s docker exec "$container_id" sha256sum /opt/aterm-v1.2.0.tar)
+  test "${copied%% *}" = "$baseline_sha"
   /usr/bin/timeout 10s docker exec "$container_id" mkdir /opt/aterm-v1.2.0
   /usr/bin/timeout 30s docker exec "$container_id" tar -xf /opt/aterm-v1.2.0.tar -C /opt/aterm-v1.2.0 --strip-components="$baseline_strip"
 fi
 if [ -n "$compatibility_baseline" ]; then
   /usr/bin/timeout 30s docker cp "$compatibility_baseline" "$container_id:/opt/aterm-v1.0.0.tar"
+  copied=$(/usr/bin/timeout 10s docker exec "$container_id" sha256sum /opt/aterm-v1.0.0.tar)
+  test "${copied%% *}" = "$compatibility_sha"
   /usr/bin/timeout 10s docker exec "$container_id" mkdir /opt/aterm-v1.0.0
   /usr/bin/timeout 30s docker exec "$container_id" tar -xf /opt/aterm-v1.0.0.tar -C /opt/aterm-v1.0.0 --strip-components="$compatibility_strip"
 fi

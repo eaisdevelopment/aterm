@@ -92,7 +92,10 @@ counter is published atomically and checked for exact zero throughout.
 The runner inspects the bounded archive before Docker activity, records its
 SHA-256 and exact version/commit marker, and accepts the public version-prefixed
 `.tar.gz` directly. It strips that one verified prefix during disposable
-extraction. Flat Git exports remain supported when they carry the same two-line
+extraction. Decompressed bytes, including tar metadata, are bounded before
+parsing; preflight has a 512 MiB address-space cap and 15-second deadline.
+Validated compressed bytes are frozen privately and the copied digest is
+checked before extraction. Flat Git exports remain supported when they carry the same two-line
 `_version.txt` marker. Links, traversal, duplicate entries and mixed release
 roots are refused. Final installation evidence can therefore use the exact
 download asset rather than a separately generated source tree.

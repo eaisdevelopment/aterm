@@ -1,6 +1,7 @@
 """Archive preflight reads private bytes; no extraction or Docker operation."""
 
 import hashlib
+import gzip
 import importlib.util
 import io
 from pathlib import Path
@@ -63,3 +64,39 @@ def test_missing_or_unpinned_marker_is_rejected(tmp_path):
     archive(path, [('_version.txt', b'1.3.0\nmain\n')])
     with pytest.raises(ValueError, match='exact version'):
         archive_input.inspect_archive(path)
+
+
+def test_compressed_extension_metadata_is_bounded_before_tarfile_parses_it(tmp_path, monkeypatch):
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode='w') as packed:
+        extension = tarfile.TarInfo('././@LongLink')
+        extension.type = tarfile.GNUTYPE_LONGNAME
+        extension.size = 8192
+        packed.addfile(extension, io.BytesIO(b'x' * 8191 + b'\0'))
+        item = tarfile.TarInfo('member')
+        packed.addfile(item, io.BytesIO())
+    path = tmp_path / 'metadata.tar.gz'
+    path.write_bytes(gzip.compress(raw.getvalue()))
+    monkeypatch.setattr(archive_input, 'MAX_EXPANDED_BYTES', 2048)
+    with pytest.raises(ValueError, match='expanded archive stream'):
+        archive_input.inspect_archive(path)
+
+
+def test_snapshot_hash_remains_bound_when_original_is_replaced(tmp_path):
+    path, frozen = tmp_path / 'source.tar', tmp_path / 'snapshot.tar'
+    archive(path, [('_version.txt', b'1.3.0\n' + b'a' * 40 + b'\n')])
+    original = path.read_bytes()
+    receipt = archive_input.inspect_archive(path, frozen)
+    archive(path, [('_version.txt', b'1.3.0\n' + b'b' * 40 + b'\n')])
+    assert frozen.read_bytes() == original != path.read_bytes()
+    assert hashlib.sha256(frozen.read_bytes()).hexdigest() == receipt['archive_sha256']
+    assert frozen.stat().st_mode & 0o777 == 0o400
+
+
+def test_snapshot_never_overwrites_a_foreign_path(tmp_path):
+    path, frozen = tmp_path / 'source.tar', tmp_path / 'snapshot.tar'
+    archive(path, [('_version.txt', b'1.3.0\n' + b'a' * 40 + b'\n')])
+    frozen.write_bytes(b'canary')
+    with pytest.raises(FileExistsError):
+        archive_input.inspect_archive(path, frozen)
+    assert frozen.read_bytes() == b'canary'
