@@ -7,6 +7,11 @@ limits=$(/usr/bin/python3 "$script_dir/telemetry_systemd_live.py" --limits)
 read -r window gtk_seconds user_seconds root_seconds ci_seconds load_seconds <<< "$limits"
 archive=$(realpath -- "${1:?pass an exact ATerm source tar}")
 test -f "$archive"
+baseline=''
+if [ $# -ge 2 ]; then
+  baseline=$(realpath -- "$2")
+  test -f "$baseline"
+fi
 owned_dir=$(mktemp -d -t aterm-telemetry-ci.XXXXXXXX)
 cidfile="$owned_dir/container-id"
 container_id=''
@@ -51,6 +56,11 @@ test "$ready" -eq 1
 /usr/bin/timeout 30s docker cp "$archive" "$container_id:/opt/aterm-desktop.tar"
 /usr/bin/timeout 10s docker exec "$container_id" mkdir /opt/aterm-desktop
 /usr/bin/timeout 30s docker exec "$container_id" tar -xf /opt/aterm-desktop.tar -C /opt/aterm-desktop
+if [ -n "$baseline" ]; then
+  /usr/bin/timeout 30s docker cp "$baseline" "$container_id:/opt/aterm-v1.2.0.tar"
+  /usr/bin/timeout 10s docker exec "$container_id" mkdir /opt/aterm-v1.2.0
+  /usr/bin/timeout 30s docker exec "$container_id" tar -xf /opt/aterm-v1.2.0.tar -C /opt/aterm-v1.2.0
+fi
 # docker exec starts in init.scope, whose default TasksMax is too small for the
 # GTK + 48-session workload. The transient service owns the bounded test tree.
 if ! /usr/bin/timeout "${ci_seconds}s" docker exec "$container_id" \
@@ -63,4 +73,15 @@ if ! /usr/bin/timeout "${ci_seconds}s" docker exec "$container_id" \
   /usr/bin/timeout 10s docker exec "$container_id" cat /sys/fs/cgroup/pids.current /sys/fs/cgroup/pids.max /sys/fs/cgroup/pids.events || true
   /usr/bin/timeout 10s docker exec "$container_id" journalctl -n 60 --no-pager || true
   exit 1
+fi
+if [ -n "$baseline" ]; then
+  /usr/bin/timeout 450s docker exec "$container_id" \
+    systemd-run --system --wait --pipe --collect --unit=aterm-core-upgrade-fixture \
+    --service-type=exec --property=TasksMax=448 --property=MemoryMax=896M \
+    --property=RuntimeMaxSec=420 --property=TimeoutStopSec=10 \
+    --setenv=HOME=/home/runtime --setenv=XDG_RUNTIME_DIR=/run/user/12345 \
+    --setenv=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/12345/bus \
+    --setenv=ATERM_SYSTEMD_FIXTURE=1 --setenv=PYTHONDONTWRITEBYTECODE=1 \
+    setpriv --reuid=12345 --regid=12345 --init-groups \
+    /usr/bin/python3 /opt/aterm-desktop/tests/acceptance/core_upgrade_live.py --user
 fi
