@@ -29,6 +29,10 @@ desktop installer then switches the per-user launcher. Existing changed exports
 are refused rather than overwritten; an identical export can be retried. Old
 releases, project source, configuration, layouts and tmux sessions are retained.
 This does not install a Debian package or change the system package manager.
+On an explicit install, an existing user-owned ATerm release directory created
+by an older installer is made private (0700). This changes only that directory,
+not the data-home directory or older exports. Symlinked, foreign-owned or
+world-writable release directories are refused without changing permissions.
 
 Installation does not restart ATerm. The completion banner offers **Restart
 now** or **Later**. Restart uses the existing unsaved-viewer choices and workspace

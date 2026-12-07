@@ -292,7 +292,7 @@ def install_update(release: Release) -> Path:
         exports = base / "aterm"
         exports.mkdir(mode=0o700, exist_ok=True)
         info = exports.lstat()
-        if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022):
+        if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o002):
             raise UpdateError("The update installation directory is not safely owned by this user.")
         descriptor = os.open(exports, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     except OSError as exc:
@@ -302,6 +302,16 @@ def install_update(release: Release) -> Path:
             fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             raise UpdateError("Another update is being installed. Please try again shortly.") from exc
+        opened = os.fstat(descriptor)
+        if ((opened.st_dev, opened.st_ino) != (info.st_dev, info.st_ino)
+                or opened.st_uid != os.getuid() or opened.st_mode & 0o002):
+            raise UpdateError("The update installation directory changed. Please try again.")
+        # Older desktop installers inherited umask 0002 and created this
+        # application-owned directory as 0775. Make only this verified inode
+        # private after the explicit install click; never chmod a caller root,
+        # a symlink target, a foreign directory or a world-writable directory.
+        if stat.S_IMODE(opened.st_mode) != 0o700:
+            os.fchmod(descriptor, 0o700)
         deadline = time.monotonic() + 120
         revision = _revision(release.tag, deadline)
         expected = _checksum(_bytes(release.checksum_url, 64 * 1024, deadline), release.archive_name)

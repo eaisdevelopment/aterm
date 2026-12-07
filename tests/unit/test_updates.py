@@ -147,6 +147,41 @@ def test_bad_checksum_cannot_touch_the_current_launcher(release_source, tmp_path
     assert not (tmp_path / "data/aterm/v1.4.0").exists()
 
 
+def test_owned_legacy_release_directory_becomes_private_without_changing_old_exports(
+        release_source, tmp_path):
+    exports = tmp_path / "data/aterm"
+    old = exports / "v1.2.0"
+    old.mkdir(parents=True)
+    exports.chmod(0o775)
+    (old / "canary").write_text("retained old release")
+    old_mode = old.stat().st_mode
+    assert updates.install_update(offer()).is_dir()
+    assert exports.stat().st_mode & 0o777 == 0o700
+    assert old.stat().st_mode == old_mode
+    assert (old / "canary").read_text() == "retained old release"
+
+
+@pytest.mark.parametrize("kind", ["symlink", "world-writable"])
+def test_unsafe_release_directory_is_refused_without_permission_changes(
+        release_source, tmp_path, kind):
+    exports = tmp_path / "data/aterm"
+    exports.parent.mkdir()
+    foreign = tmp_path / "other"
+    foreign.mkdir()
+    foreign.chmod(0o775)
+    if kind == "symlink":
+        exports.symlink_to(foreign, target_is_directory=True)
+    else:
+        exports.mkdir()
+        exports.chmod(0o777)
+    old_mode = exports.stat().st_mode
+    with pytest.raises(updates.UpdateError, match="not safely owned"):
+        updates.install_update(offer())
+    assert exports.stat().st_mode == old_mode
+    assert foreign.stat().st_mode & 0o777 == 0o775
+    assert not list(foreign.iterdir())
+
+
 def test_changed_existing_export_and_symlink_destination_are_never_overwritten(release_source, tmp_path):
     destination = tmp_path / "data/aterm/v1.4.0"
     destination.mkdir(parents=True)
