@@ -12,6 +12,12 @@ if [ $# -ge 2 ]; then
   baseline=$(realpath -- "$2")
   test -f "$baseline"
 fi
+guard_evidence=${ATERM_GUARD_EVIDENCE_DIR:-}
+if [ -n "$guard_evidence" ]; then
+  [[ "$guard_evidence" = /* ]]
+  test ! -e "$guard_evidence"
+  test -d "$(dirname -- "$guard_evidence")"
+fi
 owned_dir=$(mktemp -d -t aterm-telemetry-ci.XXXXXXXX)
 cidfile="$owned_dir/container-id"
 container_id=''
@@ -85,3 +91,18 @@ if [ -n "$baseline" ]; then
     setpriv --reuid=12345 --regid=12345 --init-groups \
     /usr/bin/python3 /opt/aterm-desktop/tests/acceptance/core_upgrade_live.py --user
 fi
+/usr/bin/timeout 10s docker exec "$container_id" install -d -m 700 -o 12345 -g 12345 /home/runtime/guard-live-home
+guard_status=0
+/usr/bin/timeout 180s docker exec "$container_id" \
+  systemd-run --system --wait --pipe --collect --unit=aterm-guard-acceptance \
+  --service-type=exec --property=TasksMax=128 --property=MemoryMax=256M \
+  --property=RuntimeMaxSec=150 --property=TimeoutStopSec=10 \
+  --setenv=HOME=/home/runtime/guard-live-home --setenv=ATERM_GUARD_LIVE_FIXTURE=1 \
+  --setenv=XDG_RUNTIME_DIR=/run/user/12345 \
+  --setenv=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/12345/bus \
+  setpriv --reuid=12345 --regid=12345 --init-groups \
+  /usr/bin/python3 -I /opt/aterm-desktop/tests/acceptance/test_guard_live.py || guard_status=$?
+if [ -n "$guard_evidence" ]; then
+  /usr/bin/timeout 20s docker cp "$container_id:/home/runtime/guard-live-home/evidence" "$guard_evidence"
+fi
+test "$guard_status" -eq 0
