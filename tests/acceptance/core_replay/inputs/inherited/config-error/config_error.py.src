@@ -1,0 +1,43 @@
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+sys.path.insert(0, str(Path.cwd() / "tests" / "acceptance"))
+from activity_dashboard_live import check, until
+from isolation import require_isolated_environment
+from aterm import __version__
+from aterm.app import create_application
+from aterm.config import resolve_config_path
+from gi.repository import GLib, Gtk
+
+require_isolated_environment(__file__)
+path = resolve_config_path()
+path.parent.mkdir(mode=0o700)
+original = b'{"groups": [broken'
+path.write_bytes(original)
+app = create_application("/usr/bin/tmux")
+check("application.private", app.register(None) and not app.get_is_remote())
+messages = []
+
+def inspect():
+    for dialog in Gtk.Window.list_toplevels():
+        if isinstance(dialog, Gtk.MessageDialog) and dialog.get_mapped():
+            messages.append((dialog.props.text, dialog.props.secondary_text))
+            dialog.response(Gtk.ResponseType.CLOSE)
+            return GLib.SOURCE_REMOVE
+    return GLib.SOURCE_CONTINUE
+
+print(json.dumps({"version": __version__, "backend": os.environ["GDK_BACKEND"],
+                  "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()}))
+source = GLib.timeout_add(20, inspect)
+app.do_activate()
+try:
+    check("F2.dialog", until(lambda: bool(messages))
+          and messages[0][0] == "Cannot read configuration"
+          and "did not modify the file" in messages[0][1], message=messages)
+finally:
+    if not messages:
+        GLib.source_remove(source)
+check("F2", app.window is None and path.read_bytes() == original and list(path.parent.iterdir()) == [path])

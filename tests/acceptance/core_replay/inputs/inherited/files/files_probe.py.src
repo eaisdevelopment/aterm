@@ -1,0 +1,182 @@
+import json
+import os
+from pathlib import Path
+import select
+import shlex
+import subprocess
+import sys
+import time
+import tty
+
+if sys.argv[1] == "producer":
+    target, beat = map(Path, sys.argv[2:])
+    tty.setraw(0)
+    for i in range(1400):
+        if (beat.parent / "stop-producers").exists():
+            break
+        if select.select([0], [], [], 0.11)[0]:
+            data = os.read(0, 1024)
+            if not data:
+                break
+            if b"w" in data:
+                target.write_text("created from the terminal\n", encoding="utf-8")
+        beat.write_text(str(i))
+        os.write(1, f"Heartbeat {i}\r\n".encode())
+    sys.exit(0)
+
+sys.path.insert(0, str(Path.cwd() / "tests" / "acceptance"))
+from activity_dashboard_live import check, key, until
+from isolation import require_isolated_environment
+from aterm import __version__, files
+from aterm.app import create_application
+from aterm.config import resolve_config_path, save_config
+from aterm.model import AppState, Group, Project, Terminal, iter_projects
+from aterm.tmux import create_session_argv, resolve_tmux_path
+
+require_isolated_environment(__file__)
+root = Path(sys.argv[1])
+keyboard = shlex.split(sys.argv[2])
+backend = os.environ["GDK_BACKEND"]
+binary = resolve_tmux_path()
+scanned = []
+real_scan = files.scan_directory
+
+def record_scan(path):
+    scanned.append(path)
+    return real_scan(path)
+files.scan_directory = record_scan
+
+projects = []
+for index in range(3):
+    directory = root / f"project-{index}"
+    (directory / "docs").mkdir(parents=True)
+    terminals = [Terminal(f"t_files_{index}_{i}", f"Live terminal {i}") for i in range(2)]
+    projects.append(Project(f"p_files_{index}", f"Project {index}", str(directory), terminals))
+    for terminal in terminals:
+        subprocess.run([*create_session_argv(binary, terminal.session_name, str(directory)),
+                        sys.executable, __file__, "producer", str(directory / "docs/new.txt"),
+                        str(root / terminal.id)], check=True, timeout=5)
+group = Group("g_files", "Files acceptance", projects)
+first = projects[0]
+directory = Path(first.path)
+first_path = directory / "docs/first.txt"
+second_path = directory / "docs/second.txt"
+first_path.write_text("first visible file\n", encoding="utf-8")
+second_path.write_text("second visible file\n", encoding="utf-8")
+(directory / "docs/binary.bin").write_bytes(b"abc\x00def")
+denied = directory / "docs/denied.txt"
+denied.write_text("file denied", encoding="utf-8")
+denied.chmod(0)
+save_config(resolve_config_path(), AppState([group]))
+
+app = create_application(binary)
+check("application.register", app.register(None) and not app.get_is_remote())
+app.do_activate()
+window = app.window
+print(json.dumps({"version": __version__, "backend": backend,
+                  "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()}))
+
+def terminal_tab(project, item):
+    return app.workspace.tab_for(project.id, item.id)
+
+def snapshot():
+    return {term.session_name: subprocess.check_output(
+        [binary, "-L", "aterm", "display-message", "-p", "-t", f"={term.session_name}:",
+         "#{pane_id}:#{pane_pid}"], text=True, timeout=5
+    ).strip() for p in projects for term in p.terminals}
+
+def location(wanted):
+    found = []
+    def inspect(model, path, iterator, _data):
+        if model.get_value(iterator, files.COL_PATH) == str(wanted):
+            found.append(path.copy())
+            return True
+        return False
+    app.file_tree.store.foreach(inspect, None)
+    return found[0] if found else None
+
+def choose(project):
+    app.navigator.select_project(project.id)
+    check("project.selected", until(lambda: app.workspace.visible_project_id() == project.id))
+
+def open_row(path):
+    check("files.path-listed", until(lambda: location(path) is not None), path=str(path))
+    app.file_tree.view.row_activated(location(path), app.file_tree.view.get_columns()[0])
+    check("files.viewer-available", until(lambda: app.workspace.tab_for_viewer(first.id, str(path)) is not None))
+    return app.workspace.tab_for_viewer(first.id, str(path))
+
+try:
+    check("fixture.attached", until(lambda: all(
+        (tab := terminal_tab(p, terminal)) is not None and tab._attached
+        for p in projects for terminal in p.terminals
+    )))
+    original = snapshot()
+    choose(first)
+    folder = directory / "docs"
+    check("E1.directory-listed", until(lambda: location(folder) is not None))
+    check("E1.lazy-directory", str(folder) not in scanned)
+    app.file_tree.view.expand_row(location(folder), False)
+    opened = [(path, open_row(path)) for path in (first_path, second_path)]
+    check("E1", [viewer.text() for path, viewer in opened] == ["first visible file\n", "second visible file\n"])
+    check("E1.tabs", all(app.workspace.tab_for_viewer(first.id, str(path)) is viewer
+                         for path, viewer in opened))
+
+    terminal = first.terminals[0]
+    check("E2.select-terminal", app.workspace.show_terminal(first.id, terminal.id))
+    tab = terminal_tab(first, terminal)
+    tab.grab_focus()
+    check("E2.focus", until(lambda: window.get_focus() is tab._vte))
+    key(window, "w", backend, keyboard)
+    generated = folder / "new.txt"
+    check("E2.created", until(lambda: generated.is_file() and generated.read_text() == "created from the terminal\n"))
+    app.file_tree.view.collapse_row(location(folder))
+    app.file_tree.view.expand_row(location(folder), False)
+    check("E2", open_row(generated).text() == "created from the terminal\n")
+
+    check("E6.binary", bool(open_row(folder / "binary.bin").status_label.get_text()))
+    check("E6.inaccessible", bool(open_row(denied).status_label.get_text()))
+    missing = folder / "missing.txt"
+    app.viewers.open_file(str(missing))
+    check("E6.deleted", until(lambda: (
+        (viewer := app.workspace.tab_for_viewer(first.id, str(missing))) is not None
+        and bool(viewer.status_label.get_text())
+    )))
+    check("E6.terminals-continue", snapshot() == original)
+
+    large = root / "large"
+    for index in range(24):
+        branch = large / f"dir-{index:02d}" / "nested"
+        branch.mkdir(parents=True)
+        for leaf in range(450):
+            (branch / f"item-{leaf}").touch()
+    before = len(scanned)
+    check("E7.project-added", app.add_project_path(str(large), group.id))
+    check("E7.project-loaded", until(lambda: any(p.path == str(large) for p in iter_projects(app.state))))
+    extra = next(p for p in iter_projects(app.state) if p.path == str(large))
+    choose(extra)
+    check("E7.root-visible", until(lambda: location(large / "dir-00") is not None))
+    check("E7", scanned[before:] == [str(large)], scanned=scanned[before:])
+
+    def beats():
+        values = []
+        for p in projects:
+            for term in p.terminals:
+                text = (root / term.id).read_text()
+                values.append(int(text or "-1"))
+        return values
+
+    heartbeat = beats()
+    for project in projects * 2:
+        choose(project)
+        check("F3.switch-terminal", app.workspace.show_terminal(project.id, project.terminals[-1].id))
+    choose(first)
+    check("F3.viewer-select", app.workspace.show_viewer(first.id, str(first_path)))
+    check("F3", until(lambda: all(new > old for new, old in zip(beats(), heartbeat, strict=True)))
+          and snapshot() == original)
+finally:
+    denied.chmod(0o600)
+    window.destroy()
+    (root / "stop-producers").touch()
+    check("fixtures.stopped", until(lambda: subprocess.run(
+        [binary, "-L", "aterm", "list-sessions"], capture_output=True, timeout=3,
+    ).returncode != 0, duration=8))

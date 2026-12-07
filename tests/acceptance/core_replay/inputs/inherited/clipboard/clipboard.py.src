@@ -1,0 +1,215 @@
+import json
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+import tty
+
+if sys.argv[1] == "record":
+    tty.setraw(0)
+    os.write(1, b"VISIBLE-CLIPBOARD-TOKEN\r\n")
+    with open(sys.argv[2], "ab", buffering=0) as trace:
+        while data := os.read(0, 4096):
+            trace.write(data)
+    sys.exit(0)
+
+sys.path.insert(0, str(Path.cwd() / "tests" / "acceptance"))
+from activity_dashboard_live import check, key, until
+from isolation import require_isolated_environment
+from aterm import __version__
+from aterm.app import create_application
+from aterm.config import resolve_config_path, save_config
+from aterm.model import AppState, Group, Project, Terminal
+from aterm.tmux import create_session_argv, resolve_tmux_path
+from gi.repository import Vte
+
+require_isolated_environment(__file__)
+root, input_argv = Path(sys.argv[1]), sys.argv[2]
+backend = os.environ["GDK_BACKEND"]
+keyboard = shlex.split(input_argv)
+tmux = resolve_tmux_path()
+directory = root / "project"
+directory.mkdir()
+project = Project("p_clip", "Clipboard project", str(directory), [
+    Terminal("t_clip0", "Clipboard target"), Terminal("t_clip1", "Clipboard receiver")
+])
+save_config(resolve_config_path(), AppState([Group("g_clip", "Clipboard acceptance", [project])]))
+for terminal in project.terminals:
+    subprocess.run([*create_session_argv(tmux, terminal.session_name, str(directory)),
+                    sys.executable, __file__, "record", str(root / terminal.id)],
+                   check=True, timeout=5)
+app = create_application(tmux)
+check("application.register", app.register(None))
+app.do_activate()
+window = app.window
+if backend == "x11":
+    import gi
+    gi.require_version("GdkX11", "3.0")
+    from gi.repository import GdkX11
+    pointer_window = str(GdkX11.X11Window.get_xid(window.get_window()))
+    pointer_env = os.environ
+    write_command = ["xclip", "-quiet", "-selection", "clipboard", "-in"]
+    read_command = ["xclip", "-selection", "clipboard", "-out"]
+else:
+    pointer_window = os.environ["AD_TEST_OUTER_WINDOW"]
+    pointer_env = os.environ | {"DISPLAY": os.environ["AD_TEST_OUTER_DISPLAY"]}
+    write_command = ["wl-copy", "--foreground"]
+    read_command = ["wl-paste", "--no-newline"]
+print(json.dumps({"version": __version__, "backend": backend,
+                  "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()}))
+
+providers = []
+
+def clipboard() -> bytes:
+    with subprocess.Popen(read_command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as child:
+        if not until(lambda: child.poll() is not None, 1):
+            child.kill()
+        return child.communicate()[0]
+
+def publish(content: bytes) -> None:
+    child = subprocess.Popen(write_command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
+    providers.append(child)
+    child.stdin.write(content)
+    child.stdin.close()
+    check("clipboard.external-owner", until(lambda: clipboard() == content, 3))
+
+def point(*argv):
+    subprocess.run(["xdotool", *argv], env=pointer_env, check=True, timeout=4)
+
+def move(x, y):
+    return ("mousemove", "--window", pointer_window, str(x), str(y))
+
+def copy_chord():
+    for action, button in (("keydown", "Control_L"), ("keydown", "c"),
+                           ("keyup", "c"), ("keyup", "Control_L")):
+        point(action, button)
+        until(lambda: False, duration=0.085)
+
+def select(index):
+    terminal = project.terminals[index]
+    check("terminal.selected", app.workspace.show_terminal(project.id, terminal.id))
+    tab = app.workspace.tab_for(project.id, terminal.id)
+    tab.grab_focus()
+    check("terminal.focus", until(lambda: window.get_focus() is tab._vte))
+    return tab
+
+def payload(index):
+    return (root / project.terminals[index].id).read_bytes()
+
+def expect(name, index, start, expected):
+    obtained = until(lambda: len(payload(index)) >= start + len(expected))
+    check(name, obtained and payload(index)[start:] == expected,
+          bytes=payload(index)[start:].hex())
+
+def select_token(tab):
+    until(lambda: False, duration=0.35)
+    vte = tab._vte
+    x, y = vte.translate_coordinates(window, 0, 0)
+    cell, height = vte.get_char_width(), vte.get_char_height()
+    point(*move(x + 2 * cell, y + height // 2))
+    until(lambda: False, duration=0.10)
+    point("keydown", "Shift_L", "mousedown", "1")
+    until(lambda: False, duration=0.08)
+    point(*move(x + 24 * cell, y + height // 2))
+    until(lambda: False, duration=0.08)
+    point("mouseup", "1", "keyup", "Shift_L")
+    has_selection = until(vte.get_has_selection)
+    if not has_selection:
+        subprocess.run(["scrot", "-z", "-o", str(Path(__file__).with_name(f"{backend}-selection.png"))],
+                       env=pointer_env, check=True, timeout=4)
+    check("terminal.selection", has_selection, origin=[x, y], cell=cell, height=height)
+    selected = vte.get_text_selected(Vte.Format.TEXT).strip()
+    check("terminal.selection.token", "CLIPBOARD-TOKEN" in selected)
+    return selected.encode()
+
+def open_menu(tab):
+    vte = tab._vte
+    x, y = vte.translate_coordinates(window, 0, 0)
+    point(*move(x + 8, y + vte.get_char_height() // 2), "click", "3")
+    menu = tab._clipboard.menu
+    check("D4.menu.opened", until(menu.get_mapped))
+    return {child.get_label(): child for child in menu.get_children()}
+
+try:
+    app.navigator.select_project(project.id)
+    check("fixture.attached", until(lambda: all(
+        (tab := app.workspace.tab_for(project.id, t.id)) is not None and tab._attached
+        for t in project.terminals
+    )))
+    first = select(0)
+    check("fixture.token", until(
+        lambda: "VISIBLE-CLIPBOARD-TOKEN" in (first._vte.get_text_format(Vte.Format.TEXT) or "")
+    ))
+    command = b"printf D1_COMMAND"
+    publish(command)
+    key(window, "ctrl+v", backend, keyboard)
+    expect("D1", 0, 0, command)
+    check("D1.no-added-newline", not until(lambda: payload(0) != command, 0.25))
+
+    selected = select_token(first)
+    offset = len(payload(0))
+    copy_chord()
+    check("D2", until(lambda: clipboard().strip() == selected, 4)
+          and payload(0)[offset:] == b"")
+    # The selection is still present when the operator opens the right-click menu.
+    items = open_menu(first)
+    check("D4.copy-item", items["Copy"].get_sensitive())
+    items["Copy"].activate()
+    first._clipboard.menu.popdown()
+    check("D4.copy", until(lambda: clipboard().strip() == selected, 4))
+    menu_text = b"MENU-PASTE"
+    publish(menu_text)
+    items = open_menu(first)
+    items["Paste"].activate()
+    first._clipboard.menu.popdown()
+    expect("D4.paste", 0, offset, menu_text)
+
+    x, y = first._vte.translate_coordinates(window, 0, 0)
+    point(*move(x + 20, y + 3 * first._vte.get_char_height()), "click", "1")
+    check("D3.selection-cleared", until(lambda: not first._vte.get_has_selection()))
+    offset = len(payload(0))
+    key(window, "ctrl+c", backend, keyboard)
+    expect("D3", 0, offset, b"\x03")
+
+    multiline = "pasté ✓\nsecond line".encode()
+    publish(multiline)
+    offset = len(payload(0))
+    key(window, "ctrl+v", backend, keyboard)
+    expect("D5", 0, offset, multiline.replace(b"\n", b"\r"))
+
+    selected = select_token(first)
+    copy_chord()
+    check("D6.from-terminal", until(lambda: clipboard().strip() == selected, 4))
+    transferred = clipboard().replace(b"\n", b"\r")
+    select(1)
+    key(window, "ctrl+v", backend, keyboard)
+    expect("D6.between-terminals", 1, 0, transferred)
+
+    path = directory / "read-only.txt"
+    viewer_text = "VIEWER-TEXT-TO-TERMINAL"
+    path.write_text(viewer_text + "\n" + "fixture line " * 5 + "\n" + "fixture line\n" * 110000)
+    app.viewers.open_file(str(path))
+    check("D6.viewer", until(lambda: app.workspace.tab_for_viewer(project.id, str(path)) is not None))
+    viewer = app.workspace.tab_for_viewer(project.id, str(path))
+    check("D6.viewer-read-only", not viewer.is_editable())
+    viewer.text_view.grab_focus()
+    check("D6.viewer-focus", until(lambda: window.get_focus() is viewer.text_view))
+    buffer = viewer.text_view.get_buffer()
+    start = buffer.get_start_iter()
+    end = start.copy()
+    end.forward_to_line_end()
+    buffer.select_range(start, end)
+    copy_chord()
+    check("D6.copy-from-viewer", until(lambda: clipboard() == viewer_text.encode(), 4))
+    select(1)
+    offset = len(payload(1))
+    key(window, "ctrl+v", backend, keyboard)
+    expect("D6.viewer-to-terminal", 1, offset, viewer_text.encode())
+finally:
+    window.destroy()
+    for child in providers:
+        if child.poll() is None:
+            child.terminate()
+            child.wait(timeout=4)

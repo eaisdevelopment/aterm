@@ -1,0 +1,99 @@
+import os
+import shlex
+import subprocess
+import sys
+import tempfile
+import time
+import re
+from pathlib import Path
+
+backend, job, *options = sys.argv[1:]
+reference = Path("/tmp/at-sec13-rows.HzOpsv/pkg/install/usr")
+bus = "--config-file=/tmp/at59-grid-reflow.0fjLr4/session.conf"
+evidence = Path(__file__).parent
+
+with tempfile.TemporaryDirectory(prefix="aterm-ad-run-") as directory:
+    root = Path(directory)
+    for name in ("tmux", "config", "runtime"):
+        (root / name).mkdir(mode=0o700)
+    env = os.environ | {
+        "XDG_CONFIG_HOME": str(root / "config"),
+        "TMUX_TMPDIR": str(root / "tmux"),
+        "XDG_RUNTIME_DIR": str(root / "runtime"),
+        "GDK_BACKEND": backend, "XDG_SESSION_TYPE": backend,
+        "GIO_USE_VFS": "local", "NO_AT_BRIDGE": "1", "GTK_A11Y": "none",
+        "GTK_USE_PORTAL": "0", "GSETTINGS_BACKEND": "memory",
+        "PYTHONPATH": str(Path.cwd()), "ATERM_CLIPBOARD_PROBE": "1",
+    }
+    for name in ("TMUX", "TMUX_PANE", "DISPLAY", "WAYLAND_DISPLAY", "SWAYSOCK", "WAYLAND_SOCKET", "SESSION_MANAGER", "ATERM_TEST_ISOLATED"):
+        env.pop(name, None)
+    compositor = None
+    prefix = ["dbus-run-session", bus, "--"]
+    keyboard = "xdotool"
+
+    try:
+        if backend == "wayland":
+            lib = str(reference / "lib/x86_64-linux-gnu")
+            outer_display = os.environ.get("AD_OUTER_DISPLAY") and os.environ["DISPLAY"]
+            compositor_env = env | {
+                "WLR_BACKENDS": "headless", "WLR_HEADLESS_OUTPUTS": "1",
+                "WLR_RENDERER": "pixman", "LD_LIBRARY_PATH": lib,
+            }
+            if outer_display:
+                compositor_env.update(DISPLAY=outer_display, WLR_BACKENDS="x11", WLR_X11_OUTPUTS="1")
+            with (evidence / "sway.log").open("wb") as log:
+                compositor = subprocess.Popen(
+                    [str(reference / "bin/sway"), "-c", "/tmp/aterm-release-baseline.8Tn0p5/sway.conf"],
+                    env=compositor_env, stdout=log, stderr=log, stdin=subprocess.DEVNULL,
+                )
+                for _ in range(80):
+                    if (root / "runtime/wayland-1").exists() or compositor.poll() is not None:
+                        break
+                    time.sleep(0.07)
+                assert (root / "runtime/wayland-1").exists()
+            env["WAYLAND_DISPLAY"] = "wayland-1"
+            env["SWAYSOCK"] = str(next((root / "runtime").glob("sway-ipc.*.sock")))
+            env["AD_TEST_FOCUS"] = shlex.join(["env", f"LD_LIBRARY_PATH={lib}", str(reference / "bin/swaymsg")])
+            keyboard = shlex.join(["env", f"LD_LIBRARY_PATH={lib}", str(reference / "bin/wtype")])
+            if outer_display:
+                for _ in range(80):
+                    tree = subprocess.check_output(["xwininfo", "-root", "-tree"], text=True)
+                    windows = re.findall(r"^     (0x[0-9a-f]+)", tree, re.M)
+                    if windows or compositor.poll() is not None:
+                        break
+                    time.sleep(0.07)
+                assert len(windows) == 1, tree
+                env["AD_TEST_OUTER_DISPLAY"] = outer_display
+                env["AD_TEST_OUTER_WINDOW"] = str(int(windows[0], 16))
+        else:
+            prefix = ["xvfb-run", "-a", "-s", "-screen 0 1600x1000x24", *prefix]
+
+        def run(cmd, log_name, timeout=70):
+            with (evidence / log_name).open("w") as log:
+                result = subprocess.run(
+                    [*prefix, "/usr/bin/python3", *cmd],
+                    env=env, stdout=log, stderr=subprocess.STDOUT, timeout=timeout,
+                )
+            output = (evidence / log_name).read_text()
+            print("\n".join(output.splitlines()[-42:]), flush=True)
+            result.check_returncode()
+
+        if job == "keys":
+            run(["tests/acceptance/key_policy_live.py", "--keys", keyboard, "--wheel-programs"], f"{backend}-keys.log")
+        elif job == "grid":
+            run([str(evidence / "grid_probe.py"), str(root), str(evidence), keyboard], f"{backend}-grid.log")
+        elif job == "pytest":
+            run(["-m", "pytest", "-q", *options], f"{backend}-pytest.log", 120)
+        else:
+            script = "tests/acceptance/activity_dashboard_live.py"
+            for phase in ("exercise", "restart"):
+                run([script, phase, str(root), "--keys", keyboard, *options], f"{backend}-{phase}.log")
+    finally:
+        subprocess.run(["/usr/bin/tmux", "-L", "aterm", "kill-server"], env=env, capture_output=True)
+        if compositor is not None and compositor.poll() is None:
+            compositor.terminate()
+            try:
+                compositor.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                compositor.kill()
+                compositor.wait()

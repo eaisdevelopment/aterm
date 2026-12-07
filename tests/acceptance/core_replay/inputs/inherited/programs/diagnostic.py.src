@@ -1,0 +1,147 @@
+import json
+import os
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, str(Path.cwd() / "tests" / "acceptance"))
+from activity_dashboard_live import check, key, until
+from isolation import require_isolated_environment
+from aterm import __version__
+from aterm.app import create_application
+from aterm.config import resolve_config_path, save_config
+from aterm.model import AppState, Group, Project, Terminal
+from aterm.tmux import create_session_argv, resolve_tmux_path
+from gi.repository import Vte
+
+require_isolated_environment(__file__)
+root = Path(sys.argv[1])
+backend = os.environ["GDK_BACKEND"]
+keyboard = shlex.split(sys.argv[2])
+tmux = resolve_tmux_path()
+programs = {
+    "cat": ("printf 'CAT-READY\\n'; exec /usr/bin/cat -v", "CAT-READY"),
+    "vim": (shlex.join([shutil.which("vim") or shutil.which("vim.tiny"),
+                       "-u", "NONE", "-N", "-n", str(root / "notes.txt")]), "VIM-READY"),
+    "htop": ("/usr/bin/htop -C", "PID"),
+    "mc": ("/usr/bin/mc --nosubshell --nocolor", "Left"),
+}
+(root / "notes.txt").write_text("VIM-READY\n")
+keys = {
+    "f10": (("F10",), b"\x1b[21~"),
+    "interrupt": (("ctrl+c",), b"\x03"),
+    "search": (("ctrl+r",), b"\x12"),
+    "word-left": (("alt+f",), b"\x1bf"),
+    "prefix": (("ctrl+b", "ctrl+b"), b"\x02"),
+    "escape": (("Escape",), b"\x1b"),
+}
+project = Project("p_programs", "Program acceptance", str(root), [])
+fixtures = []
+for name, (program, marker) in programs.items():
+    for label, (chords, expected) in keys.items():
+        terminal = Terminal(f"t_{name}_{len(project.terminals)}", f"{name} {label}")
+        trace = root / f"{terminal.id}.input"
+        project.terminals.append(terminal)
+        fixtures.append((name, label, terminal, trace, marker, chords, expected))
+        subprocess.run([*create_session_argv(tmux, terminal.session_name, str(root)),
+                        "script", "-qef", "-I", str(trace), "-c", program],
+                       check=True, timeout=5)
+save_config(resolve_config_path(), AppState([Group("g_programs", "Programs", [project])]))
+app = create_application(tmux)
+check("application.private", app.register(None) and not app.get_is_remote())
+app.do_activate()
+window = app.window
+app.navigator.select_project(project.id)
+print(json.dumps({"version": __version__, "backend": backend,
+                  "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()}))
+
+def query(terminal, fmt):
+    return subprocess.check_output(
+        [tmux, "-L", "aterm", "display-message", "-p", "-t", f"={terminal.session_name}:", fmt],
+        text=True, timeout=5,
+    ).strip()
+
+def resize():
+    if backend == "x11":
+        window.resize(1180, 820)
+    else:
+        sway = shlex.split(os.environ["AD_TEST_FOCUS"])
+        def clients(node):
+            yield node
+            for child in [*node["nodes"], *node["floating_nodes"]]:
+                yield from clients(child)
+        def tree():
+            return json.loads(subprocess.check_output([*sway, "-t", "get_tree"], text=True, timeout=5))
+        windows = [node for node in clients(tree()) if node.get("pid") == os.getpid()]
+        check("B5.native-window", len(windows) == 1)
+        target = f'[con_id={windows[0]["id"]}]'
+        for operation in ("floating enable", "resize set 950 650"):
+            result = subprocess.run([*sway, f"{target} {operation}"], capture_output=True, text=True,
+                                    timeout=5)
+            check("B5.resize-command", result.returncode == 0 and "true" in result.stdout,
+                  operation=operation, message=result.stdout + result.stderr)
+            until(lambda: False, 0.15)
+
+
+def sample_private_pane(tmux, terminal, marker, visible, elapsed, timings):
+    """Observe when only the fixture's own tmux pane and VTE first show the marker."""
+    timings.setdefault("sample_count", 0)
+    if visible:
+        timings.setdefault("vte_frame", round(elapsed, 3))
+    if "tmux_frame" not in timings and elapsed >= timings["sample_count"] * 0.5:
+        timings["sample_count"] += 1
+        capture = subprocess.run(
+            [tmux, "-L", "aterm", "capture-pane", "-p", "-t", f"={terminal.session_name}:"],
+            capture_output=True, text=True, timeout=3, check=False,
+        )
+        if marker in capture.stdout:
+            timings["tmux_frame"] = round(elapsed, 3)
+    timings["elapsed"] = round(elapsed, 3)
+
+
+try:
+    for name, label, terminal, trace, marker, chords, expected in fixtures:
+        ok = until(lambda: app.workspace.tab_for(project.id, terminal.id) is not None, 10)
+        check("program.tab", ok and app.workspace.show_terminal(project.id, terminal.id), program=name)
+        tab = app.workspace.tab_for(project.id, terminal.id)
+        tab.grab_focus()
+        def visible():
+            return tab._attached and window.get_focus() is tab._vte and trace.is_file() and marker in (
+                tab._vte.get_text_format(Vte.Format.TEXT) or ""
+            )
+        started = time.monotonic()
+        timings = {}
+
+        def frame_readiness():
+            rendered = visible()
+            if name == "htop":
+                sample_private_pane(tmux, terminal, marker, rendered, time.monotonic() - started, timings)
+            return rendered
+
+        ready = until(frame_readiness, 35 if name == "htop" else 8)
+        if timings:
+            print(json.dumps({"timing": name, "key": label, **timings}), flush=True)
+        check("program.rendered", ready, program=name, key=label,
+              seconds=round(time.monotonic() - started, 3),
+              attached=tab._attached, focused=window.get_focus() is tab._vte,
+              screen_characters=len((tab._vte.get_text_format(Vte.Format.TEXT) or "").strip()))
+        if name == "htop" and label == "f10":
+            before = query(terminal, "#{pane_width}:#{pane_height}")
+            pane = query(terminal, "#{pane_id}:#{pane_pid}")
+            resize()
+            check("B5", until(lambda: query(terminal, "#{pane_width}:#{pane_height}") != before and visible())
+                  and query(terminal, "#{pane_id}:#{pane_pid}") == pane,
+                  before=before, after=query(terminal, "#{pane_width}:#{pane_height}"))
+        def recorded_input():
+            return trace.read_bytes().partition(b"\n")[2]
+        offset = len(recorded_input())
+        for chord in chords:
+            key(window, chord, backend, keyboard)
+        received = until(lambda: len(recorded_input()) >= offset + len(expected))
+        data = recorded_input()[offset:]
+        check(f"D8.{name}.{label}", received and data.startswith(expected), bytes=data[:10].hex())
+finally:
+    window.destroy()

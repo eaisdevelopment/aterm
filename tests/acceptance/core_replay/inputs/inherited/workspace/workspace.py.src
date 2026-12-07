@@ -1,0 +1,202 @@
+import json
+import os
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path.cwd() / "tests" / "acceptance"))
+from activity_dashboard_live import check, key, until
+from isolation import require_isolated_environment
+from aterm import __version__
+from aterm.app import create_application
+from aterm.config import load_config, resolve_config_path
+from aterm.files import COL_KIND, KIND_ERROR
+from aterm.model import iter_projects
+from aterm.tmux import resolve_tmux_path
+from gi.repository import GLib, Gtk
+
+require_isolated_environment(__file__)
+phase, sandbox, input_argv = sys.argv[1:]
+root = Path(sandbox)
+keyboard = shlex.split(input_argv)
+backend = os.environ["GDK_BACKEND"]
+binary = resolve_tmux_path()
+main = [binary, "-L", "aterm"]
+ordinary = [binary, "-L", "default"]
+signature = "#{pid}:#{pane_id}:#{pane_pid}"
+
+def tmux(*argv, server=main, check_result=True):
+    return subprocess.run(
+        [*server, *argv], capture_output=True, text=True, check=check_result, timeout=5
+    ).stdout.strip()
+
+def snapshot(session, server=main):
+    return tmux("display-message", "-p", "-t", f"={session}:", signature, server=server)
+
+def layout(state):
+    return [
+        [group.id, group.name, [[p.id, p.name, p.path, [
+            [t.id, t.name, t.session_name] for t in p.terminals
+        ]] for p in group.projects]]
+        for group in state.groups
+    ]
+
+print(json.dumps({"version": __version__, "phase": phase, "backend": backend,
+                  "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()}))
+if phase == "exercise":
+    tmux("-f", "/dev/null", "new-session", "-d", "-s", "fixture", "/usr/bin/sleep", "240")
+    tmux("set-option", "-g", "default-command", "/bin/bash --noprofile --norc -i")
+    tmux("-f", "/dev/null", "new-session", "-d", "-s", "ordinary", "/usr/bin/sleep", "240", server=ordinary)
+app = create_application(binary)
+check("application.private", app.register(None) and not app.get_is_remote())
+app.do_activate()
+window = app.window
+check("application.mapped", window is not None and window.get_mapped())
+
+try:
+    if phase == "restart":
+        saved = json.loads((root / "workspace-snapshot.json").read_text())
+        check("A3", layout(app.state) == saved["layout"])
+        check("A3.navigator", all(app.navigator._find_project_iter(p.id) is not None for p in iter_projects(app.state)))
+        check("B7.restart", snapshot("ordinary", ordinary) == saved["ordinary"])
+        sys.exit(0)
+
+    folders = []
+    for index in range(4):
+        folder = root / f"project-{index}"
+        folder.mkdir()
+        (folder / "keep.txt").write_text(f"keep-{index}", encoding="utf-8")
+        folders.append(folder)
+
+    for name in ("First group", "Second group"):
+        check("A1.add-group", app.layout_editor.add_group(name))
+    for index, folder in enumerate(folders):
+        check("A1.add-project", app.add_project_path(str(folder), app.state.groups[index // 2].id))
+        check("A1.visible-project", until(lambda: sum(1 for _ in iter_projects(app.state)) == index + 1))
+    check("A1.groups-and-paths", [
+        [p.path for p in group.projects] for group in app.state.groups
+    ] == [[str(path) for path in folders[:2]], [str(path) for path in folders[2:]]])
+    check("A1.paths-untouched", all(sorted(path.name for path in folder.iterdir()) == ["keep.txt"] for folder in folders))
+
+    first, second, third, spare = list(iter_projects(app.state))
+    projects = (first, second, third)
+
+    def project_by_id(project_id):
+        return next(p for p in iter_projects(app.state) if p.id == project_id)
+
+    def tab(project, terminal):
+        return app.workspace.tab_for(project.id, terminal.id)
+
+    def issue(project, terminal, command):
+        check("terminal.selected", app.workspace.show_terminal(project.id, terminal.id))
+        widget = tab(project, terminal)
+        widget.grab_focus()
+        check("terminal.focus", until(lambda: window.get_focus() is widget._vte))
+        widget._vte.paste_text(command)
+        placed = until(lambda: command in screen(terminal))
+        check("terminal.command-in-place", placed, recent=screen(terminal)[-400:] if not placed else None)
+        key(window, "Return", backend, keyboard)
+
+    def screen(terminal):
+        return tmux("capture-pane", "-p", "-J", "-S", "-140", "-t", f"={terminal.session_name}:")
+
+    for project in projects:
+        for index in range(3):
+            app.navigator.select_project(project.id)
+            app.on_add_terminal()
+            check("B1.created-and-attached", until(
+                lambda: len(project_by_id(project.id).terminals) == index + 1
+                and (t := tab(project, project_by_id(project.id).terminals[index])) is not None
+                and t._attached
+            ), project=project.name, count=index + 1)
+    project_terminals = [t for p in iter_projects(app.state) for t in p.terminals]
+    identities = {t.session_name: snapshot(t.session_name) for t in project_terminals}
+    check("B1.independence", len(identities) == 9 and len(set(identities.values())) == 9, identities=identities)
+
+    for project in projects:
+        terminal = project_by_id(project.id).terminals[0]
+        issue(project, terminal, "printf 'B2:%s\\n' \"$PWD\"")
+        check("B2", until(lambda: f"B2:{project.path}" in screen(terminal)), project=project.name)
+    first_term = project_by_id(first.id).terminals[0]
+    second_term = project_by_id(second.id).terminals[0]
+    issue(first, first_term, "cd /tmp && printf 'B3:%s\\n' \"$PWD\"")
+    changed = until(lambda: "B3:/tmp" in screen(first_term))
+    check("B3.changed-one", changed, screen=screen(first_term)[-500:])
+    issue(second, second_term, "printf 'B3:%s\\n' \"$PWD\"")
+    independent = until(lambda: f"B3:{second.path}" in screen(second_term))
+    check("B3", independent and snapshot(first_term.session_name) == identities[first_term.session_name],
+          screen=screen(second_term)[-500:])
+
+    def respond(action, response):
+        messages = []
+
+        def dialog():
+            for candidate in Gtk.Window.list_toplevels():
+                if isinstance(candidate, Gtk.MessageDialog) and candidate.get_mapped():
+                    messages.append((candidate.props.text, candidate.props.secondary_text))
+                    candidate.response(response)
+                    return GLib.SOURCE_REMOVE
+            return GLib.SOURCE_CONTINUE
+
+        source = GLib.timeout_add(15, dialog)
+        try:
+            action()
+            check("fixture.dialog", until(lambda: bool(messages)), message=messages)
+        finally:
+            if not messages:
+                GLib.source_remove(source)
+        return messages[0]
+
+    missing = root / "unavailable"
+    Path(spare.path).rename(missing)
+    app.navigator.select_project(spare.id)
+    check("A5.files-error", until(lambda: any(row[COL_KIND] == KIND_ERROR for row in app.file_tree.store)))
+    title, detail = respond(app.on_add_terminal, Gtk.ResponseType.CLOSE)
+    check("A5", title == "Project directory unavailable" and spare.path in detail
+          and snapshot(first_term.session_name) == identities[first_term.session_name])
+    missing.rename(spare.path)
+    check("A4", app.layout_editor.remove_project_entry(spare.id)
+          and app.navigator._find_project_iter(spare.id) is None
+          and (Path(spare.path) / "keep.txt").read_text() == "keep-3")
+
+    group = app.state.groups[1]
+    check("A2.move", app.layout_editor.move_project_to_group(first.id, group.id))
+    check("A2.rename", app.rename_project(first.id, "Renamed project"))
+    check("A2.reorder", app.layout_editor.move_project(first.id, -1))
+    check("A2", app.state.groups[1].projects[0].id == first.id
+          and app.state.groups[1].projects[0].name == "Renamed project"
+          and project_by_id(first.id).path == str(folders[0])
+          and identities == {name: snapshot(name) for name in identities})
+
+    for project in projects:
+        terminal = project_by_id(project.id).terminals[0]
+        target = f"={terminal.session_name}:"
+        tmux("send-keys", "-t", target, "-l", "for i in {1..60}; do printf 'B6-%02d\\n' \"$i\"; sleep .07; done")
+        tmux("send-keys", "-t", target, "Enter")
+        check("B6.streaming-started", until(lambda: "\nB6-01" in screen(terminal)),
+              project=project.name)
+    for project in projects * 2:
+        check("B6.switch", app.workspace.show_terminal(project.id, project_by_id(project.id).terminals[1].id))
+    continued = until(lambda: all("B6-60" in screen(project_by_id(p.id).terminals[0]) for p in projects), 10)
+    check("B6", continued and identities == {name: snapshot(name) for name in identities},
+          screens=[] if continued else [screen(project_by_id(p.id).terminals[0])[-500:] for p in projects])
+
+    closing = project_by_id(third.id).terminals[-1]
+    ordinary_identity = snapshot("ordinary", ordinary)
+    title, detail = respond(lambda: app.close_terminal(project_by_id(third.id), closing), Gtk.ResponseType.CANCEL)
+    check("C4", closing.session_name in detail and identities == {name: snapshot(name) for name in identities})
+    title, detail = respond(lambda: app.close_terminal(project_by_id(third.id), closing), Gtk.ResponseType.OK)
+    check("C5", closing.session_name in detail and until(lambda: closing.id not in {t.id for t in project_by_id(third.id).terminals})
+          and subprocess.run([*main, "has-session", "-t", f"={closing.session_name}"],
+                             capture_output=True, timeout=5).returncode == 1
+          and all(snapshot(name) == identity for name, identity in identities.items() if name != closing.session_name))
+    check("B7", snapshot("ordinary", ordinary) == ordinary_identity)
+    (root / "workspace-snapshot.json").write_text(json.dumps({
+        "layout": layout(app.state), "ordinary": ordinary_identity
+    }))
+    window.close()
+    check("application.normal-close", until(lambda: not window.get_mapped()))
+finally:
+    if window.get_mapped():
+        window.destroy()

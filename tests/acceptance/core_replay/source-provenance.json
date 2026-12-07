@@ -1,0 +1,281 @@
+{
+  "version": 1,
+  "inputs": [
+    {
+      "file": "inputs/inherited/clipboard/clipboard.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "inherited/clipboard/clipboard.py",
+      "sha256": "e2f140b56df47095ae08265f5618e1a7836e45aa0756f04c964c1963c086d994"
+    },
+    {
+      "file": "inputs/inherited/clipboard/run.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "inherited/clipboard/run.py",
+      "sha256": "51b3157f0a082da2a38bdb4a3e01f25f083b135453ac194611148c459a7b469d"
+    },
+    {
+      "file": "inputs/inherited/config-error/config_error.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "inherited/config-error/config_error.py",
+      "sha256": "8386400d1f079e9c34fbf1cb85c0afd0a4cd3586cdfa75cfae18cfb06b1a0309"
+    },
+    {
+      "file": "inputs/inherited/config-error/run.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "inherited/config-error/run.py",
+      "sha256": "e22edf9c0d6df4b3817d554cf11d21ab5b51d2f80e99cb57f236c26062d8e233"
+    },
+    {
+      "file": "inputs/inherited/f4b/dialog.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "inherited/f4b/dialog.py",
+      "sha256": "f087977a389a7dfeb8ae6b5024c41955bc3e05c6efffccbfa35c1b7cd4ccd126"
+    },
+    {
+      "file": "inputs/inherited/f4b/run.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "inherited/f4b/run.py",
+      "sha256": "430dad05ce45ace6bf6a8f2f030b67186ff9040f1b60dc683f0e3e29d9f1debb"
+    },
+    {
+      "file": "inputs/inherited/features/diagnostic.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "inherited/features/diagnostic.py",
+      "sha256": "58e0b669b30cfe8571673dc5ef1306f7fa9440ca74c70dd7ac3a25bde49179a1"
+    },
+    {
+      "file": "inputs/inherited/features/run.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "inherited/features/run.py",
+      "sha256": "254d7c92530e5b4400c339118e7a12846417dbfc2ab1bbb3eb12f8f6453c75a7"
+    },
+    {
+      "file": "inputs/inherited/files/files_probe.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "inherited/files/files_probe.py",
+      "sha256": "15f1f59c6076f72d46bdbd29bdca5553787f7bc34d518e57782847c22be166e6"
+    },
+    {
+      "file": "inputs/inherited/files/run.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "inherited/files/run.py",
+      "sha256": "3c7b3e2ff05c4306fe811a9f3f0b9a09a77a4549f8169586e9944311c6525f87"
+    },
+    {
+      "file": "inputs/inherited/grid/grid_probe.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "inherited/grid/grid_probe.py",
+      "sha256": "8e048c93fb3023c4eb16c5f9b1cce3191d258cd6aea74fdc6cdf2c92de32ba17"
+    },
+    {
+      "file": "inputs/inherited/grid/run.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "inherited/grid/run.py",
+      "sha256": "8e4c8e12b4f2dbc92fc356bb231ffddb6d8c5ea8cb115a4a03f2ab6387e684d0"
+    },
+    {
+      "file": "inputs/inherited/lifecycle/lifecycle.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "inherited/lifecycle/lifecycle.py",
+      "sha256": "67b31017d7e0f1b1cdf3c5ca252819645ec4c266b0b81f97a3f0c49438f21f23"
+    },
+    {
+      "file": "inputs/inherited/lifecycle/run.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "inherited/lifecycle/run.py",
+      "sha256": "98d9066fa8771cc204acc840d5dbf9e1a31057bf84eff70fe89efee1edca0c7a"
+    },
+    {
+      "file": "inputs/inherited/lifecycle-live-verified/lifecycle.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "inherited/lifecycle-live-verified/lifecycle.py",
+      "sha256": "b94140a9109cb8156248bfce20486e2a659286c05a59167897f0fa0f2ae3d247"
+    },
+    {
+      "file": "inputs/inherited/lifecycle-live-verified/run.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "inherited/lifecycle-live-verified/run.py",
+      "sha256": "98d9066fa8771cc204acc840d5dbf9e1a31057bf84eff70fe89efee1edca0c7a"
+    },
+    {
+      "file": "inputs/inherited/owner/owner.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "inherited/owner/owner.py",
+      "sha256": "787c38d3a14f8ab26dc96a74bea53de5757d7f23b8027329acc5c6b393a7018d"
+    },
+    {
+      "file": "inputs/inherited/owner/run.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "inherited/owner/run.py",
+      "sha256": "d6772aac8db4e5b13cc6ce5543d53b40139eb4b18bf783d8f5bf2a80e5ac88de"
+    },
+    {
+      "file": "inputs/inherited/pointer/pointer.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "inherited/pointer/pointer.py",
+      "sha256": "1fc63698195340f6797b57ce29dc73209edc1192b662ad1aef2ec270a0b977c2"
+    },
+    {
+      "file": "inputs/inherited/pointer/run.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "inherited/pointer/run.py",
+      "sha256": "c126a8dae447743067c9e94870a678949782a000f8f627bb4160be1b91392d5e"
+    },
+    {
+      "file": "inputs/inherited/programs/diagnostic.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "inherited/programs/diagnostic.py",
+      "sha256": "cc70193cb7cd8ef658dca47132b1992681a2cab760b8c938ea46d8b278eca980"
+    },
+    {
+      "file": "inputs/inherited/programs/run.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "inherited/programs/run.py",
+      "sha256": "6bff07e2a27422121cb5d010f355628d52fcc00e3f4e37dcba834ff40ec81e42"
+    },
+    {
+      "file": "inputs/inherited/workspace/run.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "inherited/workspace/run.py",
+      "sha256": "c8c5f73e9616b8c7b55ca1bc3ec5a0474c03958edd0a493293a5aa1a88da4e17"
+    },
+    {
+      "file": "inputs/inherited/workspace/workspace.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "inherited/workspace/workspace.py",
+      "sha256": "082284d201e2d1171daf685ed777b989516e7a8c717a63b87d7796c9361ccd82"
+    },
+    {
+      "file": "inputs/exact-features/created_recovery.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "exact-features/created_recovery.py",
+      "sha256": "59203a076307500f24b074c5e85b36fd01654c36bfdfa69f3b3ed0854db6e768"
+    },
+    {
+      "file": "inputs/exact-features/focused/run.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "exact-features/focused/run.py",
+      "sha256": "ec942e59265de85684778749dd7419de49dac3d9eca0a70fcbf4404857862b89"
+    },
+    {
+      "file": "inputs/exact-features/marked_instrumented.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "exact-features/marked_instrumented.py",
+      "sha256": "c8088a567f72ba6af66e62b2cb6fcf591b88fdbbfc688030d5f3a4368bdf7170"
+    },
+    {
+      "file": "inputs/exact-features/ownership_instrumented.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "exact-features/ownership_instrumented.py",
+      "sha256": "86738101655dc669167dc08c73c1ed58b3bc22465d63ef9599a314eab8842292"
+    },
+    {
+      "file": "inputs/exact-features/wayland-created/run.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "exact-features/wayland-created/run.py",
+      "sha256": "3fbe1191e9c502816ba7035f98bfaaf023b0e13118e19fa2f593393a09a77d5f"
+    },
+    {
+      "file": "inputs/exact-features/wayland-marks-trace/run.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "exact-features/wayland-marks-trace/run.py",
+      "sha256": "e5fb2cfae038ce5a8a15ac54941353645d387ca321771f57d57666ed3bc83997"
+    },
+    {
+      "file": "inputs/exact-features/wayland-ownership-trace/run.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "exact-features/wayland-ownership-trace/run.py",
+      "sha256": "04bcaf59d0a16a4cb48ea21e73c61e9a303274edf0a384138eb584c3a3b312aa"
+    },
+    {
+      "file": "inputs/exact-features/x11-created/run.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "exact-features/x11-created/run.py",
+      "sha256": "3fbe1191e9c502816ba7035f98bfaaf023b0e13118e19fa2f593393a09a77d5f"
+    },
+    {
+      "file": "inputs/exact-features/x11-marks-trace/run.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "exact-features/x11-marks-trace/run.py",
+      "sha256": "e5fb2cfae038ce5a8a15ac54941353645d387ca321771f57d57666ed3bc83997"
+    },
+    {
+      "file": "inputs/exact-features/x11-ownership-trace/run.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "exact-features/x11-ownership-trace/run.py",
+      "sha256": "04bcaf59d0a16a4cb48ea21e73c61e9a303274edf0a384138eb584c3a3b312aa"
+    },
+    {
+      "file": "inputs/keys/direct-run.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "keys/direct-run.py",
+      "sha256": "584ed34edfaea5793306e2e0ba20fa20f77d80f9a51c66bf03128ed3bb77641a"
+    },
+    {
+      "file": "inputs/keys/run.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "keys/run.py",
+      "sha256": "3453e10812adbca9be5faccc1f3542387fc65979cc348e1cb4418157ff7c2bc6"
+    },
+    {
+      "file": "inputs/policy/run.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "policy/run.py",
+      "sha256": "3453e10812adbca9be5faccc1f3542387fc65979cc348e1cb4418157ff7c2bc6"
+    },
+    {
+      "file": "inputs/switcher/run.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "switcher/run.py",
+      "sha256": "01816ed162fe0897614435f9f372fee6296148ee73f014aedc7486a75d39a30a"
+    },
+    {
+      "file": "inputs/switcher-contract/probe.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "switcher-contract/probe.py",
+      "sha256": "59f6ae9867771d53cdaf90f606c871989e2f44f169a6418c49f379f4e645b2e9"
+    },
+    {
+      "file": "inputs/switcher-contract/run.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "switcher-contract/run.py",
+      "sha256": "fedfb4186af3bfaad7acfe46f8a94805d629cf23bb5e55628cedb1493e8b0f2b"
+    },
+    {
+      "file": "inputs/x11-compat/run.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "x11-compat/run.py",
+      "sha256": "eb85ba31fbbec2a1f010f53318cb691287e7d1944a9a29a7388a4defd916879a"
+    },
+    {
+      "file": "inputs/wayland-compat/run.py.src",
+      "origin_release": "1.0 source-only probes",
+      "origin": "wayland-compat/run.py",
+      "sha256": "eb85ba31fbbec2a1f010f53318cb691287e7d1944a9a29a7388a4defd916879a"
+    },
+    {
+      "file": "inputs/newer/terminal_probe.py.src",
+      "origin_release": "1.2 source-only probe",
+      "origin": "final/menus/terminal_probe.py",
+      "sha256": "6f13dfe37be411d3c3be6cf1b277c342f2191143a0368cd981ff85c4d4f5a256"
+    },
+    {
+      "file": "inputs/newer/files_probe.py.src",
+      "origin_release": "1.2 source-only probe",
+      "origin": "final/menus/files_probe.py",
+      "sha256": "a6b71f45f81b610505814d55ffd6f79ee9552b5f9e6f4660c0fcaa6018da394d"
+    }
+  ],
+  "adapter_reference": {
+    "origin": "1.2 runner/templates.py",
+    "sha256": "2c1307ae9c9806d3b0e8a0f6d19ed4b4892a41da3e73a199f73d424b8cde5678"
+  },
+  "catalog_reference": {
+    "origin": "1.2 runner/replay.py",
+    "sha256": "f4583873174f1f3a0548dd11e042258371d52303e3fc83a0b94857479b966879"
+  },
+  "safety_reference": {
+    "origin": "candidate scripts/ops/_test_safety.py",
+    "sha256": "796b62f1d05f5a348e41112cc12d374e402636ef59426ba0c26aac8580615559"
+  }
+}

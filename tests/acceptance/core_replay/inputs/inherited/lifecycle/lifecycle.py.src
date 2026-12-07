@@ -1,0 +1,164 @@
+import json
+import os
+from pathlib import Path
+import select
+import shlex
+import subprocess
+import sys
+import time
+import tty
+
+if sys.argv[1] == "producer":
+    directory = Path(sys.argv[2])
+    start = time.monotonic()
+    tty.setraw(0)
+    with (directory / "input").open("ab", buffering=0) as stream:
+        tick = 0
+        while time.monotonic() - start < 140:
+            if select.select([0], [], [], 0.12)[0]:
+                data = os.read(0, 1024)
+                if not data:
+                    break
+                stream.write(data)
+            tick += 1
+            os.write(1, f"Heartbeat {tick}\r\n".encode())
+            (directory / "beat").write_text(str(tick))
+    sys.exit(0)
+
+sys.path.insert(0, str(Path.cwd() / "tests" / "acceptance"))
+from activity_dashboard_live import check, key, until
+from isolation import require_isolated_environment
+from aterm import __version__
+from aterm.app import create_application
+from aterm.config import load_config, resolve_config_path, save_config
+from aterm.model import AppState, Group, Project, Terminal, iter_projects
+from aterm.tmux import create_session_argv, resolve_tmux_path
+from gi.repository import GLib
+
+require_isolated_environment(__file__)
+root = Path(sys.argv[2])
+keyboard = shlex.split(sys.argv[3])
+backend = os.environ["GDK_BACKEND"]
+binpath = resolve_tmux_path()
+base = [binpath, "-L", "aterm"]
+
+def tmux(*argv, required=True):
+    return subprocess.run([*base, *argv], text=True, capture_output=True,
+                          check=required, timeout=5).stdout.strip()
+
+def pane(name):
+    return tmux("display-message", "-p", "-t", f"={name}:", "#{pid}:#{pane_id}:#{pane_pid}")
+
+config = resolve_config_path()
+names = [f"aterm_t_life_{index}" for index in range(3)]
+
+if sys.argv[1] == "child":
+    phase = sys.argv[4]
+    app = create_application(binpath)
+    check("application.private", app.register(None) and not app.get_is_remote())
+    app.do_activate()
+    window = app.window
+    check("application.mapped", window is not None and window.get_mapped())
+    projects = list(iter_projects(app.state))
+
+    def tab(index):
+        project = projects[index]
+        return app.workspace.tab_for(project.id, project.terminals[0].id)
+
+    if phase in {"after-loss", "after-server-loss"}:
+        lost = [2] if phase == "after-loss" else list(range(3))
+        check(phase, until(lambda: all(
+            tab(i) is not None and tab(i).state() == "ended" and not tab(i)._attached for i in lost
+        )))
+        check(phase + ".metadata", [p.terminals[0].session_name for p in projects] == names)
+        check(phase + ".no-replacements", not any(
+            subprocess.run([*base, "has-session", "-t", f"={names[i]}"], capture_output=True,
+                           timeout=5).returncode == 0 for i in lost
+        ))
+    else:
+        check("session.reattached", until(lambda: all(tab(i) is not None and tab(i)._attached
+                                                      for i in range(3)), 12))
+        if phase in {"initial", "input-after-restart"}:
+            project = projects[0]
+            app.workspace.show_terminal(project.id, project.terminals[0].id)
+            tab(0).grab_focus()
+            check("session.focus", until(lambda: window.get_focus() is tab(0)._vte))
+            key(window, "i" if phase == "initial" else "r", backend, keyboard)
+            expected = b"i" if phase == "initial" else b"ir"
+            check("session.input", until(lambda: (root / "project-0" / "input").read_bytes() == expected))
+            check("session.input.other-panes", all(
+                not (root / f"project-{i}" / "input").read_bytes() for i in (1, 2)
+            ))
+        if phase == "crash":
+            project = projects[0]
+            app.navigator.select_project(project.id)
+            app.on_add_terminal()
+            def added():
+                fresh = list(iter_projects(load_config(config)))[0].terminals
+                return len(fresh) == 2 and bool(pane(fresh[1].session_name))
+            check("F1.live-and-persisted", until(added, 8))
+            (root / "created").touch()
+            GLib.MainLoop().run()
+        if phase == "input-after-restart":
+            terminal = projects[0].terminals[1]
+            check("F1.reconnected-created", until(lambda: (
+                (created := app.workspace.tab_for(projects[0].id, terminal.id)) is not None
+                and created._attached
+            ), 12))
+
+    window.close()
+    check("application.normal-close", until(lambda: not window.get_mapped()))
+    sys.exit(0)
+
+projects = []
+for index in range(3):
+    directory = root / f"project-{index}"
+    directory.mkdir()
+    terminal = Terminal(f"t_life_{index}", f"Lifecycle terminal {index}")
+    projects.append(Project(f"p_life_{index}", f"Lifecycle project {index}", str(directory), [terminal]))
+    subprocess.run([*create_session_argv(binpath, terminal.session_name, str(directory)),
+                    sys.executable, __file__, "producer", str(directory)], check=True, timeout=5)
+tmux("set-option", "-g", "default-command", "/usr/bin/sleep 120")
+save_config(config, AppState([Group("g_life", "Lifecycle", projects)]))
+original = {name: pane(name) for name in names}
+print(json.dumps({"version": __version__, "backend": backend,
+                  "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+                  "original": original}), flush=True)
+
+def launch(phase, force=False):
+    command = [sys.executable, __file__, "child", str(root), sys.argv[3], phase]
+    if not force:
+        subprocess.run(command, check=True, timeout=22)
+        return
+    child = subprocess.Popen(command)
+    try:
+        deadline = time.monotonic() + 16
+        while not (root / "created").is_file():
+            assert child.poll() is None and time.monotonic() < deadline
+            time.sleep(0.015)
+        child.kill()
+        check("C2.sigkill", child.wait(timeout=5) == -9)
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait(timeout=5)
+
+launch("initial")
+beats = [int((root / f"project-{i}" / "beat").read_text()) for i in range(3)]
+time.sleep(0.35)
+check("C1", {name: pane(name) for name in names} == original
+      and all(int((root / f"project-{i}" / "beat").read_text()) > beats[i] for i in range(3)),
+      identities=original)
+launch("crash", force=True)
+check("C2", {name: pane(name) for name in names} == original, identities=original)
+created = list(iter_projects(load_config(config)))[0].terminals[1]
+created_identity = pane(created.session_name)
+launch("input-after-restart")
+check("C3", {name: pane(name) for name in names} == original, identities=original)
+check("F1", pane(created.session_name) == created_identity, identity=created_identity)
+tmux("kill-session", "-t", f"={names[2]}")
+launch("after-loss")
+check("C6", {name: pane(name) for name in names[:2]} == {name: original[name] for name in names[:2]})
+tmux("kill-server")
+launch("after-server-loss")
+check("C7", not tmux("list-sessions", required=False))

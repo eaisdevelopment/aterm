@@ -1,0 +1,86 @@
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+
+sys.path.insert(0, str(Path.cwd() / "tests" / "acceptance"))
+from activity_dashboard_live import check, key, until
+from isolation import require_isolated_environment
+from aterm.app import create_application
+from aterm.config import resolve_config_path, save_config
+from aterm.model import AppState, Group, Project, Terminal
+from aterm.tmux import create_session_argv, resolve_tmux_path
+
+require_isolated_environment(__file__)
+root = Path(sys.argv[1])
+keyboard = shlex.split(sys.argv[2])
+backend = os.environ["GDK_BACKEND"]
+tmux = resolve_tmux_path()
+projects = []
+for number in ("a", "b"):
+    folder = root / number
+    folder.mkdir()
+    terminal = Terminal(f"t_{number}", number)
+    projects.append(Project(f"p_{number}", f"Project {number}", str(folder), [terminal]))
+    subprocess.run(
+        [*create_session_argv(tmux, terminal.session_name, str(folder)), sys.executable,
+         str(Path.cwd() / "tests/acceptance/key_policy_live.py"), "--record", str(folder / "keys"), str(folder / "ready")],
+        check=True, timeout=5,
+    )
+save_config(resolve_config_path(), AppState([Group("g_focus", "Focus projects", projects)]))
+app = create_application(tmux)
+check("app.register", app.register(None))
+app.do_activate()
+window = app.window
+view = app.navigator.view
+if backend == "x11":
+    import gi
+    gi.require_version("GdkX11", "3.0")
+    from gi.repository import GdkX11
+    pointer_window = str(GdkX11.X11Window.get_xid(window.get_window()))
+    env = os.environ
+else:
+    pointer_window = os.environ["AD_TEST_OUTER_WINDOW"]
+    env = os.environ | {"DISPLAY": os.environ["AD_TEST_OUTER_DISPLAY"]}
+
+try:
+    app.navigator.select_project("p_a")
+    view.expand_all()
+    def tab(project):
+        return app.workspace.tab_for(project.id, project.terminals[0].id)
+    check("app.mapped", until(lambda: window.get_mapped() and view.get_mapped()))
+    check("fixture.attached", until(lambda: all(tab(p) is not None and tab(p)._attached for p in projects)))
+
+    def focus(project):
+        row = app.navigator._find_project_iter(project.id)
+        path = app.navigator.store.get_path(row)
+        area = view.get_cell_area(path, view.get_columns()[0])
+        x, y = view.convert_bin_window_to_widget_coords(area.x + min(80, area.width // 2),
+                                                       area.y + area.height // 2)
+        x, y = view.translate_coordinates(window, x, y)
+        subprocess.run(["xdotool", "mousemove", "--window", pointer_window, str(x), str(y),
+                        "click", "1"], env=env, check=True, timeout=5)
+        check("pointer.select-and-focus", until(
+            lambda: app.state.selected_project_id == project.id and window.get_focus() is tab(project)._vte
+        ), project=project.id)
+
+    counts = {p.id: b"" for p in projects}
+    for project in [projects[1], projects[0]] * 5:
+        focus(project)
+        counts[project.id] += b"k"
+        key(window, "k", backend, keyboard)
+        check("pointer.only-target", until(lambda: all(
+            (Path(p.path) / "keys").read_bytes() == counts[p.id] for p in projects
+        )), project=project.id)
+
+    view.grab_focus()
+    key(window, "Down", backend, keyboard)
+    check("arrow.focus-in-tree", until(lambda: app.state.selected_project_id == "p_b"
+                                      and window.get_focus() is view))
+    key(window, "Escape", backend, keyboard)
+    check("arrow.no-input", not until(lambda: any(
+        (Path(p.path) / "keys").read_bytes() != counts[p.id] for p in projects
+    ), duration=0.25))
+finally:
+    window.destroy()
