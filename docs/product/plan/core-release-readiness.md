@@ -1,5 +1,12 @@
 # Core telemetry release readiness
 
+**Historical development register.** Final source is
+`25e49e1ddbd3dba304d7df7c7c689a2bb0cf46db`; use the
+[non-provider delivery results](non-provider-delivery.md) and
+[release closeout](core-release-1.3.0-closeout.md) for final A0–A7 status,
+source provenance and publication. The checkpoint-specific Not run rows below
+remain historical records, not the current release state.
+
 This register records development evidence after the owner's 7 December 2026
 provider-monitoring deferral. Provider sign-in does not gate the independent
 core + TEL + BACKSTAFF release. This deferral does not waive retained terminal

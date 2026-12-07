@@ -1,42 +1,55 @@
-# Core 1.3.0 closeout — prepared, not published
+# Core 1.3.0 closeout
 
-Updated **7 December 2026**, including the completed 15:40 UTC usage receipt.
-The public-inventory read time is recorded below. This is source-independent
-closeout documentation after the frozen product candidate; it does not create a new
-candidate, alter the prepared acceptance assets or perform a public change.
-The owner approved core UI computer-use checks. Provider/agent monitoring
-remains separate and deferred; no account, sign-in, credentials or live-agent
-setup is requested as a dependency of this core release.
+Updated **7 December 2026**. The owner approved publication of the prepared
+core release and its six assets, About description and 1.2 installation text.
+Source PR [#180](https://github.com/eaisdevelopment/aterm/pull/180) merged as
+`4cdd8c51aaca563e5028bb17addb4580c95ac91c` after all required checks passed.
+The annotated `v1.3.0` tag points to the exact source below. The release was published at **2026-12-07T16:38:17Z** and its public
+readback is recorded below, independently of this documentation-only change.
 
-## Exact candidate and established QA
+Provider/agent monitoring remains separate and deferred; no account, sign-in,
+credentials or authenticated-agent test setup is a dependency of this release.
+Independent read-only local application telemetry for Supervisor is included;
+the full Supervisor panel, host resource UI and automatic prompts remain deferred.
 
-- Frozen product: `7efbc4da7c89c6645c6f8db635a7ade2e3b80ebf`, version `1.3.0`,
-  configuration schema 4. This closeout documentation is not a replacement SHA.
-- Source archive:
-  `/media/dev/14tb/Nextcloud/Code/worktrees/aterm-runtime-payload-artifacts/core-release-2026-12-07/release-assets-7efbc4d/aterm-1.3.0.tar.gz`.
-- Archive SHA-256:
-  `24374adf7bbec3465ed5dede1899acdc6c5722f409df8bd0a1df9c3fc1456a0b`.
-- Prepared report, JSON, checklist and checksums:
-  `/media/dev/14tb/Nextcloud/Code/worktrees/aterm-runtime-payload-artifacts/core-release-2026-12-07/release-assets-7efbc4d/acceptance-report.md`,
-  `/media/dev/14tb/Nextcloud/Code/worktrees/aterm-runtime-payload-artifacts/core-release-2026-12-07/release-assets-7efbc4d/acceptance.json`,
-  `/media/dev/14tb/Nextcloud/Code/worktrees/aterm-runtime-payload-artifacts/core-release-2026-12-07/release-assets-7efbc4d/release-checklist.md`, and
-  `/media/dev/14tb/Nextcloud/Code/worktrees/aterm-runtime-payload-artifacts/core-release-2026-12-07/release-assets-7efbc4d/SHA256SUMS`.
+## Exact source and evidence provenance
 
-| Established exact-source evidence | Result and boundary |
+- Product source: `25e49e1ddbd3dba304d7df7c7c689a2bb0cf46db`, version `1.3.0`,
+  configuration schema 4. Main's merge has the same tree,
+  `03b329448c36d5ecddd975b530ac8c7cca3c292a`. This documentation is not a new
+  product source revision and does not move the release tag.
+- Annotated tag object: `5b3b99be3938849c6e60660ddea0ad6b37a8040e`.
+- Source archive SHA-256:
+  `4558f7d140d6b5628eaae4c7ce8c0867357df63d8e7a73aa6d759c97d856a1b5`.
+- Complete local asset set:
+  `/media/dev/14tb/Nextcloud/Code/worktrees/aterm-runtime-payload-artifacts/core-release-2026-12-07/release-assets-25e49e1/`.
+  It includes the source, acceptance JSON/report/checklist, selected evidence
+  and checksums. The public release has the same six filenames.
+
+Hosted launch CI correctly refused an inherited default telemetry runtime at
+previous candidate `7efbc4da7c89c6645c6f8db635a7ade2e3b80ebf`. The final source
+changes only `tests/acceptance/session_smoke.py` and
+`tests/acceptance/schema_compatibility.py` to allocate private owned runtime
+directories. Application, launcher, packaging, installer, scripts and workflow
+blobs are identical. The guard was preserved. Old evidence was not relabelled.
+
+| Evidence | Result and execution boundary |
 | --- | --- |
-| Full X11 and native Wayland regression | 1,540 tests per backend; zero skips/failures/errors. Nine schema cases and seven caught mutations per backend with restored source, session reconnect, lint and separately identified mapped/normal-launch checks. |
-| Full integrated replay | 35 completed jobs per backend; the two authenticated-agent jobs are explicitly Not run. Completed local CLI/TUI/key cases are not an empirical authenticated-agent claim. |
-| Installed TEL and same-pane lifecycle | Actual Unix consumer, authorization, freshness/offline/reconnect/restart, zero foreground input; four reached durable installer faults and safe retries. Sixteen installed phases cover both displays and 1.2.0/1.0.0 baselines. GUI restarts reconnect new clients to the same live pane/process. |
-| Sustained TEL and BACKSTAFF | Two actual 300-second idle/48-session measurements, finite resource bounds and separate bounded runner success/failure/deadline cleanup with the parent sentinel preserved. No host OOM recreation. |
-| Retained process/installed conditions | Twelve actual process-comparison cases against pinned 1.0.0 remain process-only support. Later validated native close and combined installed/new-row/restart/1.0 rollback receipts close 016/SC-005 and SC-006 on both displays. No promotion from component labels alone. |
-| Archive/source review | All 495 tracked blobs, exact version/SHA marker, 0644/0755 modes, schema/checksum and provider exclusion independently checked. |
-| Current strict catalogue | **156 Pass / 16 Not run / 0 Fail / 0 stale** across 172 row/display pairs. The strict retained gate still exits **1**. `release_ready` and `published` remain false. |
+| Fresh hosted CI [47862992292](https://github.com/eaisdevelopment/aterm/actions/runs/47862992292) | All three jobs succeeded on the candidate-equivalent merge tree; 1,540 tests per X11/native Wayland backend, no skips; mapped/reconnect, nine schema cases/backend and lint reached. |
+| Fresh exact-archive installed campaign | Sixteen mapped phases across X11/native Wayland and pinned 1.2.0/1.0.0: baseline, upgrade, GUI restart and rollback; unchanged pane/process births and zero foreground input. Four reached durable installer fault/retry checks, actual Unix authorization/lifecycle/freshness/offline/reconnect/restart-gap and bounded runner cleanup passed. |
+| Fresh supplementary overhead | Two 20-second idle/48-session windows. These do not replace or masquerade as the original 300-second observations. |
+| Inherited execution at 7ef | Seventy integrated jobs, ten owner-directed functional computer-use checks, detailed spec 016/native/process comparisons, restored mutations and two actual 300-second overhead measurements. Actual execution SHAs remain 7ef; inheritance applies only through independently verified identical runtime trees. |
+| Source export review | All 495 tracked blobs and file modes plus exact version/SHA marker match final source; no provider components or bundles. |
+| Retained catalogue | **156 Pass / 16 Not run / 0 Fail / 0 stale**, 172 row/display pairs. Inherited Pass rows explicitly carry execution SHA 7ef; unperformed rows carry null. The original strict gate still exits 1. Owner-approved functional scope and original strict-catalogue readiness are recorded separately. |
 
-The combined native/installed proof is
-`/media/dev/14tb/Nextcloud/Code/worktrees/aterm-runtime-payload-artifacts/core-release-2026-12-07/final-conditions-7efbc4d-5/validation.json`, with its actual controller
-result at `/media/dev/14tb/Nextcloud/Code/worktrees/aterm-runtime-payload-artifacts/core-release-2026-12-07/final-conditions-7efbc4d-5/result.json`.
-Earlier failed attempts remain preserved. Final process/GUI claims do not
-relabel those attempts or identify an unproven product root cause.
+Fresh local receipts are
+`/media/dev/14tb/Nextcloud/Code/worktrees/aterm-runtime-payload-artifacts/core-release-2026-12-07/installed-25e49e1-1-summary.json`
+and `publication-ci-pr180-25e49e1/evidence-summary.json` beneath the same root.
+Runtime equivalence is `candidate-25e49e1-runtime-equivalence.json`.
+The original `release-assets-7efbc4d/` pack and all raw logs/screenshots remain
+preserved. A GUI restart attaches a new VTE client to the unchanged live pane;
+live desktop installation and telemetry service restart preserve its client.
+No claim says a GUI client survives GUI destruction.
 
 ## Completed owner-directed computer-use UI checks
 
@@ -79,7 +92,8 @@ found all 56 hashes matching and six timing differences below 0.5 ms.
 The assessor had read the criteria; actual human participants number **0**, the
 uncoached-human-trial flag is false and owner signature is null. These are the
 completed, explicitly owner-directed computer-use checks, not invented human
-answers or a signature. Publication remains unauthorized by these receipts.
+answers or a signature. These test receipts themselves are not publication authorization; the owner
+subsequently approved the concrete release publication separately.
 
 The **original strict catalogue remains unchanged at 156 Pass / 16 Not run**.
 C-01, C-02, C-03, C-04, 008/SC-005, B4, D8 and 008/SC-002 remain Not run on each
@@ -96,28 +110,44 @@ private networks. Preserved cleanup receipts:
 The unrelated owner preview with CID prefix `ec18f` was retained. No live cleanup
 or container query was performed for this documentation update.
 
-## Fresh read-only public inventory
+## Publication and final public verification
 
-GET-only GitHub API reads completed **2026-12-07 15:38:15 UTC**. Full evidence:
-`/media/dev/14tb/Nextcloud/Code/worktrees/aterm-runtime-payload-artifacts/core-release-2026-12-07/core-closeout-github-complete-20261207T153815Z.json`, SHA-256
-`497e0abec99d01f0e196d1ec6071a8ed8bb3e9b68101a4b0743c247d8d815eb6`.
-The initial GET snapshot is retained at
-`/media/dev/14tb/Nextcloud/Code/worktrees/aterm-runtime-payload-artifacts/core-release-2026-12-07/core-closeout-github-20261207T153736Z.json`.
+[ATerm 1.3.0](https://github.com/eaisdevelopment/aterm/releases/tag/v1.3.0)
+was published at **2026-12-07T16:38:17Z**, release ID `472593272`, and is the
+latest non-draft/non-prerelease release. Readback at **2026-12-07T16:38:47.966641+00:00** verified:
 
-| Public item | Fresh observation / change from saved inventory |
-| --- | --- |
-| Open PRs | **45**, identical numbers and all 45 full head SHAs; zero added/removed/changed heads compared with `core-prs-5adae68-2026-12-07.json`. |
-| Open issues | **0**; PRs excluded from the issue count. BL-D23 is a documentation backlog addition, not a newly filed issue. |
-| Remote main | Unchanged `7afdd9745e10dc152cf2d77f07c33cbe4b8f68be`. |
-| Remote stable | Unchanged **tag** `refs/tags/stable` → `b6ab9d17711b4870f40b42bfc5917b231e114e01`. An initial `heads/stable` query returned 404; the successful tag query is retained rather than pretending a stable branch exists. |
-| Published v1.2.0 | Annotated tag object `201fc84df743b49ee52313bfb115a5cdc441bfb7` resolves to `0c25ee9b20a51b90a9846e04091edb89e7cfd514`. It remains latest, non-draft/non-prerelease, with the same five asset names/sizes. |
-| Repository About | Still `Agentic Terminal Manager`; homepage unset; default branch main. Proposed public text has not been posted. |
+- The annotated tag resolves to exact source 25e49; no published tag was rewritten.
+- All six asset names, sizes and SHA-256 digests match the frozen local set.
+  Each asset was downloaded **without authentication**, and the five-entry
+  `SHA256SUMS` check passed. Source archive SHA-256 is recorded above.
+- The public notes exactly match the reviewed public text. The authorized About
+  description is live. The appended version-pinned 1.2 installation text matches
+  exactly; all five prior 1.2 asset IDs, names, sizes and digests remain unchanged.
+- The `stable` tag remains `b6ab9d17711b4870f40b42bfc5917b231e114e01`.
+  There is no public `.deb` asset and no unrelated PR was closed.
 
-The read queried public metadata only with `gh api --method GET`; it posted
-no comments, created/closed no issue/PR, and changed no release, tag, branch,
-About text or asset. Public release links:
-[latest observed v1.2.0](https://github.com/eaisdevelopment/aterm/releases/tag/v1.2.0)
-and [repository](https://github.com/eaisdevelopment/aterm).
+The [tag workflow](https://github.com/eaisdevelopment/aterm/actions/runs/47865696049)
+passed all six jobs at exact source 25e49: package, seven caught mutations,
+X11/native Wayland suites, mapped launch/schema/lint and draft staging. Both
+backends passed 1,540 tests with zero skips. Its independently downloaded
+workflow archive and initial draft source asset match the published source hash.
+The initial one-entry checksum was replaced with the prepared five-entry
+checksum only after the workflow finished successfully.
+
+Exact final readback:
+`/media/dev/14tb/Nextcloud/Code/worktrees/aterm-runtime-payload-artifacts/core-release-2026-12-07/publication-verification.json`.
+Tag receipts are `publication-tag-v1.3.0/evidence-summary.json` beneath the same
+root. The published acceptance assets are intentionally the frozen
+**prepublication QA snapshot**: their A7-pending fields retain that stage rather
+than claiming future actions. This subsequent readback and the current
+[delivery plan](non-provider-delivery.md) record completed publication/A7.
+Their 156/16 catalogue results and execution provenance did not change.
+
+The initial read-only 45-PR inventory was captured at 15:38:15 UTC. Final fresh
+inventory and public readbacks are preserved under the asset root above as
+`publication-final-pr-inventory.json`, `publication-source-integration.json`,
+`publication-about-and-v1.2-readback.json` and the final publication receipt.
+Source integration PR180 is separate from the 45 historical backlog PRs.
 
 ## Backlog and PR disposition preservation
 
@@ -135,16 +165,21 @@ remain Codex 14 / DeepSeek 13 / Claude 13. No state is changed by this closeout.
 | Deferred (3) | D14 full Supervisor panel, D18 host resource view, D19 automatic prompts. Independent approved TEL is narrower and does not deliver these panels/prompts. |
 | Rejected (6) / superseded (1) | R1–R6 remain rejected; X1 remains superseded by spec 010. Preserve the approved current workflows. |
 
-Only the requested documentation commit
-`2928c968e81121ced832e54eb1995f91686e0961` was cherry-picked into this closeout
-branch (as `507fcc9c86ae03b3b60aee6b183e405a457ffadb`). It adds **BL-D23** to
-[backlog.md](../backlog.md#bl-d23--create-folders-and-empty-files-from-the-files-tree)
-and the [follow-up ledger](../backlog-followup-ledger.md). The total is now
-**41 distinct backlog items: 40 historical + 1 new**. BL-D23's implementation
-owner is unassigned; Codex records scope. It requests folder context-menu
-**Add new folder** / **Add new file**, with a zero-byte new file. Draft/schedule
-future work, preserving collisions/failures, existing files and sessions.
-No release is assigned and it adds no frozen-candidate acceptance requirement.
+Two new owner requests bring the register to **42 distinct items: 40 historical
++ BL-D23 + BL-D24**. Their scope is saved in [backlog.md](../backlog.md) and the
+[follow-up ledger](../backlog-followup-ledger.md):
+
+- **BL-D23:** folder right-click **Add new folder** / **Add new file**, creating a
+  child directory or zero-byte file without overwriting existing paths.
+- **BL-D24:** **Copy** a file/folder in one project, switch projects, then **Paste**
+  into another project's clicked folder. Preserve the source and pending copy;
+  specify recursive folders, conflicts, symlinks and partial failure handling.
+
+Both are backlog-only, future unassigned work. Codex records their scope; no
+implementation, release assignment or acceptance requirement was added to 1.3.0.
+Canonical recording commits are `2928c968e81121ced832e54eb1995f91686e0961` and
+`0ab166707e36ede24324a84c294fd1d7c56c99c3`. The documentation-only closeout
+carries their entries without changing runtime bytes.
 
 The complete [45-PR register](1.3.0-pr-reconciliation.md) and prepared proposal
 `/media/dev/14tb/Nextcloud/Code/worktrees/aterm-runtime-payload-artifacts/core-pr-closeout-proposal-2026-12-07.json`
@@ -163,16 +198,16 @@ them; owner counts remain **15 Codex / 15 DeepSeek / 15 Claude**:
 - **One superseded**: #49 retains current coverage and its recorded file-split
   disposition. No old implementation is revived.
 
-## Decisions still pending
+## Preserved decisions and evidence limits
 
-The exact source and six public assets are prepared for review, not published.
-The canonical asset/checklist/plan updates remain owned by release integration;
-this documentation has not changed them. The authorized computer-use core UI
-work is complete. Retain the original catalogue statuses and separately recorded
-method honestly; do not invent signatures, ask the owner to repeat UI testing,
-or request deferred agent credentials.
+The owner approved this core source publication, six assets, About text and the
+version-pinned 1.2 installation addition. Public `.deb` distribution, moving the
+`stable` tag and closing unrelated backlog PRs remain separate decisions. None
+is authorized by the core publication or this closeout. Full agent/provider
+monitoring remains deferred for separate delivery; preserve its existing code,
+branches, authorization and evidence. BL-D6/BL-D8 remain evidence-gated.
 
-Publication/A7 is an owner decision after concrete candidate/results review.
-Public `.deb` distribution, moving `stable`, PR closures, About text and release
-page edits each retain their separate authorization/verification. None has
-been performed by the fresh reads, the BL-D23 entry or this closeout document.
+Original human-study and authenticated-agent catalogue conditions remain Not
+run by those methods. Actual owner-directed computer-use functional checks are
+complete; do not invent a signature, empirical agent result or fully green
+strict catalogue, or ask the owner to repeat the UI checks.
