@@ -256,3 +256,47 @@ def test_probe_publishes_initial_zero_and_only_changes(fixture, monkeypatch, tmp
     monkeypatch.setattr(fixture, "publish_pty_count", lambda path, count: published.append(count))
     fixture.pty_probe(tmp_path / "counter")
     assert published == [0, 2, 3]
+
+
+@pytest.mark.parametrize('operation', ['write', 'remove'])
+@pytest.mark.parametrize('reached', [False, True])
+def test_installer_fault_probe_never_accepts_failure_before_its_failpoint(
+        fixture, monkeypatch, tmp_path, capsys, operation, reached):
+    # The disposable stand-in returns the same installer error before or after
+    # publication. Only the latter may produce a successful helper receipt.
+    packaged = tmp_path / 'packaged'
+    (packaged / 'bin').mkdir(parents=True)
+    (packaged / 'bin/install-telemetry').write_text('''
+from pathlib import Path
+NAMES = ('aterm-telemetry.service', 'aterm-telemetry.slice')
+def _atomic_write(path, data, mode):
+    pass
+def _remove_unit(path):
+    pass
+def main(arguments):
+    if REACHED:
+        try:
+            if '--uninstall' in arguments:
+                _remove_unit(Path(NAMES[0]))
+            else:
+                _atomic_write(Path(NAMES[0]), b'unit', 0o644)
+        except OSError:
+            return 1
+    return 1
+'''.replace('REACHED', str(reached)))
+    source = tmp_path / 'retry-export'
+    source.mkdir()
+    monkeypatch.setattr(fixture, 'SOURCE', packaged)
+    monkeypatch.setattr(fixture, 'BASE', tmp_path)
+    monkeypatch.setattr(fixture, 'fixture_guard', lambda uid: None)
+    monkeypatch.setenv('ATERM_SYSTEMD_FIXTURE', '1')
+    if reached:
+        assert fixture.installer_fault(source, operation) == 0
+        import json
+        receipt = json.loads(capsys.readouterr().out)
+        assert receipt['failpoint_reached'] is True
+        assert receipt['installer_returncode'] == 1 and receipt['operation'] == operation
+    else:
+        with pytest.raises(AssertionError, match='did not reach'):
+            fixture.installer_fault(source, operation)
+        assert capsys.readouterr().out == ''

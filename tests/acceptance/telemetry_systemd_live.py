@@ -6,6 +6,7 @@ all service, GUI, tmux and raw PTY probes. No operator paths are admissible.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -154,7 +155,12 @@ def installer_fault(source: Path, operation: str) -> int:
         arguments.append('--uninstall')
     result = module.main(arguments)
     assert triggered and result == 1, 'Installer did not reach the intended interruption point'
-    return result
+    print(json.dumps({'case': 'installer-fault', 'operation': operation,
+                      'source': str(source), 'failpoint_reached': triggered,
+                      'installer_returncode': result}), flush=True)
+    # A successful fault probe is distinct from the installer's expected error.
+    # An assertion failure or other helper crash must never count as that error.
+    return 0
 
 
 def foreign_peer_check():
@@ -408,16 +414,18 @@ async def gtk_probe(base):
         marker = Path('/home/runtime/.local/state/aterm-telemetry/install.json')
         units = Path('/home/runtime/.config/systemd/user')
         config_before = config.read_bytes()
-        await install_operation(source=retry_source, fault='write', expected=1)
+        await install_operation(source=retry_source, fault='write')
         pending = json.loads(marker.read_text())
         assert pending['source_root'] == str(retry_source)
         assert pending['units'][str(units / 'aterm-telemetry.service')]['previous_sha256']
+        assert hashlib.sha256((units / 'aterm-telemetry.service').read_bytes()).hexdigest() == \
+            pending['units'][str(units / 'aterm-telemetry.service')]['sha256']
         unchanged_foreground()
         assert config.read_bytes() == config_before
         await install_operation(source=retry_source)
         await until(lambda: s_is_fresh(snapshot(), os.getpid()))
         unchanged_foreground()
-        await install_operation(source=retry_source, fault='remove', expected=1)
+        await install_operation(source=retry_source, fault='remove')
         assert marker.is_file() and not (units / 'aterm-telemetry.service').exists()
         assert (units / 'aterm-telemetry.slice').is_file()
         unchanged_foreground()
