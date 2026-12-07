@@ -78,6 +78,15 @@ def test_release_archive_has_safe_modes_and_a_matching_checksum(tmp_path, candid
                             cwd=repository, env=environment, capture_output=True, timeout=15)
     assert denied.returncode != 0 and not aliased_output.exists()
 
+    shared_parent = tmp_path / 'writable-parent'
+    shared_parent.mkdir(mode=0o777)
+    shared_parent.chmod(0o777)
+    unsafe_output = shared_parent / 'must-not-be-created'
+    unsafe = subprocess.run(['bash', str(root / 'scripts/ops/prepare-release.sh'),
+                             '--candidate', '9.8.7', str(unsafe_output)],
+                            cwd=repository, env=environment, capture_output=True, timeout=15)
+    assert unsafe.returncode != 0 and not unsafe_output.exists()
+
     tools = tmp_path / 'failure-tools'
     tools.mkdir()
     failed_git = tools / 'git'

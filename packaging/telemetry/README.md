@@ -44,6 +44,10 @@ binds the source root, exact unit names and hashes. An atomic durable inventory
 precedes unit writes, and a nonblocking lock serializes changes. Interrupted
 writes/removals can be retried. A failed stop or disable aborts removal.
 Unmarked units, modified content, aliases and foreign drop-ins are refused.
+Manager queries and changes use `/usr/bin/systemctl` and the current UID's local
+`/run/user/UID/bus`. Inherited PATH, bus, runtime and remote-manager overrides do
+not select another manager. XDG installation roots still determine the unit
+inventory and must match that local manager's effective fragment paths.
 
 An upgrade from a new source export uses `--source-root /new/export --apply`.
 It validates the previous inventory, stops the old service, publishes the new
@@ -91,3 +95,10 @@ are in `specs/017-application-monitoring/supervisor-telemetry.md`. Historical
 component results do not establish acceptance of this extracted candidate.
 Installed X11/Wayland, whole-application upgrade and rollback, and final release
 checks are **Not run** on the extracted candidate until recorded separately.
+
+The runner optionally accepts a second source tar for the exact published
+1.2.0 baseline and a third for the exact 1.0.0 compatibility baseline. Each
+archive must contain its version/full-commit `_version.txt` marker. Those
+cycles use separate private roots and the actual installed export on both
+displays. The 1.0 cycle supports retained 016/SC-006; that row also needs the
+new feature scenario evidence and cannot pass from rollback alone.

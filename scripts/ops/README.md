@@ -40,8 +40,9 @@ This verifies the declared version and changelog at HEAD and adds the version/fu
 commit marker to an archive with safe permissions and reproducible timestamps.
 The candidate command creates local artifacts only. The tag workflow uses the
 same exporter after the owner approves publication.
-The output must be a new directory under an existing canonical parent, without
-symlinked ancestors. Existing exports are refused rather than overwritten.
+The output must be a new private directory under an existing canonical parent,
+without symlinked, foreign-owned or group/world-writable ancestors (root-owned
+sticky `/tmp` and `/var/tmp` are accepted). Existing exports are refused rather than overwritten.
 Archive and notes are built privately before publication; `SHA256SUMS` appears
 last, so a failed build cannot replace a previous good artifact set.
 

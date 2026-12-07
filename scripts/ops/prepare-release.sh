@@ -38,17 +38,29 @@ notes=$(git show "$commit:CHANGELOG.md" | awk -v heading="## [$version]" '
 
 output=$(/usr/bin/python3 - "$output" <<'PY'
 import os
+import stat
 import sys
 
 path = os.path.abspath(sys.argv[1])
 if path != os.path.realpath(path) or any(ord(char) < 32 or ord(char) == 127 for char in path):
     raise SystemExit("Release output must have a canonical path without symlinked ancestors")
+parent = os.path.dirname(path)
+while True:
+    details = os.stat(parent, follow_symlinks=False)
+    sticky_anchor = parent in ("/tmp", "/var/tmp") and details.st_uid == 0 and details.st_mode & stat.S_ISVTX
+    if (not stat.S_ISDIR(details.st_mode) or details.st_uid not in (0, os.getuid())
+            or (details.st_mode & 0o022 and not sticky_anchor)):
+        raise SystemExit("Unsafe release output ancestor: " + parent)
+    ancestor = os.path.dirname(parent)
+    if ancestor == parent:
+        break
+    parent = ancestor
 print(path)
 PY
 )
 # Claim a fresh destination exclusively. Existing directories, files and links
 # are never adopted; retries use a new output, preserving prior good exports.
-umask 022
+umask 077
 mkdir -- "$output" || fail "Release output must be a new directory with an existing parent: $output"
 prefix="aterm-$version"
 stage=$(mktemp -d -- "$output/.release-stage.XXXXXXXX")

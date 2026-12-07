@@ -5,12 +5,18 @@ script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 # Validate the optional window before creating files or contacting Docker.
 limits=$(/usr/bin/python3 "$script_dir/telemetry_systemd_live.py" --limits)
 read -r window gtk_seconds user_seconds root_seconds ci_seconds load_seconds <<< "$limits"
+test "$#" -le 3
 archive=$(realpath -- "${1:?pass an exact ATerm source tar}")
 test -f "$archive"
 baseline=''
 if [ $# -ge 2 ]; then
   baseline=$(realpath -- "$2")
   test -f "$baseline"
+fi
+compatibility_baseline=''
+if [ $# -eq 3 ]; then
+  compatibility_baseline=$(realpath -- "$3")
+  test -f "$compatibility_baseline"
 fi
 guard_evidence=${ATERM_GUARD_EVIDENCE_DIR:-}
 if [ -n "$guard_evidence" ]; then
@@ -67,6 +73,11 @@ if [ -n "$baseline" ]; then
   /usr/bin/timeout 10s docker exec "$container_id" mkdir /opt/aterm-v1.2.0
   /usr/bin/timeout 30s docker exec "$container_id" tar -xf /opt/aterm-v1.2.0.tar -C /opt/aterm-v1.2.0
 fi
+if [ -n "$compatibility_baseline" ]; then
+  /usr/bin/timeout 30s docker cp "$compatibility_baseline" "$container_id:/opt/aterm-v1.0.0.tar"
+  /usr/bin/timeout 10s docker exec "$container_id" mkdir /opt/aterm-v1.0.0
+  /usr/bin/timeout 30s docker exec "$container_id" tar -xf /opt/aterm-v1.0.0.tar -C /opt/aterm-v1.0.0
+fi
 # docker exec starts in init.scope, whose default TasksMax is too small for the
 # GTK + 48-session workload. The transient service owns the bounded test tree.
 if ! /usr/bin/timeout "${ci_seconds}s" docker exec "$container_id" \
@@ -80,7 +91,9 @@ if ! /usr/bin/timeout "${ci_seconds}s" docker exec "$container_id" \
   /usr/bin/timeout 10s docker exec "$container_id" journalctl -n 60 --no-pager || true
   exit 1
 fi
-if [ -n "$baseline" ]; then
+for baseline_version in 1.2.0 1.0.0; do
+  if { [ "$baseline_version" = 1.2.0 ] && [ -n "$baseline" ]; } || \
+     { [ "$baseline_version" = 1.0.0 ] && [ -n "$compatibility_baseline" ]; }; then
   /usr/bin/timeout 450s docker exec "$container_id" \
     systemd-run --system --wait --pipe --collect --unit=aterm-core-upgrade-fixture \
     --service-type=exec --property=TasksMax=448 --property=MemoryMax=896M \
@@ -88,9 +101,11 @@ if [ -n "$baseline" ]; then
     --setenv=HOME=/home/runtime --setenv=XDG_RUNTIME_DIR=/run/user/12345 \
     --setenv=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/12345/bus \
     --setenv=ATERM_SYSTEMD_FIXTURE=1 --setenv=PYTHONDONTWRITEBYTECODE=1 \
+    --setenv="ATERM_CORE_BASELINE=$baseline_version" \
     setpriv --reuid=12345 --regid=12345 --init-groups \
     /usr/bin/python3 /opt/aterm-desktop/tests/acceptance/core_upgrade_live.py --user
-fi
+  fi
+done
 /usr/bin/timeout 10s docker exec "$container_id" install -d -m 700 -o 12345 -g 12345 /home/runtime/guard-live-home
 guard_status=0
 /usr/bin/timeout 180s docker exec "$container_id" \

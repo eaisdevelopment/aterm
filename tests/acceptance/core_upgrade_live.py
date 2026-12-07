@@ -18,10 +18,17 @@ import time
 from telemetry_systemd_live import assert_zero_pty_bytes, fixture_guard, pty_probe
 
 SOURCE = Path('/opt/aterm-desktop')
-BASELINE = Path('/opt/aterm-v1.2.0')
-BASE = Path('/home/runtime/core-release')
+BASELINE_PINS = {
+    '1.2.0': '0c25ee9b20a51b90a9846e04091edb89e7cfd514',
+    '1.0.0': 'b6ab9d17711b4870f40b42bfc5917b231e114e01',
+}
+BASELINE_VERSION = os.environ.get('ATERM_CORE_BASELINE', '1.2.0')
+if BASELINE_VERSION not in BASELINE_PINS:
+    raise ValueError('Only pinned 1.2.0 and 1.0.0 baseline rehearsals are supported')
+BASELINE = Path('/opt/aterm-v' + BASELINE_VERSION)
+BASE = Path('/home/runtime/core-release-' + BASELINE_VERSION)
 SCRIPT = Path(__file__).resolve()
-PIN = '0c25ee9b20a51b90a9846e04091edb89e7cfd514'
+PIN = BASELINE_PINS[BASELINE_VERSION]
 SESSION = 'aterm_t_release'
 
 
@@ -86,7 +93,7 @@ def phase(source: Path, base: Path, name: str, replacement: Path | None) -> None
     marker = (source / '_version.txt').read_text().splitlines()
     assert __version__ == marker[0], (__version__, marker)
     if source == BASELINE:
-        assert marker == ['1.2.0', PIN]
+        assert marker == [BASELINE_VERSION, PIN]
     config = resolve_config_path()
     if name == 'baseline':
         terminal = Terminal('t_release', 'Preserved foreground process')
@@ -134,6 +141,7 @@ def phase(source: Path, base: Path, name: str, replacement: Path | None) -> None
             assert_zero_pty_bytes(base / 'pty-bytes')
         print(json.dumps({'case': 'installed.' + name, 'display': os.environ['GDK_BACKEND'],
                           'version': __version__, 'source': str(source), 'mapped': True,
+                          'baseline_version': BASELINE_VERSION, 'baseline_revision': PIN,
                           'pane_identity': previous, 'attached_client': attached,
                           'live_install_client_preserved': replacement is not None,
                           'foreground_input_bytes': 0}), flush=True)
@@ -166,7 +174,8 @@ def worker(base: Path) -> None:
             assert not clients(), 'Closed GUI left an attached client'
             assert_zero_pty_bytes(base / 'pty-bytes')
         print('Whole application PASS (' + os.environ['GDK_BACKEND'] + '): baseline install, live upgrade, '
-              'candidate save/restart, live rollback install, 1.2 reload, same pane/foreground identity, '
+              'candidate save/restart, live rollback install, ' + BASELINE_VERSION +
+              ' reload, same pane/foreground identity, '
               'zero input; a new VTE client reconnects after each GUI restart', flush=True)
     finally:
         subprocess.run(['/usr/bin/tmux', '-L', 'aterm', 'kill-server'],
