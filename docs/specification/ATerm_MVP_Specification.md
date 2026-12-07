@@ -31,6 +31,13 @@ The objective is to deliver a small, reliable working application quickly. Prefe
 
 ### 1.2 Out of scope
 
+The owner's 7 December 2026 scope admits the optional bounded local application
+telemetry service in [the Supervisor contract](../../specs/017-application-monitoring/supervisor-telemetry.md).
+This exception covers app/service health, observed session/pane events and
+attributable CPU/memory through a read-only authorized Unix interface. Provider
+account/balance/billing monitoring and the full Supervisor/resource UI remain
+deferred. All other exclusions below retain their existing approved amendments.
+
 No agent-specific integrations, agent launch templates, AI provider APIs, model or subscription management, agent status inference, automated orchestration, prompt dispatch, task queues, SSH or remote execution, Git integrations, Git worktrees, project indexing, semantic search, LSP, autocomplete, code editing, image previews, database server, custom background daemon or cloud service.
 
 Terminal marks store the operator's navigation choices on existing terminal records.
