@@ -52,7 +52,7 @@ operator explicitly opens the link or chooses it in Save As.
 | 0.1.0 | 1, represented by the absence of a version key | `config.json.pre-v2` |
 | 0.2.0, 0.2.1, 0.2.2 | 2 | `config.json.pre-v3` |
 | 0.3.0 | 3, adds activity preferences | `config.json.pre-v4` |
-| 0.4.0, 1.0, and 1.1 | 4, adds outside-layout ownership | Same-schema reopen |
+| 0.4.0, 1.0, 1.1, 1.2 and 1.3 | 4, adds outside-layout ownership | Same-schema reopen |
 
 On read, older documents migrate in memory in order from 1 through 4. Before the first write
 from an older schema, ATerm creates a copy of the original bytes. The suffix identifies the
@@ -63,6 +63,9 @@ be written.
 
 For an upgrade, quit with sessions running, keep a copy of the profile directory, and start the
 chosen release on the same tmux socket. A surviving pane reattaches to the same process.
+The optional 1.3 application telemetry service uses separate runtime/install
+metadata and adds no configuration schema field. Its absence or failure does
+not prevent ordinary ATerm use. See the [1.3 upgrade and rollback notes](releases/v1.3.0.md).
 For a downgrade, keep a copy of the current profile. ATerm 1.0 and 0.4.0 can both reopen the active
 schema-4 profile. Those releases ignore the 1.1 workspace file.
 For a release that uses an earlier schema, restore a compatible configuration

@@ -1,0 +1,48 @@
+import os
+import runpy
+import shutil
+import sys
+
+import gi
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, GLib, Gtk
+
+exists = os.path.exists
+which = shutil.which
+
+def hide_path(path):
+    return os.path.basename(os.fspath(path)) != "tmux" and exists(path)
+
+def hide_tool(tool, *args, **kwargs):
+    return None if os.path.basename(tool) == "tmux" else which(tool, *args, **kwargs)
+
+os.path.exists = hide_path
+shutil.which = hide_tool
+seen = []
+
+def check_dialog():
+    windows = [window for window in Gtk.Window.list_toplevels() if window.get_mapped()]
+    if not windows:
+        return True
+    window = windows[0]
+    seen.append((len(windows), type(window).__name__, window.props.secondary_text))
+    window.get_widget_for_response(Gtk.ResponseType.CLOSE).clicked()
+    return False
+
+display = Gdk.Display.get_default().__gtype__.name
+assert display == {"wayland": "GdkWaylandDisplay", "x11": "GdkX11Display"}[os.environ["GDK_BACKEND"]]
+GLib.timeout_add(30, check_dialog)
+try:
+    runpy.run_module("aterm", run_name="__main__", alter_sys=True)
+except SystemExit as error:
+    assert error.code == 1
+else:
+    raise AssertionError("ATerm returned without reporting a startup failure")
+
+assert len(seen) == 1
+count, widget, text = seen[0]
+assert count == 1 and widget == "MessageDialog"
+assert "sudo apt install tmux" in text and "ATerm will close" in text
+assert "aterm.app" not in sys.modules
+print(f"F4b PASS: {display} showed the missing-tmux install remedy and closed with status 1 before building the main window.")

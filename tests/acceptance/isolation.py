@@ -113,6 +113,11 @@ def isolation_problems(needs_tmux: bool = True) -> list[str]:
     alone, since there is no server for it to reach.
     """
     problems: list[str] = []
+    telemetry_runtime = os.environ.get("ATERM_TELEMETRY_RUNTIME") or os.environ.get("XDG_RUNTIME_DIR")
+    if telemetry_runtime and _overlaps_artifact(
+        Path(telemetry_runtime), Path(f"/run/user/{os.getuid()}") / "aterm-telemetry"
+    ):
+        problems.append("The telemetry runtime overlaps the owner's runtime; set ATERM_TELEMETRY_RUNTIME to a private directory")
 
     tmux_dir = ""
     if needs_tmux:
@@ -207,9 +212,11 @@ def private_environment(label: str = "aterm-accept") -> dict[str, str]:
     root = Path(tempfile.mkdtemp(prefix=f"{label}-"))
     (root / "tmux").mkdir()
     (root / "config").mkdir()
+    (root / "telemetry-runtime").mkdir(mode=0o700)
     return {
         "TMUX_TMPDIR": str(root / "tmux"),
         "XDG_CONFIG_HOME": str(root / "config"),
+        "ATERM_TELEMETRY_RUNTIME": str(root / "telemetry-runtime"),
     }
 
 
@@ -223,7 +230,7 @@ def require_isolated_environment(script: str, needs_tmux: bool = True) -> None:
     lines.append("")
     lines.append("Start it with a private root instead, for example:")
     lines.append(
-        "  export TMUX_TMPDIR=$(mktemp -d)/tmux XDG_CONFIG_HOME=$(mktemp -d)/config"
+        "  export TMUX_TMPDIR=$(mktemp -d)/tmux XDG_CONFIG_HOME=$(mktemp -d)/config ATERM_TELEMETRY_RUNTIME=$(mktemp -d)"
     )
     lines.append("  mkdir -p \"$TMUX_TMPDIR\" \"$XDG_CONFIG_HOME\"")
     lines.append(f"  PYTHONPATH=. python3 {script}")

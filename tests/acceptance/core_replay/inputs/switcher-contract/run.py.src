@@ -1,0 +1,148 @@
+"""Reproduce SC-004 from an exact private archive with Xvfb and optional nested Sway."""
+from __future__ import annotations
+
+import argparse
+import io
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import subprocess
+import tarfile
+import tempfile
+import time
+
+EVIDENCE = Path(__file__).resolve().parent
+REPO = Path.cwd()
+DEFAULT_CANDIDATE = "03c48e9f84169a16f77a7d45b06ba23edfbdfcda"
+BUNDLED_SWAY = Path("/tmp/at-sec13-rows.HzOpsv/pkg/install/usr")
+
+
+def _await(predicate, label):
+    for _ in range(120):
+        if value := predicate():
+            return value
+        time.sleep(0.05)
+    raise RuntimeError(label)
+
+
+def _wayland(env, root):
+    sway = os.environ.get("ATERM_TEST_SWAY") or shutil.which("sway")
+    swaymsg = os.environ.get("ATERM_TEST_SWAYMSG") or shutil.which("swaymsg")
+    compositor_env = env | {"WLR_BACKENDS": "x11", "WLR_X11_OUTPUTS": "1",
+                            "WLR_RENDERER": "pixman"}
+    metadata = []
+    if not sway or not swaymsg:
+        sway, swaymsg = str(BUNDLED_SWAY / "bin/sway"), str(BUNDLED_SWAY / "bin/swaymsg")
+        libs = f"LD_LIBRARY_PATH={BUNDLED_SWAY / 'lib/x86_64-linux-gnu'}"
+        metadata = ["env", libs]
+        compositor_env["LD_LIBRARY_PATH"] = libs.partition("=")[2]
+    config = root / "sway.conf"
+    config.write_text("xwayland disable\ndefault_border none\n")
+    with (EVIDENCE / "wayland-compositor.log").open("wb") as log:
+        compositor = subprocess.Popen(
+            [sway, "-c", str(config)], env=compositor_env, stdout=log, stderr=log,
+        )
+    return compositor, [*metadata, swaymsg]
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("display", choices=["x11", "wayland"])
+    parser.add_argument("--candidate", default=DEFAULT_CANDIDATE)
+    parser.add_argument("--lifecycle", action="store_true", help="run the focused pytest lifecycle cases")
+    args = parser.parse_args()
+    backend = args.display
+    outer = os.environ.get("DISPLAY")
+    if not outer or not os.environ.get("ATERM_CONTRACT_PRIVATE_XVFB"):
+        parser.error("start with xvfb-run and set ATERM_CONTRACT_PRIVATE_XVFB=1")
+    candidate = subprocess.check_output(
+        ["git", "-C", str(REPO), "rev-parse", f"{args.candidate}^{{commit}}"], text=True,
+    ).strip()
+    archive = subprocess.check_output(["git", "-C", str(REPO), "archive", candidate])
+    with tempfile.TemporaryDirectory(prefix="aterm-contract-") as directory:
+        root = Path(directory)
+        for entry in ("source", "config", "data", "cache", "state", "runtime", "tmux"):
+            (root / entry).mkdir(mode=0o700)
+        source = root / "source"
+        with tarfile.open(fileobj=io.BytesIO(archive)) as packed:
+            packed.extractall(source, filter="data")
+        env = os.environ.copy()
+        for name in ("TMUX", "TMUX_PANE", "WAYLAND_DISPLAY", "SWAYSOCK",
+                     "DBUS_SESSION_BUS_ADDRESS", "ATERM_TEST_ISOLATED", "AT_SPI_BUS_ADDRESS"):
+            env.pop(name, None)
+        env.update(
+            XDG_CONFIG_HOME=str(root / "config"),
+            XDG_DATA_HOME=str(root / "data"),
+            XDG_CACHE_HOME=str(root / "cache"),
+            XDG_STATE_HOME=str(root / "state"),
+            XDG_RUNTIME_DIR=str(root / "runtime"),
+            TMUX_TMPDIR=str(root / "tmux"),
+            GDK_BACKEND=backend,
+            XDG_SESSION_TYPE=backend,
+            GTK_A11Y="none",
+            NO_AT_BRIDGE="1",
+            GTK_USE_PORTAL="0",
+            GIO_USE_VFS="local",
+            GSETTINGS_BACKEND="memory",
+            PYTHONPATH=os.pathsep.join([str(source), str(source / "tests/acceptance")]),
+            ATERM_CONTRACT_CANDIDATE=candidate,
+        )
+        compositor = None
+        try:
+            if backend == "wayland":
+                compositor, swaymsg = _wayland(env, root)
+                runtime = root / "runtime"
+                wayland = _await(lambda: next((p for p in runtime.glob("wayland-*")
+                                               if p.is_socket()), None),
+                                 "private Wayland socket did not appear")
+                ipc = _await(lambda: next(runtime.glob("sway-ipc.*.sock"), None),
+                             "private Sway IPC socket did not appear")
+
+                def outer_window():
+                    tree = subprocess.check_output(["xwininfo", "-root", "-tree"], text=True)
+                    windows = re.findall(r"^     (0x[0-9a-f]+)", tree, re.M)
+                    return windows[0] if len(windows) == 1 else None
+
+                xid = _await(outer_window, "isolated nested compositor window did not appear")
+                env.update(WAYLAND_DISPLAY=wayland.name, SWAYSOCK=str(ipc),
+                           AD_TEST_OUTER_DISPLAY=outer, AD_TEST_OUTER_WINDOW=str(int(xid, 16)),
+                           AD_TEST_FOCUS=shlex.join(swaymsg))
+            log_kind = "lifecycle" if args.lifecycle else "contract"
+            command = [str(EVIDENCE / "probe.py")]
+            if args.lifecycle:
+                command = [
+                    "-m", "pytest", "-q", "-rs", "--tb=short",
+                    "tests/unit/test_switcher_rows.py",
+                    "tests/unit/test_focus.py::test_switcher_cancels_a_pending_viewer_focus_request",
+                    "tests/unit/test_focus.py::test_switcher_refuses_a_replacement_tab_with_the_same_id",
+                    "tests/unit/test_focus.py::test_switcher_preserves_focus_when_an_older_terminal_creation_finishes",
+                    "tests/unit/test_focus.py::test_retry_finishing_after_switcher_cancel_preserves_input",
+                    "tests/unit/test_focus.py::test_late_revival_preserves_the_terminal_chosen_in_the_switcher",
+                ]
+            with (EVIDENCE / f"{backend}-{log_kind}.log").open("wb") as log:
+                log.write(f"candidate {candidate}\n".encode())
+                log.flush()
+                subprocess.run(
+                    ["dbus-run-session", "--config-file=tests/acceptance/isolated-session.conf",
+                     "--", "/usr/bin/python3", *command],
+                    cwd=source, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=85,
+                    check=True,
+                )
+        finally:
+            socket = root / "tmux" / f"tmux-{os.getuid()}" / "aterm"
+            if socket.exists():
+                subprocess.run(["/usr/bin/tmux", "-S", str(socket), "kill-server"], env=env,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+            if compositor is not None and compositor.poll() is None:
+                compositor.terminate()
+                try:
+                    compositor.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    compositor.kill()
+                    compositor.wait()
+
+
+if __name__ == "__main__":
+    main()

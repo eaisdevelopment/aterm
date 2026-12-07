@@ -1,0 +1,318 @@
+"""Trace SC-004 against the real GTK application in an isolated display."""
+
+from __future__ import annotations
+
+from contextlib import ExitStack
+import json
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+from unittest.mock import patch
+
+from activity_dashboard_live import check, key, until
+from isolation import require_isolated_environment
+from terminal_switcher_live import _focus_is, _open_switcher, _switcher_dialog, _type_filter
+
+
+def in_memory_contract(layout, available):
+    from aterm.state import TerminalState
+    """The row builder and filter must work without filesystem, GIO, or process access."""
+    from gi.repository import Gio
+
+    from aterm.switcher_rows import build_rows, filter_rows
+
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("switcher result path attempted I/O")
+
+    candidates = (
+        "builtins.open", "io.open", "os.open", "os.stat", "os.lstat",
+        "os.listdir", "os.scandir", "subprocess.Popen",
+    )
+    with ExitStack() as guard:
+        for name in candidates:
+            guard.enter_context(patch(name, side_effect=forbidden))
+        for name in ("new_for_path", "new_for_uri", "new_for_commandline_arg"):
+            guard.enter_context(patch.object(Gio.File, name, side_effect=forbidden))
+        rows = build_rows(
+            layout, {"t_one": TerminalState.ATTACHED},
+            lambda project_id, terminal_id: (project_id, terminal_id) in available,
+        )
+        matches = filter_rows(rows, "poi tar")
+        empty = filter_rows(rows, "no such target")
+    check("SC-004.result-path-no-io", len(rows) == 3
+          and [row.terminal_id for row in matches] == ["t_two"] and not empty,
+          guarded=[*candidates, "Gio.File.new_for_path", "Gio.File.new_for_uri",
+                   "Gio.File.new_for_commandline_arg"], rows=len(rows))
+
+
+def _find_named_window(node, name):
+    if node.get("name") == name and node.get("type") in {"con", "floating_con"}:
+        return node
+    for child in (*node.get("nodes", []), *node.get("floating_nodes", [])):
+        if match := _find_named_window(child, name):
+            return match
+    return None
+
+
+def click_row(dialog, index: int, backend: str, keyboard: list[str]) -> None:
+    """Send physical pointer input through XTEST."""
+    from gi.repository import Gtk
+
+    view = dialog._view
+    area = view.get_cell_area(Gtk.TreePath.new_from_indices([index]), view.get_columns()[0])
+    x, y = view.convert_bin_window_to_widget_coords(
+        area.x + min(20, area.width // 2), area.y + area.height // 2,
+    )
+    x, y = view.translate_coordinates(dialog, x, y)
+    if backend == "x11":
+        from gi.repository import GdkX11
+
+        window = str(GdkX11.X11Window.get_xid(dialog.get_window()))
+        env = os.environ
+    else:
+        window = os.environ["AD_TEST_OUTER_WINDOW"]
+        env = os.environ | {"DISPLAY": os.environ["AD_TEST_OUTER_DISPLAY"]}
+        subprocess.run([*keyboard, "windowfocus", window], env=env, check=True, timeout=5)
+        check("SC-004.pointer-dialog-active", until(dialog.is_active))
+        node = None
+
+        def read_dialog_geometry():
+            nonlocal node
+            tree = json.loads(subprocess.check_output(
+                [*shlex.split(os.environ["AD_TEST_FOCUS"]), "-t", "get_tree", "-r"],
+                text=True, timeout=5,
+            ))
+            node = _find_named_window(tree, dialog.get_title())
+            return node is not None
+
+        check("SC-004.pointer-wayland-dialog-geometry", until(read_dialog_geometry))
+        if os.environ.get("ATERM_CONTRACT_SCREENSHOT"):
+            until(lambda: False, duration=0.3)
+            screenshot = Path(__file__).with_name("wayland-pointer.png")
+            subprocess.run(["scrot", "-o", str(screenshot)], env=env, check=True, timeout=5)
+        rect, surface = node["rect"], node["window_rect"]
+        # Sway's server-side title bar sits between the container origin and
+        # the GTK client content. The client rect reports height without it.
+        x += rect["x"] + surface["x"]
+        y += rect["y"] + rect["height"] - surface["height"]
+        check("SC-004.pointer-coordinate-source", True, row=index, x=x, y=y,
+              compositor_rect=rect, client_rect=surface)
+        subprocess.run(
+            [*keyboard, "mousemove", "--window", window, str(x), str(y)],
+            env=env, check=True, timeout=5,
+        )
+        until(lambda: False, duration=0.3)
+        subprocess.run([*keyboard, "click", "1"], env=env, check=True, timeout=5)
+        return
+
+    subprocess.run(
+        [*keyboard, "mousemove", "--window", window, str(x), str(y), "click", "1"],
+        env=env, check=True, timeout=5,
+    )
+
+
+
+
+def verify_state_display(dialog, backend, terminal_id, expected):
+    """Check the real cell allocation and capture the unchanged default size."""
+    from gi.repository import Pango
+
+    view = dialog._view
+    column = view.get_columns()[-1]
+    renderer, = column.get_cells()
+    model = view.get_model()
+    path = next(row.path for row in model if row[1] == terminal_id)
+    measurement = {}
+
+    def full_text_fits():
+        column.cell_set_cell_data(model, model.get_iter(path), False, False)
+        cell = view.get_cell_area(path, column)
+        _, natural = renderer.get_preferred_width(view)
+        viewport = view.get_visible_rect()
+        width, height = dialog.get_size()
+        default_width, default_height = dialog.get_default_size()
+        measurement.update(
+            label=renderer.props.text, cell_px=cell.width, natural_px=natural,
+            visible_cell=(viewport.x <= cell.x and
+                          cell.x + cell.width <= viewport.x + viewport.width),
+            width=width, height=height, default_width=default_width,
+            default_height=default_height, ellipsized=(
+                renderer.props.ellipsize != Pango.EllipsizeMode.NONE
+            ),
+        )
+        return (
+            renderer.props.text == expected and cell.width >= natural
+            and measurement["visible_cell"] and width == default_width
+            and not measurement["ellipsized"]
+        )
+
+    fits = until(full_text_fits)
+    check(f"SC-004.state-visible-{expected.lower()}", fits, **measurement)
+    until(lambda: False, duration=0.3)
+    screenshot = Path(__file__).with_name(f"{backend}-{expected.lower()}.png")
+    env = os.environ.copy()
+    if backend == "wayland":
+        env["DISPLAY"] = os.environ["AD_TEST_OUTER_DISPLAY"]
+    subprocess.run(["scrot", "-o", str(screenshot)], env=env, check=True, timeout=5)
+    check(f"SC-004.state-screenshot-{expected.lower()}", screenshot.stat().st_size > 0,
+          artifact=screenshot.name)
+
+
+
+def main() -> None:
+    require_isolated_environment(__file__)
+
+    from aterm.app import create_application
+    from aterm.config import resolve_config_path, save_config
+    from aterm.model import AppState, Group, Project, Terminal
+    from aterm.tmux import create_session_argv, resolve_tmux_path
+
+    backend = os.environ["GDK_BACKEND"]
+    keyboard = ["xdotool"]
+    if backend == "x11":
+        import gi
+
+        gi.require_version("GdkX11", "3.0")
+    root = Path(os.environ["XDG_CONFIG_HOME"])
+    project_data = [
+        ("p_one", "t_one", "Initial", "Source"),
+        ("p_two", "t_two", "Pointer", "Target"),
+        ("p_three", "t_three", "Status", "Changing"),
+    ]
+    projects = []
+    records = {}
+    tmux = resolve_tmux_path()
+    check("fixture.tmux", tmux is not None)
+    for project_id, terminal_id, project_name, terminal_name in project_data:
+        directory = root / project_id
+        directory.mkdir()
+        terminal = Terminal(terminal_id, terminal_name)
+        project = Project(project_id, project_name, str(directory), [terminal])
+        projects.append(project)
+        record, ready = directory / "keys", directory / "ready"
+        records[terminal_id] = record
+        subprocess.run(
+            [*create_session_argv(tmux, terminal.session_name, str(directory)),
+             sys.executable, str(Path.cwd() / "tests/acceptance/key_policy_live.py"), "--record",
+             str(record), str(ready)],
+            check=True, capture_output=True, timeout=8,
+        )
+
+    layout = AppState([Group("g_contract", "Switcher", projects)], selected_project_id="p_one")
+    in_memory_contract(layout, {(p.id, p.terminals[0].id) for p in projects})
+    save_config(resolve_config_path(), layout)
+
+    app = create_application(tmux)
+    check("app.private-application", app.register(None) and not app.get_is_remote())
+    app.do_activate()
+    window = app.window
+    display = {"x11": "GdkX11Display", "wayland": "GdkWaylandDisplay"}[backend]
+    check("app.display", until(window.get_mapped)
+          and window.get_display().__gtype__.name == display,
+          candidate=os.environ["ATERM_CONTRACT_CANDIDATE"],
+          display=backend, keyboard="xdotool XTEST", pointer="xdotool XTEST")
+    check("fixture.all-attached", until(
+        lambda: all(
+            (tab := app.workspace.tab_for(project_id, terminal_id)) is not None and tab.state() == "terminal"
+            for project_id, terminal_id, _, _ in project_data
+        ) and all(path.exists() for path in records.values()), 15,
+    ))
+    source_tab = app.workspace.tab_for("p_one", "t_one")
+    target_tab = app.workspace.tab_for("p_two", "t_two")
+    status_tab = app.workspace.tab_for("p_three", "t_three")
+    app.navigator.select_project("p_one")
+    app.workspace.show_terminal("p_one", "t_one")
+    check("fixture.source-focus", until(lambda: _focus_is(window, source_tab.widget)))
+
+    try:
+        dialog = _open_switcher(app, backend, keyboard)
+        query = "no such target"
+        _type_filter(dialog, query, backend, keyboard)
+        check("SC-004.empty-results", until(
+            lambda: dialog._filter.get_text() == query and len(dialog._store) == 0
+            and dialog._notice.get_visible() and dialog._notice.get_text() == "No matching terminals."
+            and dialog.get_focus() is dialog._filter and not dialog._open_button.get_sensitive()
+        ), match_count=len(dialog._store))
+        key(dialog, "Return", backend, keyboard)
+        check("SC-004.empty-enter-keeps-dialog", until(
+            lambda: _switcher_dialog(window) is dialog and dialog.get_focus() is dialog._filter
+            and app.workspace.visible_project_id() == "p_one"
+        ))
+        key(dialog, "Escape", backend, keyboard)
+        check("SC-004.empty-escape-restores-source", until(
+            lambda: _switcher_dialog(window) is None and _focus_is(window, source_tab.widget)
+        ))
+
+        dialog = _open_switcher(app, backend, keyboard)
+        check("SC-004.pointer-target-is-not-preselected",
+              dialog._selected_target() == ("p_one", "t_one")
+              and tuple(dialog._store[1][:2]) == ("p_two", "t_two"))
+        click_row(dialog, 1, backend, keyboard)
+        check("SC-004.explicit-pointer-activation", until(
+            lambda: _switcher_dialog(window) is None and app.workspace.visible_project_id() == "p_two"
+            and app.workspace.current_workspace_terminal(window.get_focus()) == "t_two"
+            and _focus_is(window, target_tab.widget)
+        ), activated="t_two")
+        check("SC-004.no-pty-input-before-user-key", not until(
+            lambda: any(path.read_bytes() for path in records.values()), duration=0.25,
+        ))
+        key(window, "z", backend, keyboard)
+        check("SC-004.pointer-follow-up-pty-target", until(
+            lambda: records["t_two"].read_bytes() == b"z"
+            and all(not records[t].read_bytes() for t in ("t_one", "t_three"))
+        ), expected={"t_one": [], "t_two": [122], "t_three": []})
+
+        dialog = _open_switcher(app, backend, keyboard)
+        status = projects[2].terminals[0]
+        selected = dialog._selected_target()
+
+        def status_text():
+            return next(row[5] for row in dialog._store if row[1] == "t_three")
+
+        check("SC-004.live-state-initial", status_text() == "Attached")
+        verify_state_display(dialog, backend, status.id, "Attached")
+        subprocess.run(
+            [tmux, "-L", "aterm", "detach-client", "-s", f"={status.session_name}"],
+            check=True, capture_output=True, timeout=5,
+        )
+        check("SC-004.live-state-updated", until(
+            lambda: status_tab.state() == "detached"
+            and status_text() == "Detached"
+        ), change=["Attached", "Detached"], row="t_three", stimulus="private tmux detach-client")
+        verify_state_display(dialog, backend, status.id, "Detached")
+        check("SC-004.live-state-preserves-target-and-focus",
+              dialog._selected_target() == selected and dialog.get_focus() is dialog._filter
+              and app.workspace.visible_project_id() == "p_two")
+
+        _type_filter(dialog, "Changing", backend, keyboard)
+        check("SC-004.stale-target-present-in-snapshot", until(
+            lambda: dialog._selected_target() == ("p_three", "t_three")
+        ))
+        check("SC-004.stale-tab-removed", app.workspace.remove_terminal(
+            "p_three", "t_three", reveal=False,
+        ) is status_tab)
+        key(dialog, "Return", backend, keyboard)
+        check("SC-004.stale-target-rejected", until(
+            lambda: _switcher_dialog(window) is dialog and dialog._notice.get_visible()
+            and dialog._notice.get_text() == "That terminal is no longer available."
+            and dialog.get_focus() is dialog._filter
+            and app.workspace.visible_project_id() == "p_two"
+            and app.workspace.tab_for("p_three", "t_three") is None
+        ), rejected="t_three")
+        key(dialog, "Escape", backend, keyboard)
+        check("SC-004.stale-escape-restores-target", until(
+            lambda: _switcher_dialog(window) is None and _focus_is(window, target_tab.widget)
+        ))
+        check("SC-004.no-pty-input-from-switcher", not until(
+            lambda: any(path.read_bytes() != (b"z" if t == "t_two" else b"")
+                        for t, path in records.items()), duration=0.25,
+        ), pty={t: list(path.read_bytes()) for t, path in records.items()})
+    finally:
+        window.destroy()
+        app.quit()
+
+
+if __name__ == "__main__":
+    main()

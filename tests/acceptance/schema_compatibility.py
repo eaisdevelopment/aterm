@@ -1,4 +1,7 @@
-"""Run upgrade, restart and rollback with the actual historical GUI loaders."""
+"""Run upgrade, restart and rollback with the actual historical GUI loaders.
+
+Each case uses private config, tmux and telemetry runtime directories.
+"""
 
 from __future__ import annotations
 
@@ -33,6 +36,7 @@ RELEASES = (
     ("v0.3.0", 3, "6c28a64b22a09274fff2c0bf1e94fbbc7eb73840"),
     ("v0.4.0", 4, "043f83ee1b61db05b8abb528f63acce640ea10ac"),
     ("v1.0.0", 4, "b6ab9d17711b4870f40b42bfc5917b231e114e01"),
+    ("v1.2.0", 4, "0c25ee9b20a51b90a9846e04091edb89e7cfd514"),
 )
 
 
@@ -192,11 +196,13 @@ def exercise(root: Path, old: Path, label: str, old_version: str, schema: int,
     from tests.waiting import wait_until
 
     config_home, socket_dir, project = (root / name for name in ("config", "tmux", "project"))
-    for directory in (config_home, socket_dir, project):
+    telemetry_runtime = root / "telemetry-runtime"
+    for directory in (config_home, socket_dir, project, telemetry_runtime):
         directory.mkdir(mode=0o700, parents=True)
     env = os.environ | {
         "XDG_CONFIG_HOME": str(config_home),
         "TMUX_TMPDIR": str(socket_dir),
+        "ATERM_TELEMETRY_RUNTIME": str(telemetry_runtime),
     }
     env.pop("TMUX", None)
     env.pop("TMUX_PANE", None)

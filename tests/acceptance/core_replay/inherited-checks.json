@@ -1,0 +1,1321 @@
+{
+  "A4": {
+    "paths": [
+      "aterm/app.py",
+      "aterm/workspace.py",
+      "aterm/navigator.py",
+      "aterm/config.py"
+    ],
+    "sources": [
+      {
+        "stem": "workspace/workspace-exercise",
+        "checks": [
+          "A4"
+        ]
+      }
+    ]
+  },
+  "A5": {
+    "paths": [
+      "aterm/app.py",
+      "aterm/workspace.py",
+      "aterm/navigator.py",
+      "aterm/config.py"
+    ],
+    "sources": [
+      {
+        "stem": "workspace/workspace-exercise",
+        "checks": [
+          "A5"
+        ]
+      }
+    ]
+  },
+  "B2": {
+    "paths": [
+      "aterm/app.py",
+      "aterm/workspace.py",
+      "aterm/navigator.py",
+      "aterm/config.py"
+    ],
+    "sources": [
+      {
+        "stem": "workspace/workspace-exercise",
+        "checks": [
+          "B2"
+        ]
+      }
+    ]
+  },
+  "B3": {
+    "paths": [
+      "aterm/app.py",
+      "aterm/workspace.py",
+      "aterm/navigator.py",
+      "aterm/config.py"
+    ],
+    "sources": [
+      {
+        "stem": "workspace/workspace-exercise",
+        "checks": [
+          "B3"
+        ]
+      }
+    ]
+  },
+  "B6": {
+    "paths": [
+      "aterm/app.py",
+      "aterm/workspace.py",
+      "aterm/navigator.py",
+      "aterm/config.py"
+    ],
+    "sources": [
+      {
+        "stem": "workspace/workspace-exercise",
+        "checks": [
+          "B6"
+        ]
+      }
+    ]
+  },
+  "B7": {
+    "paths": [
+      "aterm/app.py",
+      "aterm/workspace.py",
+      "aterm/navigator.py",
+      "aterm/config.py"
+    ],
+    "sources": [
+      {
+        "stem": "workspace/workspace-exercise",
+        "checks": [
+          "B7"
+        ]
+      }
+    ]
+  },
+  "C4": {
+    "paths": [
+      "aterm/app.py",
+      "aterm/workspace.py",
+      "aterm/navigator.py",
+      "aterm/config.py"
+    ],
+    "sources": [
+      {
+        "stem": "workspace/workspace-exercise",
+        "checks": [
+          "C4"
+        ]
+      }
+    ]
+  },
+  "C5": {
+    "paths": [
+      "aterm/app.py",
+      "aterm/workspace.py",
+      "aterm/navigator.py",
+      "aterm/config.py"
+    ],
+    "sources": [
+      {
+        "stem": "workspace/workspace-exercise",
+        "checks": [
+          "C5"
+        ]
+      }
+    ]
+  },
+  "A3": {
+    "paths": [
+      "aterm/app.py",
+      "aterm/workspace.py",
+      "aterm/navigator.py",
+      "aterm/config.py"
+    ],
+    "sources": [
+      {
+        "stem": "workspace/workspace-restart",
+        "checks": [
+          "A3"
+        ]
+      }
+    ]
+  },
+  "C1": {
+    "paths": [
+      "aterm/app.py",
+      "aterm/sessions.py",
+      "aterm/terminal.py",
+      "aterm/tmux.py"
+    ],
+    "sources": [
+      {
+        "stem": "lifecycle/lifecycle",
+        "checks": [
+          "C1"
+        ]
+      }
+    ]
+  },
+  "C2": {
+    "paths": [
+      "aterm/app.py",
+      "aterm/sessions.py",
+      "aterm/terminal.py",
+      "aterm/tmux.py"
+    ],
+    "sources": [
+      {
+        "stem": "lifecycle/lifecycle",
+        "checks": [
+          "C2"
+        ]
+      }
+    ]
+  },
+  "C3": {
+    "paths": [
+      "aterm/app.py",
+      "aterm/sessions.py",
+      "aterm/terminal.py",
+      "aterm/tmux.py"
+    ],
+    "sources": [
+      {
+        "stem": "lifecycle/lifecycle",
+        "checks": [
+          "C3"
+        ]
+      }
+    ]
+  },
+  "C6": {
+    "paths": [
+      "aterm/app.py",
+      "aterm/sessions.py",
+      "aterm/terminal.py",
+      "aterm/tmux.py"
+    ],
+    "sources": [
+      {
+        "stem": "lifecycle/lifecycle",
+        "checks": [
+          "C6"
+        ]
+      }
+    ]
+  },
+  "C7": {
+    "paths": [
+      "aterm/app.py",
+      "aterm/sessions.py",
+      "aterm/terminal.py",
+      "aterm/tmux.py"
+    ],
+    "sources": [
+      {
+        "stem": "lifecycle/lifecycle",
+        "checks": [
+          "C7"
+        ]
+      }
+    ]
+  },
+  "D1": {
+    "paths": [
+      "aterm/clipboard.py",
+      "aterm/terminal.py",
+      "aterm/viewer.py"
+    ],
+    "sources": [
+      {
+        "stem": "clipboard/clipboard",
+        "checks": [
+          "D1"
+        ]
+      }
+    ]
+  },
+  "D2": {
+    "paths": [
+      "aterm/clipboard.py",
+      "aterm/terminal.py",
+      "aterm/viewer.py"
+    ],
+    "sources": [
+      {
+        "stem": "clipboard/clipboard",
+        "checks": [
+          "D2"
+        ]
+      }
+    ]
+  },
+  "D3": {
+    "paths": [
+      "aterm/clipboard.py",
+      "aterm/terminal.py",
+      "aterm/viewer.py"
+    ],
+    "sources": [
+      {
+        "stem": "clipboard/clipboard",
+        "checks": [
+          "D3"
+        ]
+      }
+    ]
+  },
+  "D5": {
+    "paths": [
+      "aterm/clipboard.py",
+      "aterm/terminal.py",
+      "aterm/viewer.py"
+    ],
+    "sources": [
+      {
+        "stem": "clipboard/clipboard",
+        "checks": [
+          "D5"
+        ]
+      }
+    ]
+  },
+  "E2": {
+    "paths": [
+      "aterm/files.py",
+      "aterm/viewer.py",
+      "aterm/workspace.py"
+    ],
+    "sources": [
+      {
+        "stem": "files/files",
+        "checks": [
+          "E2"
+        ]
+      }
+    ]
+  },
+  "F3": {
+    "paths": [
+      "aterm/files.py",
+      "aterm/viewer.py",
+      "aterm/workspace.py"
+    ],
+    "sources": [
+      {
+        "stem": "files/files",
+        "checks": [
+          "F3"
+        ]
+      }
+    ]
+  },
+  "F2": {
+    "paths": [
+      "aterm/app.py",
+      "aterm/workspace.py",
+      "aterm/navigator.py",
+      "aterm/config.py"
+    ],
+    "sources": [
+      {
+        "stem": "config-error/config-error",
+        "checks": [
+          "F2"
+        ]
+      }
+    ]
+  },
+  "F1": {
+    "paths": [
+      "aterm/app.py",
+      "aterm/sessions.py",
+      "aterm/terminal.py",
+      "aterm/tmux.py"
+    ],
+    "sources": [
+      {
+        "stem": "lifecycle-live-verified/lifecycle",
+        "checks": [
+          "F1.live-and-persisted",
+          "F1.crash-kept-live-pane",
+          "F1.reconnected-created",
+          "F1"
+        ]
+      }
+    ]
+  },
+  "A1": {
+    "paths": [
+      "aterm/app.py",
+      "aterm/workspace.py",
+      "aterm/navigator.py",
+      "aterm/config.py"
+    ],
+    "sources": [
+      {
+        "stem": "workspace/workspace-exercise",
+        "checks": [
+          "A1.groups-and-paths",
+          "A1.paths-untouched"
+        ]
+      }
+    ]
+  },
+  "A2": {
+    "paths": [
+      "aterm/app.py",
+      "aterm/workspace.py",
+      "aterm/navigator.py",
+      "aterm/config.py"
+    ],
+    "sources": [
+      {
+        "stem": "workspace/workspace-exercise",
+        "checks": [
+          "A2.move",
+          "A2.before-rename-order",
+          "A2.rename",
+          "A2.reorder",
+          "A2.saved-order-preserved",
+          "A2"
+        ]
+      }
+    ]
+  },
+  "B1": {
+    "paths": [
+      "aterm/app.py",
+      "aterm/workspace.py",
+      "aterm/navigator.py",
+      "aterm/config.py"
+    ],
+    "sources": [
+      {
+        "stem": "workspace/workspace-exercise",
+        "checks": [
+          "B1.created-and-attached",
+          "B1.independence"
+        ]
+      }
+    ]
+  },
+  "B4": {
+    "paths": [
+      "aterm/app.py",
+      "aterm/sessions.py",
+      "aterm/terminal.py",
+      "aterm/tmux.py"
+    ],
+    "sources": [
+      {
+        "stem": "agents/agents",
+        "checks": [
+          "B4.agent-response",
+          "B4.agent-isolation"
+        ]
+      }
+    ]
+  },
+  "B5": {
+    "paths": [
+      "aterm/app.py",
+      "aterm/sessions.py",
+      "aterm/terminal.py",
+      "aterm/tmux.py"
+    ],
+    "sources": [
+      {
+        "stem": "programs/programs",
+        "checks": [
+          "B5",
+          "D8.htop.f10"
+        ]
+      }
+    ]
+  },
+  "D4": {
+    "paths": [
+      "aterm/clipboard.py",
+      "aterm/terminal.py",
+      "aterm/viewer.py"
+    ],
+    "sources": [
+      {
+        "stem": "clipboard/clipboard",
+        "checks": [
+          "D4.menu.opened",
+          "D4.copy",
+          "D4.paste"
+        ]
+      }
+    ]
+  },
+  "D6": {
+    "paths": [
+      "aterm/clipboard.py",
+      "aterm/terminal.py",
+      "aterm/viewer.py"
+    ],
+    "sources": [
+      {
+        "stem": "clipboard/clipboard",
+        "checks": [
+          "D6.between-terminals",
+          "D6.viewer-read-only",
+          "D6.viewer-to-terminal"
+        ]
+      }
+    ]
+  },
+  "D7": {
+    "paths": [
+      "aterm/clipboard.py",
+      "aterm/terminal.py",
+      "aterm/viewer.py"
+    ],
+    "sources": [
+      {
+        "stem": "features/keys",
+        "checks": [
+          "d7.entry-focus",
+          "d7.entry-cleared",
+          "d7.entry-pasted",
+          "d7.persisted"
+        ]
+      }
+    ]
+  },
+  "D8": {
+    "paths": [
+      "aterm/terminal.py",
+      "aterm/tmux.py",
+      "aterm/history_wheel.py",
+      "aterm/activity_observer.py"
+    ],
+    "sources": [
+      {
+        "stem": "features/keys",
+        "checks": [
+          "navigator.f10-menu",
+          "terminal.F10",
+          "terminal.ctrl-c",
+          "terminal.ctrl-r",
+          "terminal.alt-f",
+          "terminal.tmux-literal-prefix",
+          "terminal.escape",
+          "d7.persisted"
+        ]
+      },
+      {
+        "stem": "programs/programs",
+        "checks": [
+          "D8.cat.f10",
+          "D8.cat.interrupt",
+          "D8.cat.search",
+          "D8.cat.word-left",
+          "D8.cat.prefix",
+          "D8.cat.escape",
+          "D8.vim.f10",
+          "D8.vim.interrupt",
+          "D8.vim.search",
+          "D8.vim.word-left",
+          "D8.vim.prefix",
+          "D8.vim.escape",
+          "D8.htop.f10",
+          "D8.htop.interrupt",
+          "D8.htop.search",
+          "D8.htop.word-left",
+          "D8.htop.prefix",
+          "D8.htop.escape",
+          "D8.mc.f10",
+          "D8.mc.interrupt",
+          "D8.mc.search",
+          "D8.mc.word-left",
+          "D8.mc.prefix",
+          "D8.mc.escape"
+        ]
+      },
+      {
+        "stem": "agents/agents",
+        "checks": [
+          "D8.agent-key"
+        ]
+      }
+    ]
+  },
+  "E1": {
+    "paths": [
+      "aterm/files.py",
+      "aterm/viewer.py",
+      "aterm/workspace.py"
+    ],
+    "sources": [
+      {
+        "stem": "files/files",
+        "checks": [
+          "E1",
+          "E1.tabs",
+          "E1.lazy-directory"
+        ]
+      },
+      {
+        "stem": "clipboard/clipboard",
+        "checks": [
+          "D6.viewer-read-only"
+        ]
+      }
+    ]
+  },
+  "E3": {
+    "paths": [
+      "aterm/viewer.py",
+      "aterm/watchcap.py",
+      "aterm/viewer_controller.py"
+    ],
+    "sources": [
+      {
+        "stem": "features/viewer",
+        "checks": [
+          "E3"
+        ]
+      }
+    ]
+  },
+  "E4": {
+    "paths": [
+      "aterm/viewer.py",
+      "aterm/watchcap.py",
+      "aterm/viewer_controller.py"
+    ],
+    "sources": [
+      {
+        "stem": "features/viewer",
+        "checks": [
+          "E4.replacement",
+          "E4.subsequent-change"
+        ]
+      }
+    ]
+  },
+  "E5": {
+    "paths": [
+      "aterm/viewer.py",
+      "aterm/watchcap.py",
+      "aterm/viewer_controller.py"
+    ],
+    "sources": [
+      {
+        "stem": "features/viewer",
+        "checks": [
+          "E5.closed",
+          "E5.watch-released"
+        ]
+      }
+    ]
+  },
+  "E6": {
+    "paths": [
+      "aterm/files.py",
+      "aterm/viewer.py",
+      "aterm/workspace.py"
+    ],
+    "sources": [
+      {
+        "stem": "files/files",
+        "checks": [
+          "E6.binary",
+          "E6.inaccessible",
+          "E6.deleted",
+          "E6.terminals-continue"
+        ]
+      }
+    ]
+  },
+  "E7": {
+    "paths": [
+      "aterm/files.py",
+      "aterm/viewer.py",
+      "aterm/workspace.py"
+    ],
+    "sources": [
+      {
+        "stem": "files/files",
+        "checks": [
+          "E7",
+          "E7.root-visible"
+        ]
+      }
+    ]
+  },
+  "E8": {
+    "paths": [
+      "aterm/viewer.py",
+      "aterm/watchcap.py",
+      "aterm/viewer_controller.py"
+    ],
+    "sources": [
+      {
+        "stem": "features/viewer",
+        "checks": [
+          "E8.edited",
+          "E8.saved",
+          "E8.mode-preserved"
+        ]
+      }
+    ]
+  },
+  "E9": {
+    "paths": [
+      "aterm/app.py",
+      "aterm/workspace.py",
+      "aterm/navigator.py",
+      "aterm/config.py"
+    ],
+    "sources": [
+      {
+        "stem": "grid/grid",
+        "checks": [
+          "e9.wide-grid",
+          "e9.tall-grid",
+          "e9.same-panes",
+          "e9.real-key-only-to-target"
+        ]
+      }
+    ]
+  },
+  "F4": {
+    "paths": [
+      "aterm/deps.py",
+      "aterm/app.py"
+    ],
+    "sources": [
+      {
+        "stem": "f4b/f4b",
+        "checks": [
+          "@missing-dependency"
+        ]
+      }
+    ]
+  },
+  "F4b": {
+    "paths": [
+      "aterm/deps.py",
+      "aterm/app.py"
+    ],
+    "sources": [
+      {
+        "stem": "f4b/f4b",
+        "checks": [
+          "@missing-dependency"
+        ]
+      }
+    ]
+  },
+  "Undo after reload": {
+    "paths": [
+      "aterm/viewer.py",
+      "aterm/watchcap.py",
+      "aterm/viewer_controller.py"
+    ],
+    "sources": [
+      {
+        "stem": "features/viewer",
+        "checks": [
+          "undo.before-reload",
+          "Undo after reload"
+        ]
+      }
+    ]
+  },
+  "Save safety": {
+    "paths": [
+      "aterm/viewer.py",
+      "aterm/watchcap.py",
+      "aterm/viewer_controller.py"
+    ],
+    "sources": [
+      {
+        "stem": "features/viewer",
+        "checks": [
+          "save-safety.hard-link",
+          "save-safety.hard-link.preserved",
+          "save-safety.link-data",
+          "save-safety.directory-permissions",
+          "save-safety.directory-permissions.preserved",
+          "save-safety.undo-edit"
+        ]
+      }
+    ]
+  },
+  "009/SC-001": {
+    "paths": [
+      "aterm/terminal.py",
+      "aterm/tmux.py",
+      "aterm/history_wheel.py",
+      "aterm/activity_observer.py"
+    ],
+    "sources": [
+      {
+        "stem": "features/keys",
+        "checks": [
+          "history.page-up",
+          "history.live-bottom",
+          "history.same-pane",
+          "history.no-program-input"
+        ]
+      }
+    ]
+  },
+  "009/SC-002": {
+    "paths": [
+      "aterm/terminal.py",
+      "aterm/tmux.py",
+      "aterm/history_wheel.py",
+      "aterm/activity_observer.py"
+    ],
+    "sources": [
+      {
+        "stem": "features/keys",
+        "checks": [
+          "wheel.coalesced-up",
+          "wheel.live-bottom",
+          "wheel.no-program-input"
+        ]
+      }
+    ]
+  },
+  "009/SC-003": {
+    "paths": [
+      "aterm/terminal.py",
+      "aterm/tmux.py",
+      "aterm/history_wheel.py",
+      "aterm/activity_observer.py"
+    ],
+    "sources": [
+      {
+        "stem": "features/keys",
+        "checks": [
+          "wheel.vim-ready",
+          "wheel.vim-report",
+          "wheel.vim-live",
+          "wheel.htop-ready",
+          "wheel.htop-report",
+          "wheel.htop-live"
+        ]
+      }
+    ]
+  },
+  "009/SC-004": {
+    "paths": [
+      "aterm/terminal.py",
+      "aterm/tmux.py",
+      "aterm/history_wheel.py",
+      "aterm/activity_observer.py"
+    ],
+    "sources": [
+      {
+        "stem": "features/pytest",
+        "checks": [
+          "@targeted-tests"
+        ]
+      },
+      {
+        "stem": "features/keys",
+        "checks": [
+          "wheel.coalesced-up",
+          "history.same-pane"
+        ]
+      }
+    ]
+  },
+  "009/SC-005": {
+    "paths": [
+      "aterm/terminal.py",
+      "aterm/tmux.py",
+      "aterm/history_wheel.py",
+      "aterm/activity_observer.py"
+    ],
+    "sources": [
+      {
+        "stem": "features/keys",
+        "checks": [
+          "wheel.server-mouse-off",
+          "wheel.clipboard-selected",
+          "wheel.clipboard-copied",
+          "wheel.clipboard-no-program-input",
+          "history.activity-kept",
+          "wheel.activity-while-browsing",
+          "wheel.activity-after-return",
+          "wheel.activity-after-output",
+          "wheel.same-pane"
+        ]
+      }
+    ]
+  },
+  "015/Opt in and restart": {
+    "paths": [
+      "aterm/activity.py",
+      "aterm/activity_observer.py",
+      "aterm/activity_dashboard.py",
+      "aterm/app.py",
+      "aterm/terminal.py"
+    ],
+    "sources": [
+      {
+        "stem": "features/exercise",
+        "checks": [
+          "opt-in.enable",
+          "opt-in.shell-off",
+          "opt-in.saved"
+        ]
+      },
+      {
+        "stem": "features/restart",
+        "checks": [
+          "restart.baseline",
+          "restart.preference",
+          "restart.timing",
+          "restart.same-pane"
+        ]
+      }
+    ]
+  },
+  "015/Thresholds and reset": {
+    "paths": [
+      "aterm/activity.py",
+      "aterm/activity_observer.py",
+      "aterm/activity_dashboard.py",
+      "aterm/app.py",
+      "aterm/terminal.py"
+    ],
+    "sources": [
+      {
+        "stem": "features/exercise",
+        "checks": [
+          "bands.59.9",
+          "bands.60",
+          "bands.299.9",
+          "bands.300",
+          "bands.599.9",
+          "bands.600",
+          "text.resets-red",
+          "bands.reset-blue"
+        ]
+      }
+    ]
+  },
+  "015/Genuine text changes": {
+    "paths": [
+      "aterm/activity.py",
+      "aterm/activity_observer.py",
+      "aterm/activity_dashboard.py",
+      "aterm/app.py",
+      "aterm/terminal.py"
+    ],
+    "sources": [
+      {
+        "stem": "features/exercise",
+        "checks": [
+          "text.new",
+          "text.hidden-project",
+          "text.ignore-gui-style-cursor",
+          "text.alternate-screen",
+          "text.in-place-below-cursor",
+          "text.history-keeps-clock",
+          "text.history-return-keeps-clock"
+        ]
+      },
+      {
+        "stem": "features/pytest",
+        "checks": [
+          "@targeted-tests"
+        ]
+      }
+    ]
+  },
+  "015/Enter timing": {
+    "paths": [
+      "aterm/activity.py",
+      "aterm/activity_observer.py",
+      "aterm/activity_dashboard.py",
+      "aterm/app.py",
+      "aterm/terminal.py"
+    ],
+    "sources": [
+      {
+        "stem": "features/exercise",
+        "checks": [
+          "enter.timestamp-and-pty",
+          "enter.other-dash",
+          "enter.modified-not-recorded",
+          "enter.disabled-not-recorded",
+          "enter.paste-not-recorded"
+        ]
+      }
+    ]
+  },
+  "015/Attach lifecycle": {
+    "paths": [
+      "aterm/activity.py",
+      "aterm/activity_observer.py",
+      "aterm/activity_dashboard.py",
+      "aterm/app.py",
+      "aterm/terminal.py"
+    ],
+    "sources": [
+      {
+        "stem": "features/exercise",
+        "checks": [
+          "lifecycle.detach",
+          "lifecycle.reattach",
+          "lifecycle.ended"
+        ]
+      }
+    ]
+  },
+  "015/Keyboard and priority": {
+    "paths": [
+      "aterm/activity.py",
+      "aterm/activity_observer.py",
+      "aterm/activity_dashboard.py",
+      "aterm/app.py",
+      "aterm/terminal.py"
+    ],
+    "sources": [
+      {
+        "stem": "features/exercise",
+        "checks": [
+          "dashboard.mixed-states",
+          "dashboard.labels-and-order",
+          "dashboard.row-selected",
+          "dashboard.jump"
+        ]
+      }
+    ]
+  },
+  "015/Slave driver": {
+    "paths": [
+      "aterm/activity.py",
+      "aterm/activity_observer.py",
+      "aterm/activity_dashboard.py",
+      "aterm/app.py",
+      "aterm/terminal.py"
+    ],
+    "sources": [
+      {
+        "stem": "features/exercise",
+        "checks": [
+          "slave-driver.requires-monitor",
+          "slave-driver.monitor",
+          "slave-driver.baseline",
+          "slave-driver.waiting",
+          "slave-driver.default-off",
+          "slave-driver.enable",
+          "slave-driver.before-ten-minutes",
+          "slave-driver.keeps-history-input",
+          "slave-driver.prompt-and-enter",
+          "slave-driver.background-target",
+          "slave-driver.once-per-quiet-period",
+          "slave-driver.rearmed",
+          "slave-driver.next-quiet-period",
+          "slave-driver.monitor-off",
+          "slave-driver.disabled-with-monitor"
+        ]
+      }
+    ]
+  },
+  "C-01": {
+    "paths": [
+      "aterm/app.py",
+      "aterm/workspace.py",
+      "aterm/navigator.py",
+      "aterm/config.py"
+    ],
+    "sources": [
+      {
+        "stem": "owner/owner",
+        "checks": [
+          "C-01.tree-focus",
+          "C-01.screenshot"
+        ]
+      },
+      {
+        "stem": "pointer/pointer",
+        "checks": [
+          "pointer.only-target",
+          "arrow.no-input"
+        ]
+      }
+    ]
+  },
+  "C-02": {
+    "paths": [
+      "aterm/app.py",
+      "aterm/sessions.py",
+      "aterm/terminal.py",
+      "aterm/tmux.py"
+    ],
+    "sources": [
+      {
+        "stem": "owner/owner",
+        "checks": [
+          "C-02.detached",
+          "C-02.screenshot"
+        ]
+      }
+    ]
+  },
+  "C-03": {
+    "paths": [
+      "aterm/app.py",
+      "aterm/workspace.py",
+      "aterm/navigator.py",
+      "aterm/config.py"
+    ],
+    "sources": [
+      {
+        "stem": "owner/owner",
+        "checks": [
+          "C-03.visible-scope",
+          "C-03.dialog",
+          "C-03.canceled",
+          "C-03.screenshot"
+        ]
+      }
+    ]
+  },
+  "C-04": {
+    "paths": [
+      "aterm/app.py",
+      "aterm/workspace.py",
+      "aterm/navigator.py",
+      "aterm/config.py"
+    ],
+    "sources": [
+      {
+        "stem": "owner/owner",
+        "checks": [
+          "C-04.project",
+          "C-04.grid",
+          "C-04.tooltip",
+          "C-04-project.screenshot",
+          "C-04-grid.screenshot"
+        ]
+      }
+    ]
+  },
+  "008/SC-001": {
+    "paths": [
+      "aterm/app.py",
+      "aterm/switcher_rows.py",
+      "aterm/terminal_switcher.py",
+      "aterm/workspace.py",
+      "specs/008-terminal-switcher/spec.md"
+    ],
+    "sources": [
+      {
+        "stem": "policy/pytest",
+        "checks": [
+          "@targeted-tests"
+        ]
+      },
+      {
+        "stem": "keys/keys",
+        "checks": [
+          "navigator.f10-menu",
+          "terminal.F10"
+        ]
+      }
+    ]
+  },
+  "008/SC-002": {
+    "paths": [
+      "aterm/app.py",
+      "aterm/switcher_rows.py",
+      "aterm/terminal_switcher.py",
+      "aterm/workspace.py",
+      "specs/008-terminal-switcher/spec.md"
+    ],
+    "sources": [
+      {
+        "stem": "features/keys",
+        "checks": [
+          "navigator.f10-menu",
+          "terminal.F10",
+          "terminal.ctrl-c",
+          "terminal.ctrl-r",
+          "terminal.alt-f",
+          "terminal.tmux-literal-prefix",
+          "terminal.escape",
+          "d7.persisted"
+        ]
+      },
+      {
+        "stem": "programs/programs",
+        "checks": [
+          "D8.cat.f10",
+          "D8.cat.interrupt",
+          "D8.cat.search",
+          "D8.cat.word-left",
+          "D8.cat.prefix",
+          "D8.cat.escape",
+          "D8.vim.f10",
+          "D8.vim.interrupt",
+          "D8.vim.search",
+          "D8.vim.word-left",
+          "D8.vim.prefix",
+          "D8.vim.escape",
+          "D8.htop.f10",
+          "D8.htop.interrupt",
+          "D8.htop.search",
+          "D8.htop.word-left",
+          "D8.htop.prefix",
+          "D8.htop.escape",
+          "D8.mc.f10",
+          "D8.mc.interrupt",
+          "D8.mc.search",
+          "D8.mc.word-left",
+          "D8.mc.prefix",
+          "D8.mc.escape"
+        ]
+      },
+      {
+        "stem": "agents/agents",
+        "checks": [
+          "D8.agent-key"
+        ]
+      },
+      {
+        "stem": "keys/keys",
+        "checks": [
+          "terminal.ctrl-p",
+          "switcher.shortcut",
+          "switcher.escape-no-pty-input",
+          "switcher.enter-no-pty-input"
+        ]
+      }
+    ]
+  },
+  "008/SC-003": {
+    "paths": [
+      "aterm/app.py",
+      "aterm/switcher_rows.py",
+      "aterm/terminal_switcher.py",
+      "aterm/workspace.py",
+      "specs/008-terminal-switcher/spec.md"
+    ],
+    "sources": [
+      {
+        "stem": "switcher/targets",
+        "checks": [
+          "SC-003.navigator-order",
+          "SC-003.visible-disambiguation",
+          "SC-003.all-targets",
+          "SC-003.target-activated",
+          "SC-004.escape-restores-exact-widget"
+        ]
+      }
+    ]
+  },
+  "008/SC-004": {
+    "paths": [
+      "aterm/app.py",
+      "aterm/switcher_rows.py",
+      "aterm/terminal_switcher.py",
+      "aterm/workspace.py",
+      "specs/008-terminal-switcher/spec.md"
+    ],
+    "sources": [
+      {
+        "stem": "keys/keys",
+        "checks": [
+          "switcher.escape-no-pty-input",
+          "switcher.enter-no-pty-input"
+        ]
+      },
+      {
+        "stem": "switcher/targets",
+        "checks": [
+          "SC-004.escape-restores-exact-widget"
+        ]
+      },
+      {
+        "stem": "switcher-contract/lifecycle",
+        "checks": [
+          "@targeted-tests"
+        ]
+      },
+      {
+        "stem": "switcher-contract/contract",
+        "checks": [
+          "SC-004.empty-results",
+          "SC-004.empty-enter-keeps-dialog",
+          "SC-004.explicit-pointer-activation",
+          "SC-004.pointer-follow-up-pty-target",
+          "SC-004.live-state-updated",
+          "SC-004.live-state-preserves-target-and-focus",
+          "SC-004.stale-target-rejected",
+          "SC-004.result-path-no-io",
+          "SC-004.state-visible-attached",
+          "SC-004.state-visible-detached",
+          "SC-004.no-pty-input-from-switcher"
+        ]
+      }
+    ]
+  },
+  "008/SC-005": {
+    "paths": [
+      "aterm/app.py",
+      "aterm/switcher_rows.py",
+      "aterm/terminal_switcher.py",
+      "aterm/workspace.py",
+      "specs/008-terminal-switcher/spec.md"
+    ],
+    "sources": [
+      {
+        "stem": "owner/owner",
+        "checks": [
+          "C-01.tree-focus",
+          "C-01.screenshot"
+        ]
+      },
+      {
+        "stem": "pointer/pointer",
+        "checks": [
+          "pointer.only-target",
+          "arrow.no-input"
+        ]
+      },
+      {
+        "stem": "owner/owner",
+        "checks": [
+          "C-02.detached",
+          "C-02.screenshot"
+        ]
+      },
+      {
+        "stem": "owner/owner",
+        "checks": [
+          "C-03.visible-scope",
+          "C-03.dialog",
+          "C-03.canceled",
+          "C-03.screenshot"
+        ]
+      },
+      {
+        "stem": "owner/owner",
+        "checks": [
+          "C-04.project",
+          "C-04.grid",
+          "C-04.tooltip",
+          "C-04-project.screenshot",
+          "C-04-grid.screenshot"
+        ]
+      }
+    ]
+  }
+}

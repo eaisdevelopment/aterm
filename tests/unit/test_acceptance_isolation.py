@@ -32,6 +32,12 @@ def test_a_private_root_is_accepted(monkeypatch, tmp_path):
     isolation.require_isolated_environment("script.py")
 
 
+def test_owner_telemetry_runtime_is_refused_with_private_config_and_tmux(monkeypatch, tmp_path):
+    _private(monkeypatch, tmp_path)
+    monkeypatch.setenv("ATERM_TELEMETRY_RUNTIME", f"/run/user/{os.getuid()}")
+    assert any("telemetry runtime overlaps" in problem for problem in isolation.isolation_problems())
+
+
 def test_an_unset_tmux_dir_is_refused(monkeypatch, tmp_path):
     _private(monkeypatch, tmp_path)
     monkeypatch.delenv("TMUX_TMPDIR")

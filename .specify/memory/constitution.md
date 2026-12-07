@@ -60,6 +60,16 @@ Sync Impact Report
 
 ### I. Closed, Agent-Neutral Product Scope
 
+The owner-approved 7 December 2026 scope includes the optional ATerm application
+telemetry service in `specs/017-application-monitoring/supervisor-telemetry.md`.
+This is a narrow exception to the custom-background-daemon exclusion below:
+bounded local app/service health, observed session/pane lifecycle, and attributable
+CPU/memory through an authorized read-only Unix interface. It excludes terminal
+content, input and credentials. It requires no provider backend or account.
+Provider account/balance/billing monitoring, the full Supervisor panel, host
+resource UI and automatic prompts remain deferred under their recorded decisions.
+See `docs/product/plan/core-scope-amendment.md` for authority and limits.
+
 The MVP product is exactly the required capabilities of §1.1 as detailed by the required
 behaviours in §3–§8: named groups, directory-backed projects, independent terminal tabs per
 project, session survival across tab and project switches and across GUI exit or kill,
@@ -343,4 +353,4 @@ integrated desktop session. (§6, §10, §11)
 - **Ratification**: amendments are ratified when merged with an updated version line. The
   current version is the authority for the next Constitution Check.
 
-**Version**: 2.6.0 | **Ratified**: 2026-11-27 | **Last Amended**: 2026-12-02
+**Version**: 2.7.0 | **Ratified**: 2026-11-27 | **Last Amended**: 2026-12-07

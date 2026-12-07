@@ -73,7 +73,70 @@ def test_application_id_is_valid_and_handles_command_line():
     assert Gio.Application.id_is_valid(APP_ID)
     app = create_application()
     assert app.get_application_id() == APP_ID
+    assert GLib.get_prgname() == APP_ID
     assert app.get_flags() & Gio.ApplicationFlags.HANDLES_COMMAND_LINE
+
+
+def test_gui_activation_publishes_private_heartbeat_and_quit_removes_it(tmp_path, monkeypatch):
+    from pathlib import Path
+    from aterm.telemetry_registration import read_registration
+    runtime = tmp_path / "runtime"
+    runtime.mkdir(mode=0o700)
+    monkeypatch.setenv("ATERM_TELEMETRY_RUNTIME", str(runtime))
+    window_type = Gtk.ApplicationWindow
+    monkeypatch.setattr(Gtk, "ApplicationWindow", lambda *, application, **properties: window_type(**properties))
+    app = create_application()
+    app.config_path = tmp_path / "config.json"
+    app.do_activate()
+    try:
+        assert wait_until(lambda: read_registration(runtime), timeout=3, iterate=iterate_gtk)
+        record = read_registration(runtime)
+        assert record.pid == os.getpid() and record.start_ticks > 0
+        assert record.observed_at.tzinfo is not None
+        app.on_quit()
+        assert wait_until(lambda: app.window is None, timeout=3, iterate=iterate_gtk)
+        assert wait_until(lambda: read_registration(runtime) is None, timeout=3, iterate=iterate_gtk)
+    finally:
+        if app.window is not None:
+            app.window.destroy()
+
+
+@pytest.mark.parametrize("runtime_kind", ["absent", "unsafe-directory", "regular-file"])
+def test_optional_telemetry_storage_cannot_prevent_normal_gui_use(tmp_path, monkeypatch, runtime_kind):
+    monkeypatch.delenv("ATERM_TELEMETRY_RUNTIME", raising=False)
+    monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
+    runtime = tmp_path / "optional-runtime"
+    if runtime_kind == "unsafe-directory":
+        runtime.mkdir(mode=0o755)
+        runtime.chmod(0o755)
+    elif runtime_kind == "regular-file":
+        runtime.write_text("preserve this unrelated file")
+    if runtime_kind != "absent":
+        monkeypatch.setenv("ATERM_TELEMETRY_RUNTIME", str(runtime))
+        before = runtime.stat().st_mode
+    window_type = Gtk.ApplicationWindow
+    monkeypatch.setattr(Gtk, "ApplicationWindow", lambda *, application, **properties: window_type(**properties))
+    app = create_application()
+    app.config_path = tmp_path / "config.json"
+    app.do_activate()
+    try:
+        assert wait_until(lambda: app.window.get_mapped(), timeout=3, iterate=iterate_gtk)
+        # Complete a later public worker job so registration's earlier failure
+        # has been processed without blocking or failing the GTK activation.
+        completed = app.work.file_runner.submit_callable(lambda: True)
+        assert wait_until(completed.done, timeout=3, iterate=iterate_gtk)
+        assert completed.result() is True and app.window.get_mapped()
+        if runtime_kind != "absent":
+            assert runtime.stat().st_mode == before
+            if runtime_kind == "regular-file":
+                assert runtime.read_text() == "preserve this unrelated file"
+            else:
+                assert not list(runtime.iterdir())
+        app.on_quit()
+        assert wait_until(lambda: app.window is None, timeout=3, iterate=iterate_gtk)
+    finally:
+        if app.window is not None:
+            app.window.destroy()
 
 
 @pytest.mark.parametrize("backup", [None, b"invalid"])

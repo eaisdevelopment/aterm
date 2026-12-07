@@ -1,0 +1,13 @@
+ARG BASE_IMAGE=ubuntu:24.04
+FROM ${BASE_IMAGE}
+
+ENV container=docker
+ARG WITH_GTK=0
+RUN apt-get update -qq \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 ca-certificates systemd dbus dbus-user-session util-linux >/dev/null \
+    && if [ "$WITH_GTK" = 1 ]; then DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91 tmux xvfb xauth weston fonts-dejavu-core build-essential pkg-config libweston-13-dev libwayland-dev desktop-file-utils >/dev/null; fi \
+    && useradd --create-home --user-group --uid 12345 runtime \
+    && rm -rf /var/lib/apt/lists/*
+
+STOPSIGNAL SIGRTMIN+3
+CMD ["/sbin/init"]

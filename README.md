@@ -4,7 +4,7 @@ ATerm is a local Ubuntu desktop application for organising terminal work by proj
 independent terminals in existing project directories, keeps them alive in a dedicated tmux
 server when the GUI closes, and browses and edits project files with automatic reload.
 
-**Version:** 1.2.0. See the [release notes](docs/releases/v1.2.0.md) and
+**Version:** 1.3.0. See the [release notes](docs/releases/v1.3.0.md) and
 [changelog](CHANGELOG.md).
 
 [User guide](docs/user-guide.md) · [Support and recovery](docs/troubleshooting.md) ·
@@ -45,15 +45,20 @@ your default tmux server is never used or modified.
 
 ## Desktop entry
 
+From an extracted source archive, run `./bin/install-desktop`. It points the
+desktop entry at that export; keep the export in place. This mode needs no Git
+checkout. See the release notes for the optional telemetry service and rollback
+to the retained 1.2.0 export.
+
 From a Git checkout, choose an existing local release tag to pin the app menu
 to that release. Run `git fetch --tags` in an existing checkout to get new tags.
 
 ```sh
-bin/install-desktop --tag v1.2.0
+bin/install-desktop --tag v1.3.0
 ```
 
-The installer exports the tagged files under `$XDG_DATA_HOME/aterm/v1.2.0`
-(default `~/.local/share/aterm/v1.2.0`). Edits in the development checkout
+The installer exports the tagged files under `$XDG_DATA_HOME/aterm/v1.3.0`
+(default `~/.local/share/aterm/v1.3.0`). Edits in the development checkout
 do not affect this launcher. To switch to a different release, run the command
 again with its tag. Use **Quit (sessions keep running)** before starting the
 selected release if ATerm is already open.

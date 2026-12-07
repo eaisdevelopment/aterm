@@ -1,0 +1,9 @@
+#!/usr/bin/python3 -I
+"""Launch only the installed read-only telemetry service with system Python."""
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from aterm.telemetry_service import main
+
+raise SystemExit(main())

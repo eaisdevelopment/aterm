@@ -1,7 +1,8 @@
 """Check that a real activated GUI reattaches to the same private tmux pane.
 
 Run from the repository root under Xvfb and a private bus without desktop
-service activation. Both launches use the same disposable config and tmux.
+service activation. Both launches use the same disposable config, tmux and
+private telemetry runtime.
 
     xvfb-run -a dbus-run-session \\
       --config-file=tests/acceptance/isolated-session.conf -- \\
@@ -115,9 +116,13 @@ def smoke(root: Path) -> None:
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="aterm-session-smoke-") as path:
         root = Path(path)
-        for variable, leaf in (("XDG_CONFIG_HOME", "config"), ("TMUX_TMPDIR", "tmux")):
+        for variable, leaf in (
+            ("XDG_CONFIG_HOME", "config"),
+            ("TMUX_TMPDIR", "tmux"),
+            ("ATERM_TELEMETRY_RUNTIME", "telemetry-runtime"),
+        ):
             directory = root / leaf
-            directory.mkdir()
+            directory.mkdir(mode=0o700)
             os.environ[variable] = str(directory)
         os.environ.pop("TMUX", None)
         os.environ.pop("TMUX_PANE", None)

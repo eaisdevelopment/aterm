@@ -6,6 +6,27 @@ All notable changes to ATerm are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.3.0]
+
+- Keep the native Wayland window ID aligned with the installed ATerm desktop
+  entry when launched through either the Python module or source launcher.
+
+### Added
+
+- Optional local application telemetry for Supervisor consumers: app/service
+  health, observed pane/session events, attributable CPU and memory, freshness
+  and restart-gap reporting through an authorized read-only Unix socket.
+- Independent telemetry installer and systemd user service with bounded
+  memory/tasks, safe interrupted-operation recovery and preserved user state.
+
+### Internal
+
+- Keep provider account, quota/balance and billing monitoring deferred.
+- Export release source with permissions accepted by the telemetry installer.
+- Run heavy local tests through a verified bounded service outside the invoking
+  pane, and collect narrowly scoped PID/unit incident evidence without terminal
+  contents, command lines or environment data.
+
 ## [1.2.0]
 
 ### Added

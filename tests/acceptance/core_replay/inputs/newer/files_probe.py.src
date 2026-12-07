@@ -1,0 +1,162 @@
+"""Open the real Files menu with XTEST and verify the clipboard."""
+
+from pathlib import Path
+import os
+import subprocess
+import sys
+
+import gi
+
+gi.require_version("Gdk", "3.0")
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, Gtk
+
+sys.path.insert(0, str(Path.cwd() / "tests/acceptance"))
+from activity_dashboard_live import check, until
+from isolation import require_isolated_environment
+from aterm.app import create_application
+from aterm.config import resolve_config_path, save_config
+from aterm.files import COL_PATH
+from aterm.model import AppState, Group, Project
+from aterm.navigator import COL_ID
+from aterm.tmux import resolve_tmux_path
+
+require_isolated_environment(__file__)
+root = Path(sys.argv[1])
+data = root / "fixture"
+data.mkdir()
+left = data / "alpha"
+nested = left / "Nested workspace"
+clicked_file = nested / "copy #.txt"
+clicked_folder = left / "copy folder"
+selected_file = left / "previous.txt"
+clicked_folder.mkdir(parents=True)
+nested.mkdir()
+clicked_file.touch()
+selected_file.touch()
+right = data / "zebra"
+right.mkdir()
+project = Project("p_alpha", "alpha", str(left))
+duplicate = Project("p_duplicate", "ALPHA", str(right))
+zebra = Project("p_zebra", "Zebra", str(right))
+lower1 = Project("p_other_zebra", "zebra", str(right))
+lower2 = Project("p_other_alpha", "alpha", str(right))
+layout = AppState([Group("g_test", "Work", [zebra, project, duplicate]),
+                   Group("g_other", "Other", [lower1, lower2])],
+                  selected_project_id=project.id)
+save_config(resolve_config_path(), layout)
+backend = os.environ["GDK_BACKEND"]
+app = create_application(resolve_tmux_path())
+check("application.private", app.register(None) and not app.get_is_remote())
+app.do_activate()
+window = app.window
+view = app.file_tree.view
+model = view.get_model()
+check("application.display", until(window.get_mapped) and window.get_display().__gtype__.name
+      == {"x11": "GdkX11Display", "wayland": "GdkWaylandDisplay"}[backend], display=backend)
+check("projects.alphabetical", [row[COL_ID] for row in app.navigator.store[0].iterchildren()]
+      == ["p_alpha", "p_duplicate", "p_zebra"]
+      and [p.id for p in app.state.groups[0].projects] == ["p_zebra", "p_alpha", "p_duplicate"])
+check("projects.sort-within-group", [row[COL_ID] for row in app.navigator.store[1].iterchildren()]
+      == ["p_other_alpha", "p_other_zebra"])
+check("projects.duplicate-select", app.navigator.select_project(duplicate.id)
+      and app.state.selected_project_id == duplicate.id)
+app.refresh_file_tree()
+check("projects.refresh-selection", app.state.selected_project_id == duplicate.id)
+check("projects.select-for-rename", app.navigator.select_project(zebra.id))
+check("projects.rename", app.rename_project(zebra.id, "Aardvark"))
+check("projects.order-after-rename", [row[COL_ID] for row in app.navigator.store[0].iterchildren()]
+      == ["p_zebra", "p_alpha", "p_duplicate"] and app.state.selected_project_id == zebra.id)
+
+if backend == "x11":
+    gi.require_version("GdkX11", "3.0")
+    from gi.repository import GdkX11
+    xid = str(GdkX11.X11Window.get_xid(window.get_window()))
+    env = os.environ.copy()
+else:
+    xid = os.environ["AD_TEST_OUTER_WINDOW"]
+    env = os.environ | {"DISPLAY": os.environ["AD_TEST_OUTER_DISPLAY"]}
+subprocess.run(["xdotool", "windowfocus", xid], env=env, check=True, timeout=5)
+if backend == "wayland":
+    check("application.active", until(window.is_active))
+    check("application.configured", until(lambda: window.get_allocated_width() >= 1024))
+
+
+def find(path):
+    matches = []
+    model.foreach(lambda store, row, current, _: matches.append(row.copy()) or True
+                  if store.get_value(current, COL_PATH) == str(path) else False, None)
+    return matches[0] if matches else None
+
+
+def shown_menu():
+    menus = Gtk.Menu.get_for_attach_widget(view) or ()
+    return next((menu for menu in menus if menu.get_mapped()), None)
+
+
+def check_copy(path, item_label, expected, screenshot=False):
+    row = find(path)
+    def pointer_hits_row():
+        area = view.get_cell_area(row, view.get_column(0))
+        hit = view.get_path_at_pos(area.x + 14, area.y + area.height // 2)
+        return hit is not None and hit[0].compare(row) == 0
+    check("pointer.row-hit", until(pointer_hits_row), row=path.name)
+    area = view.get_cell_area(row, view.get_column(0))
+    x, y = area.x + 14, area.y + area.height // 2
+    if backend == "x11":
+        _, origin_x, origin_y = view.get_bin_window().get_origin()
+        pointer = [str(origin_x + x), str(origin_y + y)]
+    else:
+        wx, wy = view.convert_bin_window_to_widget_coords(x, y)
+        tx, ty = view.translate_coordinates(window, wx, wy)
+        pointer = ["--window", xid, str(tx), str(ty)]
+    subprocess.run(["xdotool", "mousemove", *pointer, "sleep", "0.15", "click", "3"],
+                   env=env, check=True, timeout=5)
+    check("files.menu-mapped", until(shown_menu), row=path.name, input="XTEST button 3")
+    menu = shown_menu()
+    items = menu.get_children()
+    check("files.same-five-actions", [i.get_label() for i in items] == [
+        "Copy File Name", "Copy Relative Path", "Copy Absolute Path",
+        "Copy Directory Path", "Copy File URI",
+    ])
+    if screenshot:
+        output = Path(__file__).with_name(f"{backend}-files-menu.png")
+        if backend == "wayland":
+            window.get_display().flush()
+            until(lambda: False, 0.8)
+            grim = Path(__file__).parent / "wayland-frames-tools/usr/bin/grim"
+            command = [str(grim), str(output)]
+        else:
+            until(lambda: False, 0.25)
+            command = ["scrot", "-o", str(output)]
+        subprocess.run(command, env=env, check=True, timeout=5)
+    menu.select_item(next(item for item in items if item.get_label() == item_label))
+    subprocess.run(["xdotool", "key", "Return"], env=env, check=True, timeout=5)
+    clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+    check("files.clipboard", until(lambda: clipboard.wait_for_text() == expected),
+          action=item_label, row=path.name, input="XTEST Return")
+    check("files.menu-dismissed", until(lambda: shown_menu() is None))
+    selected_model, selected_iter = view.get_selection().get_selected()
+    check("files.selection-unchanged", selected_model.get_value(selected_iter, COL_PATH) == str(selected_file))
+    check("files.no-open-or-expand", not tuple(app.workspace.viewer_entries())
+          and not view.row_expanded(find(clicked_folder)))
+
+
+try:
+    check("project.selected", app.navigator.select_project(project.id))
+    check("files.directory-ready", until(lambda: find(nested) is not None))
+    view.expand_row(find(nested), False)
+    check("files.rows-mapped", until(lambda: find(clicked_file) is not None and find(clicked_folder) is not None))
+    view.get_selection().select_path(find(selected_file))
+    for entry in (clicked_file, clicked_folder):
+        for name, value in (
+            ("Copy File Name", entry.name),
+            ("Copy Relative Path", str(entry.relative_to(left))),
+            ("Copy Absolute Path", str(entry)),
+            ("Copy Directory Path", str(entry.parent)),
+            ("Copy File URI", entry.as_uri()),
+        ):
+            check_copy(entry, name, value, screenshot=name == "Copy File URI" and entry == clicked_file)
+finally:
+    window.destroy()
+    app.quit()

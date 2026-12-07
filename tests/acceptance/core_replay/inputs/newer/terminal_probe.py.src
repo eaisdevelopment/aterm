@@ -1,0 +1,146 @@
+"""Verify clicked-tab Rename Terminal and name rendering on an isolated desktop."""
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import GLib, Gtk
+
+sys.path.insert(0, str(Path.cwd() / "tests/acceptance"))
+from activity_dashboard_live import check, until
+from isolation import require_isolated_environment
+
+from aterm.app import create_application
+from aterm.config import resolve_config_path, save_config
+from aterm.model import AppState, Group, Project, Terminal
+from aterm.state import TerminalState
+from aterm.tmux import create_session_argv, resolve_tmux_path
+
+require_isolated_environment(__file__)
+root = Path(sys.argv[1]).resolve()
+backend = os.environ["GDK_BACKEND"]
+active, inactive = Terminal("t_active", "Terminal 1"), Terminal("t_inactive", "Terminal 2")
+project = Project("p_tabs", "Tab fixture", str(root), [active, inactive])
+save_config(resolve_config_path(), AppState([Group("g_tabs", "Tabs", [project])]))
+tmux = resolve_tmux_path()
+for terminal in (active, inactive):
+    subprocess.run([*create_session_argv(tmux, terminal.session_name, str(root)),
+                    "/usr/bin/sleep", "50"], check=True, timeout=5)
+
+
+def identity(terminal):
+    return subprocess.check_output(
+        [tmux, "-L", "aterm", "display-message", "-t", f"={terminal.session_name}:", "-p",
+         "#{pid} #{session_id} #{pane_id} #{pane_pid}"],
+        text=True, timeout=5,
+    ).strip()
+
+
+identities = [identity(terminal) for terminal in (active, inactive)]
+app = create_application(tmux)
+check("application.private", app.register() and not app.get_is_remote(), display=backend)
+app.do_activate()
+window = app.window
+check("application.mapped", until(window.get_mapped))
+check("project.selected", app.navigator.select_project(project.id))
+check("both.attached", until(lambda: all(
+    app.workspace.tab_for(project.id, t.id) is not None and
+    app.workspace.tab_for(project.id, t.id).state() == TerminalState.ATTACHED
+    for t in (active, inactive))))
+notebook = app.workspace.notebook_for(project.id)
+entries = app.workspace._projects[project.id].tabs
+first = entries[active.id]
+target = entries[inactive.id]
+notebook.set_current_page(notebook.page_num(first.page))
+
+if backend == "x11":
+    gi.require_version("GdkX11", "3.0")
+    from gi.repository import GdkX11
+    xid = str(GdkX11.X11Window.get_xid(window.get_window()))
+    env = os.environ.copy()
+else:
+    xid = os.environ["AD_TEST_OUTER_WINDOW"]
+    env = os.environ | {"DISPLAY": os.environ["AD_TEST_OUTER_DISPLAY"]}
+
+
+def xdo(*args):
+    subprocess.run(["xdotool", *args], env=env, check=True, timeout=5)
+
+
+def capture(label):
+    if backend == "wayland":
+        window.get_display().flush()
+        until(lambda: False, 0.8)
+        output = Path(__file__).with_name(f"{backend}-{label}.png")
+        grim = Path(__file__).parent / "wayland-frames-tools/usr/bin/grim"
+        subprocess.run([str(grim), str(output)], env=env, check=True, timeout=5)
+        return
+    until(lambda: False, 0.3)
+    output = Path(__file__).with_name(f"{backend}-{label}.png")
+    subprocess.run(["scrot", "-o", str(output)], env=env, check=True, timeout=5)
+
+
+def shown_menu():
+    for popup in Gtk.Window.list_toplevels():
+        if str(popup.get_window_type()) != str(Gtk.WindowType.POPUP) or not popup.get_mapped():
+            continue
+        child = popup.get_child()
+        if isinstance(child, Gtk.Menu) and child.get_children()[0].get_label() == "Rename Terminal…":
+            return child
+    return None
+
+
+def rename(label, *, accept):
+    x, y = target.label.translate_coordinates(window, target.label.get_allocated_width() // 2,
+                                               target.label.get_allocated_height() // 2)
+    xdo("windowfocus", xid, "mousemove", "--window", xid, str(x), str(y), "sleep", "0.15", "click", "3")
+    check("rename.menu", until(shown_menu))
+    menu = shown_menu()
+    if accept:
+        capture("rename-inactive-menu")
+    menu.select_item(menu.get_children()[0])
+    handled = []
+
+    def answer():
+        for dialog in Gtk.Window.list_toplevels():
+            if isinstance(dialog, Gtk.Dialog) and dialog.get_title() == "Rename Terminal" and dialog.get_mapped():
+                entry = dialog.get_focus()
+                if not isinstance(entry, Gtk.Entry):
+                    return True
+                handled.append(entry.get_text())
+                entry.set_text(label)
+                dialog.response(Gtk.ResponseType.OK if accept else Gtk.ResponseType.CANCEL)
+                return False
+        return True
+
+    timer = GLib.timeout_add(30, answer)
+    xdo("key", "Return")
+    if not until(lambda: bool(handled)):
+        GLib.source_remove(timer)
+    check("rename.dialog-clicked-name", handled == ["Terminal 2"])
+    check("rename.keeps-active-tab", notebook.get_nth_page(notebook.get_current_page()) == first.page)
+
+
+try:
+    xdo("windowfocus", xid)
+    check("application.focus", until(window.is_active))
+    check("labels.normal", until(lambda: all(e.label.get_mapped() and e.close_button.get_mapped()
+          and e.status_label.get_mapped() and not e.label.get_layout().is_ellipsized()
+          for e in (first, target))))
+    capture("full-terminal-labels")
+    rename("Cancelled rename", accept=False)
+    check("rename.cancel", target.label.get_text() == "Terminal 2")
+    name = "Long terminal name " + "for deployment review " * 7 + "target"
+    rename(name, accept=True)
+    check("rename.only-clicked", target.label.get_text() == name and first.label.get_text() == "Terminal 1")
+    check("rename.same-panes", [identity(terminal) for terminal in (active, inactive)] == identities)
+    check("labels.long-accessible", until(lambda: target.label.get_layout().is_ellipsized())
+          and target.label.get_tooltip_text() == name
+          and target.close_button.get_mapped() and target.status_label.get_mapped())
+    capture("long-terminal-label")
+finally:
+    window.destroy()
+    app.quit()

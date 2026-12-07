@@ -1,0 +1,145 @@
+import json
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+
+sys.path.insert(0, str(Path.cwd() / "tests" / "acceptance"))
+from activity_dashboard_live import check, key, until
+from isolation import require_isolated_environment
+from aterm import __version__
+from aterm.app import create_application
+from aterm.config import resolve_config_path, save_config
+from aterm.model import AppState, Group, Project, Terminal
+from aterm.sets import save_set
+from aterm.tmux import create_session_argv, resolve_tmux_path
+from gi.repository import Gdk, GLib, Gtk
+
+require_isolated_environment(__file__)
+root, evidence = map(Path, sys.argv[1:3])
+keyboard = shlex.split(sys.argv[3])
+backend = os.environ["GDK_BACKEND"]
+tmux = resolve_tmux_path()
+config = resolve_config_path()
+projects = []
+for suffix, name in (("a", "Atlas"), ("b", "Boreal"), ("c", "Cedar")):
+    project_dir = root / name
+    project_dir.mkdir()
+    terminal = Terminal(f"t_{suffix}", f"{name} terminal")
+    projects.append(Project(f"p_{suffix}", name, str(project_dir), [terminal]))
+    code = f'import time; print("{name} private test shell", flush=True); time.sleep(120)'
+    subprocess.run([*create_session_argv(tmux, terminal.session_name, str(project_dir)),
+                    sys.executable, "-c", code], check=True, timeout=5)
+
+group = Group("g_demo", "Acceptance", projects)
+save_config(config, AppState([group]))
+layout = save_set(config, "Atlas and Boreal", AppState([Group("g_demo", "Acceptance", projects[:2])]))
+app = create_application(tmux)
+check("application.private", app.register(None) and not app.get_is_remote())
+app.do_activate()
+window = app.window
+view = app.navigator.view
+view.expand_all()
+terminal = app.add_terminal_button
+
+if backend == "x11":
+    import gi
+    gi.require_version("GdkX11", "3.0")
+    from gi.repository import GdkX11
+    pointer_window = str(GdkX11.X11Window.get_xid(window.get_window()))
+    display_env = os.environ
+else:
+    pointer_window = os.environ["AD_TEST_OUTER_WINDOW"]
+    display_env = os.environ | {"DISPLAY": os.environ["AD_TEST_OUTER_DISPLAY"]}
+
+print(json.dumps({"version": __version__, "backend": backend,
+                  "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()}))
+
+def capture(name):
+    until(lambda: False, duration=0.7)
+    path = evidence / f"{backend}-{name}.png"
+    subprocess.run(["scrot", "-z", "-o", str(path)], env=display_env, check=True, timeout=4)
+    check(name + ".screenshot", path.is_file(), path=str(path))
+
+def tab(project):
+    return app.workspace.tab_for(project.id, project.terminals[0].id)
+
+def choose(project):
+    app.navigator.select_project(project.id)
+    check("project.selected", until(lambda: app.workspace.visible_project_id() == project.id), name_value=project.name)
+
+def pane(project):
+    return subprocess.check_output(
+        [tmux, "-L", "aterm", "display-message", "-p", "-t",
+         f"={project.terminals[0].session_name}:", "#{pid}:#{pane_id}:#{pane_pid}"],
+        text=True, timeout=5,
+    ).strip()
+
+try:
+    check("fixture.attached", until(lambda: all(tab(p) is not None and tab(p)._attached for p in projects)))
+    choose(projects[1])
+    view.grab_focus()
+    key(window, "Down", backend, keyboard)
+    check("C-01.tree-focus", until(lambda: window.get_focus() is view and app.state.selected_project_id == "p_c"))
+    capture("C-01")
+
+    choose(projects[1])
+    identity = pane(projects[1])
+    subprocess.run([tmux, "-L", "aterm", "detach-client", "-s", "=aterm_t_b"],
+                   check=True, timeout=5)
+    check("C-02.detached", until(lambda: tab(projects[1]).state() == "detached")
+          and pane(projects[1]) == identity)
+    capture("C-02")
+
+    subprocess.run(["xdotool", "mousemove", "--window", pointer_window, "600", "400"],
+                   env=display_env, check=True, timeout=4)
+    until(lambda: False, duration=0.3)
+    choose(projects[0])
+    check("C-04.project", terminal.get_sensitive() and "Atlas" in terminal.get_label())
+    capture("C-04-project")
+    app.show_group_grid(group.id)
+    check("C-04.grid", not terminal.get_sensitive())
+    wrapper = app.add_terminal_wrapper
+    x, y = wrapper.translate_coordinates(window, wrapper.get_allocated_width() // 2,
+                                          wrapper.get_allocated_height() // 2)
+    subprocess.run(["xdotool", "mousemove", "--window", pointer_window, str(x), str(y)],
+                   env=display_env, check=True, timeout=4)
+    tooltip = until(lambda: any(
+        item.get_mapped() and item.get_type_hint() == Gdk.WindowTypeHint.TOOLTIP
+        for item in Gtk.Window.list_toplevels()
+    ), 3)
+    check("C-04.tooltip", tooltip)
+    capture("C-04-grid")
+
+    subprocess.run(["xdotool", "mousemove", "--window", pointer_window, "600", "400"],
+                   env=display_env, check=True, timeout=4)
+    until(lambda: False, duration=0.25)
+    hidden_identity = pane(projects[2])
+    check("C-03.layout-loaded", app.layouts.load(layout.id))
+    check("C-03.visible-scope", [p.name for p in app.state.groups[0].projects] == ["Atlas", "Boreal"])
+    choose(projects[0])
+    dialog = []
+
+    def observe_dialog():
+        for item in Gtk.Window.list_toplevels():
+            if isinstance(item, Gtk.MessageDialog) and item.get_mapped() and not dialog:
+                dialog.append(item.props.secondary_text)
+                try:
+                    capture("C-03")
+                finally:
+                    item.response(Gtk.ResponseType.CANCEL)
+                return GLib.SOURCE_REMOVE
+        return GLib.SOURCE_CONTINUE
+
+    source = GLib.timeout_add(20, observe_dialog)
+    try:
+        app.on_quit_and_close_sessions()
+        check("C-03.dialog", until(lambda: bool(dialog)))
+    finally:
+        if not dialog:
+            GLib.source_remove(source)
+    check("C-03.canceled", pane(projects[2]) == hidden_identity
+          and "Cedar terminal" not in dialog[0] and "Atlas" in dialog[0])
+finally:
+    window.destroy()

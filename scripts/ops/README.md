@@ -21,11 +21,36 @@ its own PR), then use it.
 | `close-pr.sh N REASON` | Close a PR with a comment and delete its branch |
 | `release.sh VERSION EVIDENCE.json CHECKLIST.md` | Verify the exact main candidate, wait for the tag workflow, attach the completed evidence, and publish the draft |
 | `move-stable.sh VERSION` | Point `stable` at a published release after the owner's sign-off |
+| `prepare-release.sh --candidate VERSION OUTPUT` | Prepare the exact current source archive, version marker, release notes and checksum for review without creating a tag or release |
+| `test_guard.py` | Run a trusted test argv in a verified bounded service outside the invoking pane; see [limits and evidence](test-guard.md) |
+| `incident_evidence.py --pid PID --unit UNIT` | Read bounded allowlisted evidence for explicitly known local targets; leaves historical pane/victim attribution unknown |
 
-All scripts source `_lib.sh`: they fail fast, address `eaisdevelopment/aterm`
+The Bash coordination helpers source `_lib.sh`: they fail fast, address `eaisdevelopment/aterm`
 (override with `OPS_REPO`), and never switch the shared main checkout's branch.
 
 For terminal ownership and recovery changes, use the [JevMCP review pilot](../../docs/jevmcp.md).
+
+Prepare the complete review candidate before requesting publication:
+
+```sh
+scripts/ops/prepare-release.sh --candidate 1.3.0 /absolute/private/output-directory
+```
+
+This verifies the declared version and changelog at HEAD and adds the version/full
+commit marker to an archive with safe permissions and reproducible timestamps.
+The candidate command creates local artifacts only. The tag workflow uses the
+same exporter after the owner approves publication.
+The output must be a new private directory under an existing canonical parent,
+without symlinked, foreign-owned or group/world-writable ancestors (root-owned
+sticky `/tmp` and `/var/tmp` are accepted). Existing exports are refused rather than overwritten.
+Archive and notes are built privately before publication; `SHA256SUMS` appears
+last, so a failed build cannot replace a previous good artifact set.
+
+Run substantial local tests through the [bounded guard](test-guard.md), with
+private displays and D-Bus sessions inside its argv. The guard supplies private
+config, tmux and telemetry runtime roots. Use a disposable container for service
+lifecycle tests. Explicitly spawned sibling units require their own limits;
+do not nest the older scope runner and assume its scope inherits service limits.
 
 After the release PR merges, complete the [release checklist](../../docs/release-checklist.md)
 and obtain owner approval. Run `release.sh X.Y.Z EVIDENCE.json CHECKLIST.md`.

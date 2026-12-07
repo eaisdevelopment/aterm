@@ -11,6 +11,7 @@ import os
 import sys
 from collections import Counter, deque
 from concurrent.futures import Future
+from pathlib import Path
 
 import gi
 
@@ -19,7 +20,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Vte", "2.91")
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango, Vte  # noqa: E402
 
-from aterm import dialogs  # noqa: E402
+from aterm import __version__, dialogs  # noqa: E402
 from aterm import icons  # noqa: E402
 from aterm.accessibility import announce  # noqa: E402
 from aterm.activity_controller import ActivityController  # noqa: E402
@@ -45,6 +46,7 @@ from aterm.model import (  # noqa: E402
     find_terminal,
     iter_projects,
 )
+from aterm.telemetry_registration import RegistrationPublisher  # noqa: E402
 from aterm.navigator import (  # noqa: E402
     KIND_GROUP,
     KIND_PROJECT,
@@ -99,6 +101,8 @@ class AtermApplication(Gtk.Application):
         self.tmux_path = tmux_path
         self.sessions = SessionService()
         self.work = BackgroundWork(self.sessions.runner)
+        self._telemetry_publisher: RegistrationPublisher | None = None
+        self._telemetry_heartbeat: int | None = None
         self._about_version: Future | None = None
         self._restoring_files: dict[str, deque[str]] = {}
         self._restoring_order: WorkspaceTabs = {}
@@ -312,8 +316,27 @@ class AtermApplication(Gtk.Application):
             self.activity.refresh()
             self.reconciliation.start()
             self.window.show_all()
+            self._start_telemetry_registration()
             self._restore_open_files()
         self.window.present()
+
+    def _start_telemetry_registration(self) -> None:
+        """Publish GUI heartbeat identity on workers through optional private storage."""
+        runtime = os.environ.get("ATERM_TELEMETRY_RUNTIME") or os.environ.get("XDG_RUNTIME_DIR")
+        publisher = RegistrationPublisher(
+            Path(runtime) if runtime else None, self.work.file_runner.submit_callable, __version__,
+        )
+        self._telemetry_publisher = publisher
+        publisher.publish()
+
+        def heartbeat() -> bool:
+            if self.window is None or self._closing:
+                self._telemetry_heartbeat = None
+                return GLib.SOURCE_REMOVE
+            publisher.publish()
+            return GLib.SOURCE_CONTINUE
+
+        self._telemetry_heartbeat = GLib.timeout_add_seconds(5, heartbeat)
 
     def _restore_open_files(self) -> None:
         self._workspace_started = True
@@ -412,6 +435,12 @@ class AtermApplication(Gtk.Application):
 
     def _on_window_destroyed(self, *_args) -> None:
         self._closing = True
+        if self._telemetry_heartbeat is not None:
+            GLib.source_remove(self._telemetry_heartbeat)
+            self._telemetry_heartbeat = None
+        if self._telemetry_publisher is not None:
+            self._telemetry_publisher.close()
+            self._telemetry_publisher = None
         self.activity.shutdown()
         # No tmux kill here: sessions belong to tmux.
         # GTK will destroy the VTE widgets and SIGKILL their attach clients;
@@ -1060,6 +1089,8 @@ class AtermApplication(Gtk.Application):
 
 
 def create_application(tmux_path: str | None = None) -> AtermApplication:
+    """Use the desktop ID for GTK 3's native Wayland application identity."""
+    GLib.set_prgname(APP_ID)
     return AtermApplication(tmux_path)
 
 

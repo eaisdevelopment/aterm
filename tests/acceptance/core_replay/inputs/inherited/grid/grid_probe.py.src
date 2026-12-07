@@ -1,0 +1,110 @@
+import os
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+acceptance = Path.cwd() / "tests" / "acceptance"
+sys.path.insert(0, str(acceptance))
+from activity_dashboard_live import check, key, until
+from isolation import require_isolated_environment
+from aterm.app import create_application
+from aterm.config import resolve_config_path, save_config
+from aterm.model import AppState, Group, Project, Terminal
+from aterm.tmux import create_session_argv, resolve_tmux_path
+from gi.repository import Gdk
+
+require_isolated_environment(__file__)
+root, evidence, keyboard = Path(sys.argv[1]), Path(sys.argv[2]), shlex.split(sys.argv[3])
+backend = os.environ["GDK_BACKEND"]
+tmux = resolve_tmux_path()
+terminals = [Terminal(f"t_grid_{i}", f"Live terminal {i}") for i in range(5)]
+project = Project("p_grid", "Grid acceptance", str(root), terminals)
+group = Group("g_grid", "E9 group", [project])
+save_config(resolve_config_path(), AppState([group], selected_project_id=project.id))
+
+def meta(terminal):
+    return subprocess.check_output(
+        [tmux, "-L", "aterm", "display-message", "-p", "-t", f"={terminal.session_name}:",
+         "#{pane_id}:#{pane_pid}"], text=True, timeout=5,
+    ).strip()
+
+for terminal in terminals:
+    subprocess.run(
+        [*create_session_argv(tmux, terminal.session_name, str(root)), sys.executable,
+         str(acceptance / "key_policy_live.py"), "--record", str(root / terminal.id),
+         str(root / (terminal.id + "-ready"))],
+        check=True, timeout=6,
+    )
+check("fixture.ready", until(lambda: all((root / (t.id + "-ready")).exists() for t in terminals)))
+before = [meta(t) for t in terminals]
+app = create_application(tmux)
+check("app.register", app.register(None))
+app.do_activate()
+window = app.window
+check("app.mapped", window.get_mapped(), display=window.get_display().__gtype__.name)
+check("app.reconciled", until(
+    lambda: all((tab := app.workspace.tab_for(project.id, t.id)) is not None and tab._attached
+                for t in terminals)
+))
+
+def resize(width, height):
+    if backend == "x11":
+        window.resize(width, height)
+        return
+    sway = shlex.split(os.environ["AD_TEST_FOCUS"])
+    commands = (
+        '[title=".*ATerm$"] floating enable',
+        f'[title=".*ATerm$"] resize set {width} {height}',
+    )
+    for command in commands:
+        result = subprocess.run([*sway, command], check=True, timeout=5, capture_output=True, text=True)
+        check("wayland.resize-command", "true" in result.stdout, command=command, output=result.stdout)
+        until(lambda: False, duration=0.2)
+
+
+grid = app.workspace._grid
+target = terminals[2]
+target_tab = app.workspace.tab_for(project.id, target.id)
+try:
+    app.show_group_grid(group.id)
+    check("e9.grid-mapped", until(grid.get_mapped) and len(grid.cells) == 5)
+    resize(1160, 470)
+    wide = until(lambda: grid.shape()[1] == 2 and grid.shape()[0] == 3)
+    check("e9.wide-grid", wide, shape=grid.shape(), size=grid._size)
+    check("e9.short-last-row-fill",
+          grid.area.child_get_property(grid.cells[3][2], "width") == 2)
+    focus_losses = []
+    for _, _, frame in grid.cells:
+        frame.connect("unrealize", lambda *_: focus_losses.append(True))
+    target_tab.grab_focus()
+    check("e9.focus-vte", until(lambda: window.get_focus() is target_tab._vte))
+    frame = grid.cells[2][2]
+    check("e9.focus-indicator", frame.get_style_context().has_class("aterm-focused")
+          and grid._cell_labels[frame].focus.get_visible()
+          and grid._cell_labels[frame].focus.get_text() == "Focused")
+    until(lambda: False, duration=0.25)
+    if backend == "x11":
+        pixbuf = Gdk.pixbuf_get_from_window(window.get_window(), 0, 0,
+                                           window.get_allocated_width(), window.get_allocated_height())
+        if pixbuf:
+            pixbuf.savev(str(evidence / "grid-focus-x11.png"), "png", [], [])
+    resize(660, 860)
+    tall = until(lambda: grid.shape()[0] < 3)
+    check("e9.tall-grid", tall, shape=grid.shape(), size=grid._size)
+    check("e9.stable-focus", window.get_focus() is target_tab._vte and not focus_losses)
+    key(window, "F10", backend, keyboard)
+    check("e9.real-key-only-to-target", until(
+        lambda: (root / target.id).read_bytes() == b"\x1b[21~"
+    ) and all(not (root / t.id).read_bytes() for t in terminals if t != target))
+    grid.close_button.clicked()
+    check("e9.back-to-tabs", not app.workspace.grid_active())
+    app.show_group_grid(group.id)
+    check("e9.reentered-live", until(
+        lambda: all(tab._vte.get_mapped() and "History line" in (
+            tab._vte.get_text_format(__import__("gi").repository.Vte.Format.TEXT) or ""
+        ) for t in terminals if (tab := app.workspace.tab_for(project.id, t.id)) is not None)
+    ))
+    check("e9.same-panes", [meta(t) for t in terminals] == before)
+finally:
+    window.destroy()

@@ -1,0 +1,148 @@
+"""Verify recovery of a terminal created through the 1.0.0 normal controls."""
+
+import json
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+
+sys.path.insert(0, str(Path.cwd() / "tests" / "acceptance"))
+from isolation import require_isolated_environment
+
+require_isolated_environment(__file__)
+
+from activity_dashboard_live import check, key, until
+from aterm import __version__, dialogs
+from aterm.app import create_application
+from aterm.config import load_config, resolve_config_path, save_config
+from aterm.model import AppState, Group, Project
+from aterm.recovery import RecoveryDialog
+from tests.waiting import visible_dialog
+from aterm.sets import save_set
+from aterm.tmux import create_session_argv, resolve_tmux_path
+
+phase, private_directory, key_flag, keyboard_command = sys.argv[1:]
+assert key_flag == "--keys"
+root = Path(private_directory)
+keyboard = shlex.split(keyboard_command)
+backend = os.environ["GDK_BACKEND"]
+tmux = resolve_tmux_path()
+config = resolve_config_path()
+assert __version__ == "1.0.0"
+assert subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() == (
+    root_commit := Path(__file__).with_name("revision").read_text().strip()
+)
+print(json.dumps({"candidate": root_commit, "version": __version__, "display": backend, "phase": phase}))
+
+def query(*arguments):
+    return subprocess.check_output([tmux, "-L", "aterm", *arguments], text=True, timeout=5).strip()
+
+def identity(session):
+    return query("display-message", "-p", "-t", f"={session}:", "#{session_created}:#{pane_id}:#{pane_pid}")
+
+def pane_client(session):
+    return query("list-clients", "-t", f"={session}", "-F", "#{client_pid}")
+
+if phase == "create":
+    source = Project("p_create", "Work", str(root), [])
+    destination = Project("p_restore", "Destination", str(root), [])
+    save_config(config, AppState([Group("g_now", "Current", [source])]))
+    layout = save_set(config, "Earlier", AppState([Group("g_earlier", "Earlier", [destination])]))
+    subprocess.run([*create_session_argv(tmux, "aterm_t_seed", str(root)), "/usr/bin/sleep", "240"],
+                   check=True, timeout=10)
+    query("set-option", "-g", "default-command", "/usr/bin/sleep 240")
+
+app = create_application(tmux)
+check("application.private", app.register(None) and not app.get_is_remote())
+app.do_activate()
+window = app.window
+display = window.get_display().__gtype__.name
+check("application.mapped", window.get_mapped()
+      and display == {"x11": "GdkX11Display", "wayland": "GdkWaylandDisplay"}[backend])
+
+try:
+    if phase == "create":
+        check("project.selected", app.navigator.select_project(source.id))
+        button = app.add_terminal_button
+        check("terminal.create-ready", button.get_mapped() and button.get_sensitive())
+        button.clicked()
+
+        def created():
+            project = app.state.groups[0].projects[0]
+            if not project.terminals:
+                return False
+            terminal = project.terminals[0]
+            visible = app.workspace.tab_for(project.id, terminal.id)
+            return (visible is not None and visible._attached
+                    and pane_client(terminal.session_name).isdecimal())
+
+        check("terminal.created-after-save", until(created, 15))
+        terminal = app.state.groups[0].projects[0].terminals[0]
+        durable = load_config(config).groups[0].projects[0].terminals[0]
+        check("terminal.created-record-persisted", terminal == durable)
+        previous = identity(terminal.session_name)
+        (root / "expected.json").write_text(json.dumps({
+            "terminal": terminal.id, "session": terminal.session_name, "identity": previous,
+        }))
+        dialogs.ask_load_layout = lambda *_: "load"
+        app.layouts.request_load(layout.id, "Earlier")
+        check("layout.replaced", until(lambda: app.state.groups[0].projects[0].id == destination.id))
+        check("ownership.retained", any(item.terminal.id == terminal.id
+                                       for item in load_config(config).outside_layout))
+        check("ownership.same-pane-after-load", identity(terminal.session_name) == previous)
+        app.on_quit()
+        check("application.closed", until(lambda: not window.get_mapped()))
+        check("ownership.same-pane-after-quit", identity(terminal.session_name) == previous)
+    else:
+        expected = json.loads((root / "expected.json").read_text())
+        terminal_id, session, previous = expected["terminal"], expected["session"], expected["identity"]
+        check("ownership.same-pane-before-recovery", identity(session) == previous)
+
+        effects = []
+        popen = subprocess.Popen
+        class ObservedPopen(popen):
+            def __init__(self, args, *other, **options):
+                if isinstance(args, (tuple, list)) and args[0] == tmux:
+                    effects.extend(item for item in args if item in {"new-session", "kill-session"})
+                super().__init__(args, *other, **options)
+        subprocess.Popen = ObservedPopen
+        try:
+            view = next(item for item in app.menu_bar.get_children() if item.get_label() == "View")
+            recovery = next(item for item in view.get_submenu().get_children()
+                            if item.get_label() == "Recover Terminals")
+            recovery.activate()
+            dialog = visible_dialog(window, RecoveryDialog)
+            check("recovery.loaded", dialog is not None and until(lambda: dialog.get_mapped() and not dialog._busy))
+            buttons = dialog.get_action_area().get_children()
+            check("recovery.no-close-or-kill", not any(
+                "kill" in button.get_label().lower() or "close terminal" in button.get_label().lower()
+                for button in buttons
+            ))
+            known = dialog._views[0]
+            row = next(row for row in known.get_model() if row[0] == session)
+            known.get_selection().select_path(row.path)
+            check("recovery.explicit-destination", not dialog._action.get_sensitive())
+            dialog._destination.set_active_id("p_restore")
+            check("recovery.ready", dialog._action.get_sensitive())
+            dialog._action.grab_focus()
+            if backend == "x11":
+                from gi.repository import GdkX11
+
+                xid = GdkX11.X11Window.get_xid(dialog.get_window())
+                subprocess.run([*keyboard, "windowfocus", str(xid)], check=True, timeout=5)
+                check("recovery.active", until(dialog.is_active, 8))
+            key(dialog, "Return", backend, keyboard)
+            check("recovery.same-terminal-reattached", until(
+                lambda: app.workspace.tab_for("p_restore", terminal_id) is not None
+                and pane_client(session).isdecimal(), 12))
+            check("recovery.same-pane", identity(session) == previous, identity=previous)
+            saved = load_config(config)
+            check("recovery.durable-ownership", saved.groups[0].projects[0].terminals[0].id == terminal_id
+                  and not any(item.terminal.id == terminal_id for item in saved.outside_layout))
+            check("recovery.no-create-or-kill", not effects, effects=effects)
+        finally:
+            subprocess.Popen = popen
+finally:
+    if window.get_mapped():
+        window.destroy()
