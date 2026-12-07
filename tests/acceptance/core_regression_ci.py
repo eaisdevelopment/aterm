@@ -242,6 +242,10 @@ def execute(args: argparse.Namespace) -> int:
         for source, name in (("input.bundle", "input.bundle"), ("fixture.json", "fixture.json"),
                              ("core_regression_live.py", "core_regression_live.py")):
             command(["docker", "cp", str(output / source), cid + ":" + FIXTURE + "/" + name])
+        # Docker's copy preserves host ownership on this daemon. Establish the
+        # immutable root-owned fixture boundary before asking a worker to trust it.
+        command(["docker", "exec", cid, "chown", "0:0", FIXTURE + "/input.bundle",
+                 FIXTURE + "/fixture.json", FIXTURE + "/core_regression_live.py"])
         command(["docker", "exec", cid, "chmod", "0444", FIXTURE + "/fixture.json", FIXTURE + "/core_regression_live.py"])
         command(["docker", "exec", cid, *service_command("prepare", nonce, args.revision)], timeout=650)
         details = inspect_owned()

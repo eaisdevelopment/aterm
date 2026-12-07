@@ -185,6 +185,12 @@ def test_recording_docker_retains_failures_and_cleans_only_exact_owned_cid(modul
     assert removals == ([] if mode == "foreign-cleanup" else [["docker", "rm", "--force", CID]])
     assert not any("build" in command or "pull" in command for command in calls)
     assert (output / "input.bundle").read_bytes() == bundle.read_bytes()
+    ownership = [index for index, command in enumerate(calls) if command[1] == "exec" and "chown" in command]
+    preparation = [index for index, command in enumerate(calls) if command[1] == "exec" and "--prepare" in command]
+    if preparation:
+        assert ownership and ownership[0] < preparation[0]
+        assert calls[ownership[0]][3:] == ["chown", "0:0", ci.FIXTURE + "/input.bundle",
+                                         ci.FIXTURE + "/fixture.json", ci.FIXTURE + "/core_regression_live.py"]
 
 
 def test_invalid_inputs_and_symlinks_fail_before_docker(modules, tmp_path, monkeypatch):
