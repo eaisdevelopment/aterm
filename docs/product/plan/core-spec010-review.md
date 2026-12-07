@@ -5,10 +5,13 @@ sentences and paired source excerpts to TypeSafe on 7 December 2026. No runtime
 state, terminal contents, credentials or private acceptance evidence was sent.
 
 The full check on `e6b21560d94b50b8fefc2f6fb42b685521598015` answered all 58
-claims: **0 DRIFT, 50 review, 0 unjudgeable, 8 ok**. The complete checker result
-is retained in the core release artifact directory as
-`spec010-check-e6b2156.json`. All 26 higher-probability review groups (30 claims)
-were read against enforcing code and callers, the other 20 review claims were
+claims: **0 DRIFT labels, 50 review labels, 0 unjudgeable, 8 ok**. These are
+checker action/label totals. The raw verdict field instead contains 40
+`accurate` and 18 `drifted` results; review thresholds did not make those 18
+claims automatic passes. The complete checker result is
+`/media/dev/14tb/Nextcloud/Code/worktrees/aterm-runtime-payload-artifacts/core-release-2026-12-07/spec010-check-e6b2156.json`.
+All 26 higher-probability review groups (30 claims) were read against enforcing
+code and callers, the other 20 review claims were
 read with those shared paths, and all eight ok claims were spot-checked. This
 is static review of the existing pilot, not a pass for unmapped telemetry or
 the integrated release matrix.
@@ -55,10 +58,63 @@ Four app references were re-anchored after telemetry additions moved the
 recovery wiring and View menu. The terminal attach reference was then changed
 from stale lines to `TerminalTab.attach` plus `build_spawn_arguments` after
 checking the actual spawn route. Requirements and all 26 exclusions are intact.
-Validate the map after these edits and retain any subsequent checker result
-with its exact source. The native application-ID fix is outside this pilot's
-ownership requirements and has its own real launcher regression.
+The saved local preview at exact source
+`ef71df60d32a8fbd2e2f460b78895172a80212b2` records 58 ready entries, 26
+exclusions, zero problems and zero warnings:
+`/media/dev/14tb/Nextcloud/Code/worktrees/aterm-runtime-payload-artifacts/core-release-2026-12-07/spec010-preview-ef71df6.json`.
+It has `external_check_run: false`; a ready map is not a new full semantic
+check. The earlier preview at `d1e832839c0ea543b15ac97d8bc1860e37ef420d` is
+`/media/dev/14tb/Nextcloud/Code/worktrees/aterm-runtime-payload-artifacts/core-release-2026-12-07/spec010-preview-d1e8328.json`, also with no external check. Neither
+preview replaces the e6b2156 full result. No new remote check was run for this
+document update. The native application-ID fix is outside the pilot's
+ownership requirements and has separate real-launcher evidence.
 
-Final-candidate X11/native Wayland scenarios, physical/owner comprehension
-conditions, optional telemetry acceptance and publication approval remain
-separate requirements. This review does not waive or relabel any of them.
+## Mapped recovery attach reread
+
+The later single-claim result at exact source
+`e3195876d195c849c7854f0ca48b2d85a3120d74` is
+`/media/dev/14tb/Nextcloud/Code/worktrees/aterm-runtime-payload-artifacts/core-release-2026-12-07/spec010-attach-check-e319587.json`.
+It concerns the first sentence of FR-007: “Recovery and adoption use read-only
+discovery and attachment to existing sessions.” The action is `review`; the
+raw verdict is `drifted` with confidence 0.29; its recorded reason is
+“drifted but confidence 0.29 below 0.905.” This advisory result required a caller
+reread, not an automatic DRIFT finding or an automatic Pass.
+
+The mapped route was reread through the enforcing code and callers, including
+these paths in documentation checkpoint
+`8e878f09e00318cef537c48bb58ff669bf0ee12e`:
+
+- `aterm/tmux.py`, `discover_recovery_sessions` and
+  `verify_recovery_session`: metadata listing and an exact-session
+  `display-message -p` identity/creation-time check; no creation or termination.
+- `aterm/recovery_controller.py`, `_finish_recovery` and
+  `_save_recovered_terminal`: current-dialog/generation and successful fresh
+  verification precede mutation; successful persistence precedes attach. A
+  failed save leaves the previous ownership location intact.
+- `aterm/app.py`, recovery-controller attachment wiring, and
+  `aterm/terminal_attachment.py`: the recovered terminal enters the existing
+  attachment route.
+- `aterm/terminal.py`, `TerminalTab.attach` and `build_spawn_arguments`, then
+  `aterm/tmux.py`, `attach_session_argv`: VTE spawns a tmux **client** with
+  `-L <dedicated server> -f /dev/null attach-session -t =<exact session>`.
+  This route has no `new-session`, `kill-session` or `send-keys` operation.
+
+The manual disposition remains no confirmed new product/spec conflict:
+read-only discovery does not prohibit the ownership persistence expressly
+required by FR-005/FR-006, and spawning an attachment client does not create or
+replace the existing managed session. The corrected mapping points at the
+actual attach and argv-builder route rather than generic VTE construction.
+This source reread does not establish any runtime scenario outcome.
+
+## Remaining final checks
+
+The 58-claim disposition is static development evidence on its stated source,
+with the later one-claim reread recorded separately. Fresh final-candidate
+010/SC-001–005 traces on X11/native Wayland remain required, including persisted
+ownership before attach, no create/kill, failed-write preservation, migration
+and compatibility, definitive-ended pruning and stale-generation handling.
+The 26 exclusions are unchanged; unmapped TEL requirements are not covered by
+this pilot. Physical/owner comprehension, actual CLI-agent terminal conditions,
+optional telemetry acceptance and publication approval remain separate. No
+requirement, final acceptance row or earlier failed runtime job is waived or
+relabelled by this advisory review.
