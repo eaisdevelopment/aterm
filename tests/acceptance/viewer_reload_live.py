@@ -192,9 +192,18 @@ def main() -> None:
                 )
                 buffer.connect("delete-range", lambda *_args: changes.append("deleted text"))
                 write_in_pane()
-                check("append.live-monitor", until(
+                appended = until(
                     lambda: viewer.text() == "after replacement\n" + APPENDED_LINE
-                ))
+                )
+                # Distinguish a missing foreground key/write from a monitor
+                # failure. These are fixed synthetic fixture contents only.
+                check("append.producer-wrote", target.read_text() == "after replacement\n" + APPENDED_LINE,
+                      disk_text=target.read_text(), buffer_text=viewer.text(),
+                      dirty=viewer.is_dirty(), reload_count=viewer.reload_count,
+                      read_pending=viewer._read_future is not None,
+                      conflict_pending=viewer.conflict_pending,
+                      terminal_focused=window.get_focus() is tab()._vte)
+                check("append.live-monitor", appended)
                 check("append.tail-only", changes == [APPENDED_LINE] and not viewer.is_dirty())
                 check("append.history-cleared", not viewer.undo() and not viewer.redo())
 
