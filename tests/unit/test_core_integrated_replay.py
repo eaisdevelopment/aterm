@@ -41,7 +41,8 @@ def fixture_receipt(replay, tmp_path, job_name="workspace", backend="x11"):
     driver.write_text("\n".join(json.dumps(row) for row in (
         {"core_replay_scope": 1, "attempt": ATTEMPT, "unit": SCOPE},
         {"core_replay_cleanup": 1, "attempt": ATTEMPT, "unit": SCOPE, "empty": True,
-         "candidate": SHA, "version": "1.3.0"})) + "\n")
+         "candidate": SHA, "version": "1.3.0", "verified": True, "scope_failed": False,
+         "scope_result": "success", "launcher_settled": True})) + "\n")
     receipt = {"candidate": SHA, "version": "1.3.0", "nonce": NONCE, "backend": backend, "job": job.name,
                "attempt": ATTEMPT, "exit": 0, "status": "complete", "driver_log": str(driver.relative_to(tmp_path)), "artifacts": {}}
     for relative in job.logs:
@@ -109,11 +110,11 @@ def test_wrong_old_or_failed_receipt_never_promotes(replay, tmp_path, field, val
         replay.validate_execution(tmp_path, "x11", job, meta, receipt)
 
 
-@pytest.mark.parametrize("change", ["no-cleanup", "wrong-attempt", "nonempty", "fake-breadcrumb", "wrong-display", "wrong-source", "failed-check", "changed-log"])
+@pytest.mark.parametrize("change", ["no-cleanup", "wrong-attempt", "nonempty", "fake-breadcrumb", "wrong-display", "wrong-source", "failed-check", "changed-log", "unverified-cleanup", "scope-oom", "unknown-result"])
 def test_actual_script_identity_scope_cleanup_and_hashes_are_required(replay, tmp_path, change):
     meta, job, receipt = fixture_receipt(replay, tmp_path)
     replay.validate_execution(tmp_path, "x11", job, meta, receipt)
-    if change in ("no-cleanup", "wrong-attempt", "nonempty", "fake-breadcrumb"):
+    if change in ("no-cleanup", "wrong-attempt", "nonempty", "fake-breadcrumb", "unverified-cleanup", "scope-oom", "unknown-result"):
         path = tmp_path / receipt["driver_log"]
         values = [json.loads(line) for line in path.read_text().splitlines()]
         if change == "no-cleanup":
@@ -122,6 +123,13 @@ def test_actual_script_identity_scope_cleanup_and_hashes_are_required(replay, tm
             values[-1]["attempt"] = "x"
         elif change == "nonempty":
             values[-1]["empty"] = False
+        elif change == "unverified-cleanup":
+            values[-1]["verified"] = False
+        elif change == "scope-oom":
+            values[-1]["scope_failed"] = True
+            values[-1]["scope_result"] = "oom-kill"
+        elif change == "unknown-result":
+            values[-1]["scope_result"] = "unknown"
         else:
             values.pop()
         path.write_text("\n".join(json.dumps(value) for value in values) + "\n" + ("Verified empty test scope aterm-accept-forged\n" if change == "fake-breadcrumb" else ""))
@@ -201,3 +209,40 @@ def test_fixture_refuses_wrong_uid_before_manager_or_procfs_reads(replay, monkey
     monkeypatch.setattr(common, "read_file", lambda *a, **k: pytest.fail("procfs or cgroup read"))
     with pytest.raises(replay.SafetyError):
         common.fixture_guard(NONCE, SHA)
+
+
+def scope_module():
+    spec = importlib.util.spec_from_file_location("core_scope_review", TOOLS / "scope.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize('settled', [False, True])
+def test_absent_scope_is_not_verified_after_an_unsettled_start(replay, monkeypatch, settled):
+    module = scope_module()
+    monkeypatch.setattr(module, 'query_unit', lambda *a, **k: {
+        'LoadState': 'not-found', 'ActiveState': 'inactive', 'ControlGroup': ''})
+    monkeypatch.setattr(module, 'capture', lambda *a, **k: pytest.fail('absent unit must not be stopped'))
+    receipt = module.clean(SCOPE, NONCE, launcher_settled=settled)
+    assert receipt['verified'] is settled and receipt['empty'] is settled
+    assert receipt['scope_result'] == 'unknown: unit absent'
+
+
+def test_known_scope_oom_is_preserved_even_after_successful_empty_cleanup(replay, monkeypatch):
+    module = scope_module()
+    monkeypatch.setattr(module, 'query_unit', lambda *a, **k: {
+        'Id': SCOPE, 'LoadState': 'loaded', 'ActiveState': 'failed', 'Result': 'oom-kill',
+        'Transient': 'yes', 'Description': 'ATerm core replay ' + NONCE,
+        'Slice': 'aterm-replay.slice',
+        'ControlGroup': '/user.slice/aterm-replay.slice/' + SCOPE})
+    calls = []
+    def stopped(command, **kwargs):
+        calls.append(command)
+        return 0, ''
+    monkeypatch.setattr(module, 'capture', stopped)
+    monkeypatch.setattr(module, 'read_file', lambda *a, **k: 'populated 0\n')
+    receipt = module.clean(SCOPE, NONCE, launcher_settled=True)
+    assert receipt['empty'] is True and receipt['verified'] is True
+    assert receipt['scope_failed'] is True and receipt['scope_result'] == 'oom-kill'
+    assert calls == [['/usr/bin/systemctl', '--user', 'stop', '--', SCOPE]]

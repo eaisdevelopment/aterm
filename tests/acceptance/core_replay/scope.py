@@ -17,11 +17,16 @@ from common import fixture_guard, load_json, save_json
 from safety import SafetyError, capture, group_path, process_identity, query_unit, read_file
 
 
-def clean(unit: str, nonce: str) -> dict:
+def clean(unit: str, nonce: str, *, launcher_settled: bool) -> dict:
     values = query_unit(unit, ownership=True)
     group = values.get("ControlGroup", "")
     if values.get("LoadState") == "not-found" and values.get("ActiveState") == "inactive" and not group:
-        return {"unit": unit, "empty": True, "unit_absent": True}
+        # A killed client may have submitted a start which has not appeared
+        # yet. Revocation denies late work, but absence alone cannot prove its
+        # cleanup. Only a successfully completed foreground launch settles it.
+        return {"unit": unit, "empty": launcher_settled, "unit_absent": True,
+                "verified": launcher_settled, "scope_failed": False,
+                "scope_result": "unknown: unit absent", "launcher_settled": launcher_settled}
     if (values.get("Id") != unit or values.get("Transient") != "yes"
             or values.get("Description") != "ATerm core replay " + nonce
             or values.get("Slice") != "aterm-replay.slice"):
@@ -30,6 +35,8 @@ def clean(unit: str, nonce: str) -> dict:
         path = group_path(group)
         if path.name != unit or path.parent.name != "aterm-replay.slice":
             raise SafetyError("unexpected exact replay cgroup")
+    result = values.get("Result", "unknown")
+    failed = values.get("ActiveState") == "failed" or result not in ("success", "unknown", "")
     code, _ = capture(["/usr/bin/systemctl", "--user", "stop", "--", unit], timeout=6)
     if code:
         raise SafetyError("exact replay scope stop failed")
@@ -40,7 +47,9 @@ def clean(unit: str, nonce: str) -> dict:
             events = "populated 0\n"
         if [line for line in events.splitlines() if line.startswith("populated ")] != ["populated 0"]:
             raise SafetyError("replay scope still has processes")
-    return {"unit": unit, "empty": True, "unit_absent": False}
+    return {"unit": unit, "empty": True, "unit_absent": False,
+            "verified": True, "scope_failed": failed, "scope_result": result,
+            "launcher_settled": launcher_settled}
 
 
 def inside(args: argparse.Namespace) -> int:
@@ -68,6 +77,8 @@ def run(args: argparse.Namespace) -> int:
     interrupted = [0]
     process = None
     code = 125
+    launcher_settled = False
+    cleanup = None
 
     def cancel(number: int, _frame: object) -> None:
         interrupted[0] = interrupted[0] or number
@@ -79,7 +90,9 @@ def run(args: argparse.Namespace) -> int:
                  "--nonce", args.nonce, "--sha", args.sha, "--permit", str(args.permit),
                  "--attempt", args.attempt, "--", *args.command]
         process = subprocess.Popen([
-            "/usr/bin/systemd-run", "--user", "--scope", "--collect", "--quiet", "--no-ask-password",
+            # Keep failed transient scopes observable until cleanup; --collect
+            # would discard their OOM/resource Result before it can be read.
+            "/usr/bin/systemd-run", "--user", "--scope", "--quiet", "--no-ask-password",
             "--expand-environment=no", "--unit=" + unit, "--slice=aterm-replay.slice",
             "--description=ATerm core replay " + args.nonce,
             "--property=MemoryMax=1536M", "--property=MemorySwapMax=0", "--property=TasksMax=384",
@@ -93,6 +106,7 @@ def run(args: argparse.Namespace) -> int:
                 raise SafetyError("replay scope launcher exceeded deadline")
             try:
                 code = process.wait(timeout=0.1)
+                launcher_settled = code == 0
                 break
             except subprocess.TimeoutExpired:
                 pass
@@ -103,7 +117,7 @@ def run(args: argparse.Namespace) -> int:
                 if process.poll() is None:
                     process.kill()  # Own systemd-run client only; never a process group or slice.
                     process.wait(timeout=2)
-                cleanup = clean(unit, args.nonce)
+                cleanup = clean(unit, args.nonce, launcher_settled=launcher_settled)
                 print(json.dumps({"core_replay_cleanup": 1, "attempt": args.attempt,
                                   "candidate": args.sha, "version": os.environ["ATERM_REPLAY_VERSION"],
                                   "nonce": args.nonce, **cleanup}), flush=True)
@@ -112,6 +126,8 @@ def run(args: argparse.Namespace) -> int:
                 signal.signal(number, handler)
     if interrupted[0]:
         return 128 + interrupted[0]
+    if cleanup is None or not cleanup["verified"] or cleanup["scope_failed"]:
+        return 125
     return code if code >= 0 else 128 - code
 
 

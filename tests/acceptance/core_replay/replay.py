@@ -170,9 +170,14 @@ def validate_execution(output: Path, backend: str, job, metadata: dict, receipt:
     scope = [value for value in records if value.get("core_replay_scope") == 1 and value.get("attempt") == receipt["attempt"]]
     cleanup = [value for value in records if value.get("core_replay_cleanup") == 1 and value.get("attempt") == receipt["attempt"]]
     if (len(scope) != 1 or len(cleanup) != 1 or cleanup[0].get("empty") is not True
+            or cleanup[0].get("verified") is not True or cleanup[0].get("scope_failed") is not False
             or scope[0].get("unit") != cleanup[0].get("unit")
             or cleanup[0].get("candidate") != metadata["candidate"] or cleanup[0].get("version") != metadata["package_version"]):
         raise SafetyError("missing actual matching scope placement/cleanup evidence")
+    if cleanup[0].get("scope_result") != "success" and not (
+            cleanup[0].get("scope_result") == "unknown: unit absent"
+            and cleanup[0].get("unit_absent") is True and cleanup[0].get("launcher_settled") is True):
+        raise SafetyError("replay scope result is failed or unverified")
     for relative in job.logs:
         observations, checks, text = facts(output / relative)
         if (not observations or "Traceback (most recent call last)" in text

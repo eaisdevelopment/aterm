@@ -99,6 +99,10 @@ Each attempt uses a real `aterm-accept-UUID.scope` in `aterm-replay.slice` with
 kill. The child verifies effective kernel and manager limits before any driver
 runs. The parent revokes a private PID/start-bound permit before cancellation;
 cleanup queries/stops only that generated scope and records actual emptiness.
+Failed scopes remain observable until cleanup, and a known OOM/resource failure
+invalidates a job even if its driver exited zero. If an interrupted launcher
+has not settled, one absent-unit query is recorded as unverified cleanup;
+permit revocation alone does not count as an empty-scope receipt.
 The container ceiling independently covers sibling user-manager work. There is
 no inline fallback. Only one attempt per backend/job is allowed in an output;
 use a new output after failure rather than overwriting evidence. Interrupted or
