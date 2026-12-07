@@ -70,12 +70,14 @@ and mode 0700. Socket and lock operations pin one validated directory inode.
 
 Run the real lifecycle acceptance only with an exact source archive and the
 standalone GTK-enabled disposable Ubuntu fixture image. This image contains
-only OS/GTK/test dependencies and needs no application backend or bundle:
+only OS/GTK/test dependencies and needs no application backend or bundle.
+Reuse an existing suitable image with `ATERM_SYSTEMD_IMAGE=IMAGE_ID`; build
+the fixture only when it is unavailable. From the clean candidate checkout:
 
 ```sh
 docker build --build-arg WITH_GTK=1 -t aterm-telemetry-systemd-test:ubuntu24.04 -f packaging/telemetry/Dockerfile.systemd .
-git -c tar.umask=0022 archive --format=tar HEAD > /absolute/private/aterm-telemetry-source.tar
-bash tests/acceptance/telemetry_systemd_ci.sh /absolute/private/aterm-telemetry-source.tar
+scripts/ops/prepare-release.sh --candidate 1.3.0 /absolute/private/new-release-assets
+bash tests/acceptance/telemetry_systemd_ci.sh /absolute/private/new-release-assets/aterm-1.3.0.tar.gz
 ```
 
 By default each idle/48-session overhead window lasts 20 seconds. Set
@@ -86,6 +88,14 @@ follow the selected duration. RSS is sampled about once per second with a
 bounded maximum/count, collector PID/start identity stays fixed, and CPU/memory
 accounting includes the service's owned metadata-query children. The raw PTY
 counter is published atomically and checked for exact zero throughout.
+
+The runner inspects the bounded archive before Docker activity, records its
+SHA-256 and exact version/commit marker, and accepts the public version-prefixed
+`.tar.gz` directly. It strips that one verified prefix during disposable
+extraction. Flat Git exports remain supported when they carry the same two-line
+`_version.txt` marker. Links, traversal, duplicate entries and mixed release
+roots are refused. Final installation evidence can therefore use the exact
+download asset rather than a separately generated source tree.
 
 The runner owns and removes a bounded container, uses its real systemd user
 manager, and tests X11 and native Wayland in private D-Bus/config/runtime/tmux

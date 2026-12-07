@@ -8,15 +8,18 @@ read -r window gtk_seconds user_seconds root_seconds ci_seconds load_seconds <<<
 test "$#" -le 3
 archive=$(realpath -- "${1:?pass an exact ATerm source tar}")
 test -f "$archive"
+archive_strip=$(/usr/bin/python3 "$script_dir/archive_input.py" "$archive")
 baseline=''
 if [ $# -ge 2 ]; then
   baseline=$(realpath -- "$2")
   test -f "$baseline"
+  baseline_strip=$(/usr/bin/python3 "$script_dir/archive_input.py" "$baseline")
 fi
 compatibility_baseline=''
 if [ $# -eq 3 ]; then
   compatibility_baseline=$(realpath -- "$3")
   test -f "$compatibility_baseline"
+  compatibility_strip=$(/usr/bin/python3 "$script_dir/archive_input.py" "$compatibility_baseline")
 fi
 guard_evidence=${ATERM_GUARD_EVIDENCE_DIR:-}
 if [ -n "$guard_evidence" ]; then
@@ -67,16 +70,16 @@ test "$ready" -eq 1
 /usr/bin/timeout 15s docker exec "$container_id" systemctl start user@12345.service
 /usr/bin/timeout 30s docker cp "$archive" "$container_id:/opt/aterm-desktop.tar"
 /usr/bin/timeout 10s docker exec "$container_id" mkdir /opt/aterm-desktop
-/usr/bin/timeout 30s docker exec "$container_id" tar -xf /opt/aterm-desktop.tar -C /opt/aterm-desktop
+/usr/bin/timeout 30s docker exec "$container_id" tar -xf /opt/aterm-desktop.tar -C /opt/aterm-desktop --strip-components="$archive_strip"
 if [ -n "$baseline" ]; then
   /usr/bin/timeout 30s docker cp "$baseline" "$container_id:/opt/aterm-v1.2.0.tar"
   /usr/bin/timeout 10s docker exec "$container_id" mkdir /opt/aterm-v1.2.0
-  /usr/bin/timeout 30s docker exec "$container_id" tar -xf /opt/aterm-v1.2.0.tar -C /opt/aterm-v1.2.0
+  /usr/bin/timeout 30s docker exec "$container_id" tar -xf /opt/aterm-v1.2.0.tar -C /opt/aterm-v1.2.0 --strip-components="$baseline_strip"
 fi
 if [ -n "$compatibility_baseline" ]; then
   /usr/bin/timeout 30s docker cp "$compatibility_baseline" "$container_id:/opt/aterm-v1.0.0.tar"
   /usr/bin/timeout 10s docker exec "$container_id" mkdir /opt/aterm-v1.0.0
-  /usr/bin/timeout 30s docker exec "$container_id" tar -xf /opt/aterm-v1.0.0.tar -C /opt/aterm-v1.0.0
+  /usr/bin/timeout 30s docker exec "$container_id" tar -xf /opt/aterm-v1.0.0.tar -C /opt/aterm-v1.0.0 --strip-components="$compatibility_strip"
 fi
 # docker exec starts in init.scope, whose default TasksMax is too small for the
 # GTK + 48-session workload. The transient service owns the bounded test tree.
