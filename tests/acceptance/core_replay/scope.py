@@ -42,8 +42,17 @@ def clean(unit: str, nonce: str, *, launcher_settled: bool) -> dict:
     result = values.get("Result", "unknown")
     failed = values.get("ActiveState") == "failed" or result not in ("success", "unknown", "")
     code, _ = capture(["/usr/bin/systemctl", "--user", "stop", "--", unit], timeout=6)
+    absent_after_stop = False
     if code:
-        raise SafetyError("exact replay scope stop failed")
+        after = query_unit(unit, ownership=True)
+        absent_after_stop = (after.get('LoadState') == 'not-found'
+                             and after.get('ActiveState') == 'inactive' and not after.get('ControlGroup'))
+        print(json.dumps({'core_replay_stop_state': 1, 'unit': unit, 'returncode': code,
+                          'launcher_settled': launcher_settled,
+                          'state': {key: after.get(key) for key in
+                                    ('Id', 'LoadState', 'ActiveState', 'ControlGroup', 'Result')}}), flush=True)
+        if not launcher_settled or not absent_after_stop:
+            raise SafetyError("exact replay scope stop failed without confirmed settled absence")
     if group:
         try:
             events = read_file(Path("/sys/fs/cgroup") / group.removeprefix("/") / "cgroup.events", 256)
@@ -51,9 +60,9 @@ def clean(unit: str, nonce: str, *, launcher_settled: bool) -> dict:
             events = "populated 0\n"
         if [line for line in events.splitlines() if line.startswith("populated ")] != ["populated 0"]:
             raise SafetyError("replay scope still has processes")
-    return {"unit": unit, "empty": True, "unit_absent": False,
+    return {"unit": unit, "empty": True, "unit_absent": absent_after_stop,
             "verified": True, "scope_failed": failed, "scope_result": result,
-            "launcher_settled": launcher_settled}
+            "launcher_settled": launcher_settled, "stop_returncode": code}
 
 
 def inside(args: argparse.Namespace) -> int:

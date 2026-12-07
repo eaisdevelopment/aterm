@@ -271,3 +271,28 @@ def test_startup_diagnostics_fence_identity_and_omit_arguments_environment_and_n
         assert reads == ['status', 'wchan']
         assert result['process'] == {'State': 'S (sleeping)', 'Threads': '2',
                                       'VmRSS': '128 kB', 'wchan': 'poll_schedule_timeout'}
+
+
+@pytest.mark.parametrize('case', ['settled-gone', 'unsettled-gone', 'still-active', 'still-populated', 'prior-oom'])
+def test_stop_gc_race_requires_settled_absence_and_empty_old_group_without_losing_failure(replay, monkeypatch, case):
+    module = scope_module()
+    before = {'Id': SCOPE, 'LoadState': 'loaded', 'ActiveState': 'active', 'Result': 'success',
+              'Transient': 'yes', 'Description': 'ATerm core replay ' + NONCE,
+              'Slice': 'aterm-replay.slice', 'ControlGroup': '/user.slice/aterm-replay.slice/' + SCOPE}
+    if case == 'prior-oom':
+        before.update(ActiveState='failed', Result='oom-kill')
+    after = {'Id': SCOPE, 'LoadState': 'not-found', 'ActiveState': 'inactive', 'ControlGroup': ''}
+    if case == 'still-active':
+        after = before
+    answers = iter((before, after))
+    monkeypatch.setattr(module, 'query_unit', lambda *a, **k: next(answers))
+    monkeypatch.setattr(module, 'capture', lambda *a, **k: (1, ''))
+    monkeypatch.setattr(module, 'read_file', lambda *a, **k: 'populated 1\n' if case == 'still-populated' else 'populated 0\n')
+    if case in ('unsettled-gone', 'still-active', 'still-populated'):
+        with pytest.raises(module.SafetyError):
+            module.clean(SCOPE, NONCE, launcher_settled=case != 'unsettled-gone')
+    else:
+        receipt = module.clean(SCOPE, NONCE, launcher_settled=True)
+        assert receipt['verified'] is True and receipt['unit_absent'] is True and receipt['stop_returncode'] == 1
+        assert receipt['scope_failed'] is (case == 'prior-oom')
+        assert receipt['scope_result'] == ('oom-kill' if case == 'prior-oom' else 'success')
