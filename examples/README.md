@@ -32,7 +32,8 @@ should stay the same and elapsed time should continue. Ctrl+C, with no terminal
 selection, ends only that foreground demo program.
 
 The launcher supplies private config, data, cache, tmux and telemetry paths and
-a separate D-Bus session. It keeps the desktop's existing Wayland runtime path,
+a separate D-Bus session. It clears inherited `TMUX` and `TMUX_PANE`, so the
+demo can be started from a terminal inside the normal workspace. It keeps the desktop's existing Wayland runtime path,
 so the compositor socket stays accessible. Automatic update checks are disabled
 for the fixture; no account or provider setup is involved.
 

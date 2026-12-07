@@ -48,7 +48,7 @@ def populate(root: Path, launcher: Path) -> Path:
         projects.append(Project(id=f"p_demo_{name.lower()}", name=name, path=str(folder)))
     save_config(root / "config" / "aterm" / "config.json",
                 AppState(groups=[Group(id="g_demo", name="Demo", projects=projects)]))
-    argv = ["dbus-run-session", "--", "env",
+    argv = ["dbus-run-session", "--", "env", "-u", "TMUX", "-u", "TMUX_PANE",
             f"XDG_CONFIG_HOME={root / 'config'}", f"XDG_DATA_HOME={root / 'data'}",
             f"XDG_CACHE_HOME={root / 'cache'}", f"TMUX_TMPDIR={root / 'tmux'}",
             f"ATERM_TELEMETRY_RUNTIME={root / 'runtime'}", "ATERM_DISABLE_UPDATE_CHECK=1",
