@@ -92,6 +92,34 @@ Proposed acceptance checks for implementation:
 - Existing files, open views and running terminal sessions remain intact.
 - Verify the real folder context menu and creation flow on X11 and native Wayland.
 
+### BL-D24 · Copy files and folders between projects
+
+**Status:** Backlog; no release assigned. Requested by the owner on 7 December
+2026. **Owner:** Unassigned; Codex maintains the record. **Next action:** Specify
+and schedule cross-project Copy/Paste in the Files tree for a future release.
+
+Right-click a file or folder in one project's Files panel and choose **Copy**.
+Switch to another project, right-click the destination folder in its Files
+panel and choose **Paste** to create a copy there. The pending copy survives
+switching projects. Copying a folder includes its contents and subfolders;
+the source remains unchanged. This is file-content copying, distinct from
+BL-D13's existing path-copy actions.
+
+Proposed acceptance checks for implementation:
+
+- Copy a file in project A, switch to project B and paste into the clicked
+  destination folder; preserve its name and bytes and refresh the target tree.
+- Copy a populated folder, including nested folders and empty files, across
+  projects without modifying its source.
+- Preserve the pending source selection across project switches; Paste must
+  target the clicked folder, regardless of the currently selected tree row.
+- Handle name collisions explicitly without silently overwriting existing
+  destination files. Report permission errors, disappeared sources and partial
+  failures without truncating existing data.
+- Refuse copying a folder into itself or one of its descendants. Define symlink
+  handling and unsupported source types before implementation.
+- Verify Copy/Paste menus and cross-project behavior on X11 and native Wayland.
+
 ## Deferred, proposed by the plan
 
 The table records both decided proposals and proposals with open evidence gates under D-13(b).

@@ -43,9 +43,10 @@ The owner assigned the completed feature work to ATerm 1.2.0 on 5 December 2026 
 ## New owner requests after the reviewed release inventory
 
 The historical 40-item release reconciliation remains unchanged. The following
-new request brings the recorded backlog to 41 distinct items; it is not an active
-acceptance requirement for the frozen candidate.
+two new requests bring the recorded backlog to 42 distinct items; neither is an
+active acceptance requirement for the frozen candidate.
 
 | ID | Owner | Status | Evidence and next action |
 | --- | --- | --- | --- |
 | BL-D23 | Unassigned; Codex records scope | Backlog; no release assigned | Owner request, 7 December 2026: folder context-menu actions **Add new folder** and **Add new file**, creating a child directory or empty file. [Scope and proposed acceptance](backlog.md#bl-d23--create-folders-and-empty-files-from-the-files-tree). Next: draft and schedule future implementation; preserve existing paths on collisions and failures. |
+| BL-D24 | Unassigned; Codex records scope | Backlog; no release assigned | Owner request, 7 December 2026: **Copy** a file/folder in one project, switch projects and **Paste** into the destination folder in its Files tree. [Scope and proposed acceptance](backlog.md#bl-d24--copy-files-and-folders-between-projects). Next: specify copy retention, recursive folders, collisions and errors; schedule future implementation. |
