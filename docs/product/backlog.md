@@ -66,6 +66,60 @@ Where the owner stated no gate, the gate shown is the plan's proposal for confir
 | BL-D12 | Wrap long lines to the available width and preserve the original text and line breaks. | Viewer soft wrap is integrated in [PR #168](https://github.com/eaisdevelopment/aterm/pull/168) and shipped in 1.2.0. | Reopen terminal wrapping with a dated case and a design preserving terminal geometry and history. | None |
 | BL-D14 | Add a right panel that spans the same height as the existing left panel. Split it into two equal-height sections, with an embedded terminal named **Supervisor** above and ATerm system state and event statistics below. | Owner moved Supervisor and the resource monitor to a later release on 5 December 2026. No release assigned. | Its own spec and a D-13 decision | None |
 
+## Owner additions on 7 December 2026
+
+### BL-D23 · Create folders and empty files from the Files tree
+
+**Status:** Backlog; no release assigned. Requested by the owner on 7 December
+2026. This addition does not change the frozen current release candidate.
+**Owner:** Unassigned; Codex maintains the backlog record. **Next action:** Draft
+and schedule the Files-pane creation behavior for a future release.
+
+Right-clicking a folder in the Files tree should offer **Add new folder** and
+**Add new file**. Each action asks for a name and creates the new item directly
+inside the clicked folder. A new file must be empty (zero bytes).
+
+Proposed acceptance checks for implementation:
+
+- Both actions target the clicked folder, including a nested folder, regardless
+  of the currently selected tree row.
+- Confirming a valid name creates exactly one directory or zero-byte file, and
+  the tree refreshes to show it.
+- Cancel creates nothing. Empty names, `.`/`..`, and names containing path
+  separators are rejected; valid spaces and Unicode names are preserved.
+- An existing file or directory is never overwritten. A name collision, missing
+  parent or permission failure produces a useful error without partial changes.
+- Existing files, open views and running terminal sessions remain intact.
+- Verify the real folder context menu and creation flow on X11 and native Wayland.
+
+### BL-D24 · Copy files and folders between projects
+
+**Status:** Backlog; no release assigned. Requested by the owner on 7 December
+2026. **Owner:** Unassigned; Codex maintains the record. **Next action:** Specify
+and schedule cross-project Copy/Paste in the Files tree for a future release.
+
+Right-click a file or folder in one project's Files panel and choose **Copy**.
+Switch to another project, right-click the destination folder in its Files
+panel and choose **Paste** to create a copy there. The pending copy survives
+switching projects. Copying a folder includes its contents and subfolders;
+the source remains unchanged. This is file-content copying, distinct from
+BL-D13's existing path-copy actions.
+
+Proposed acceptance checks for implementation:
+
+- Copy a file in project A, switch to project B and paste into the clicked
+  destination folder; preserve its name and bytes and refresh the target tree.
+- Copy a populated folder, including nested folders and empty files, across
+  projects without modifying its source.
+- Preserve the pending source selection across project switches; Paste must
+  target the clicked folder, regardless of the currently selected tree row.
+- Handle name collisions explicitly without silently overwriting existing
+  destination files. Report permission errors, disappeared sources and partial
+  failures without truncating existing data.
+- Refuse copying a folder into itself or one of its descendants. Define symlink
+  handling and unsupported source types before implementation.
+- Verify Copy/Paste menus and cross-project behavior on X11 and native Wayland.
+
 ## Deferred, proposed by the plan
 
 The table records both decided proposals and proposals with open evidence gates under D-13(b).

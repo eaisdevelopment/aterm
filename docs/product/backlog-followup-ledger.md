@@ -39,3 +39,14 @@ The owner assigned the completed feature work to ATerm 1.2.0 on 5 December 2026 
 | BL-R5 | Claude | Rejected | [Owner disposition](backlog.md#rejected-refused-categories) retains the viewer's conflict choices in [spec 003](../../specs/003-file-editing/spec.md). |
 | BL-R6 | DeepSeek | Rejected | [D-03](delivery-ledger.md#owner-decisions) chooses **Save Current Layout and Load** as the durable return path. |
 | BL-X1 | Codex | Superseded | [Spec 010](../../specs/010-terminal-ownership/spec.md) and [D-07](delivery-ledger.md#owner-decisions) replace the visible hierarchy while retaining owned live sessions outside the layout. |
+
+## New owner requests after the reviewed release inventory
+
+The historical 40-item release reconciliation remains unchanged. The following
+two new requests bring the recorded backlog to 42 distinct items; neither is an
+active acceptance requirement for the frozen candidate.
+
+| ID | Owner | Status | Evidence and next action |
+| --- | --- | --- | --- |
+| BL-D23 | Unassigned; Codex records scope | Backlog; no release assigned | Owner request, 7 December 2026: folder context-menu actions **Add new folder** and **Add new file**, creating a child directory or empty file. [Scope and proposed acceptance](backlog.md#bl-d23--create-folders-and-empty-files-from-the-files-tree). Next: draft and schedule future implementation; preserve existing paths on collisions and failures. |
+| BL-D24 | Unassigned; Codex records scope | Backlog; no release assigned | Owner request, 7 December 2026: **Copy** a file/folder in one project, switch projects and **Paste** into the destination folder in its Files tree. [Scope and proposed acceptance](backlog.md#bl-d24--copy-files-and-folders-between-projects). Next: specify copy retention, recursive folders, collisions and errors; schedule future implementation. |

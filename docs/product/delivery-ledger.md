@@ -1,5 +1,59 @@
 # ATerm delivery ledger
 
+## ATerm 1.3.0 — core release
+
+Published at **2026-12-07T16:38:17Z**, release ID `472593272`. All six assets
+were downloaded without authentication and matched the frozen checksums. The
+authorized About description and 1.2 installation addition were read back
+exactly; all five 1.2 assets remain unchanged. The tag-triggered package, tests,
+launch, native Wayland, mutation and draft jobs passed. `stable` remains
+`b6ab9d17711b4870f40b42bfc5917b231e114e01`.
+
+Product source is `25e49e1ddbd3dba304d7df7c7c689a2bb0cf46db`, annotated tag
+`v1.3.0`. The source integration merged through the protected main checks in
+[PR #180](https://github.com/eaisdevelopment/aterm/pull/180). Documentation-only
+closeout commits follow separately and do not move the source tag.
+
+This release adds independent optional **TEL-01–TEL-03 local application
+telemetry for Supervisor consumers** and bounded BACKSTAFF test/incident tools.
+Ordinary terminal/editor/layout use needs no service or provider account. The
+Unix API reports app health, verified attributable resources, freshness,
+observed session/pane events and restart gaps; it rejects another UID before
+request bytes and submits no terminal input. The full Supervisor panel, host
+resource UI and automatic prompts remain deferred.
+
+AgentMonitor/provider account, balance/quota, billing/reporting/forecasting,
+related alerts/linkage and browser companion work is deferred to a separate,
+unassigned release. This supersedes the historical proposed AgentMonitor 1.3
+assignment recorded below without erasing that history or its source/evidence.
+BL-D23 Files-tree creation and BL-D24 cross-project Copy/Paste are also future
+unassigned backlog requests, not implemented here. All 40 historical backlog
+entries plus these two additions remain recorded; unrelated PR closures,
+public `.deb` distribution and moving `stable` remain separate decisions.
+
+Fresh final-source hosted CI passed all three jobs, including 1,540 tests per
+display with no skips; the rebuilt source archive passed 16 actual mapped
+installed upgrade/restart/rollback phases across X11/native Wayland and pinned
+1.2.0/1.0.0, four reached installer fault/retries, Unix/TEL lifecycle and bounded
+cleanup. Same pane/foreground births survived with zero foreground input. GUI
+restart correctly creates a new attached client. Wider 70-job, ten functional
+computer-use and two 300-second results retain their actual 7ef source SHA and
+are inherited through independently verified byte-identical runtime trees.
+Fresh supplementary overhead windows at final source were only 20 seconds.
+
+The original strict catalogue remains **156 Pass / 16 Not run / 0 Fail**;
+ten original human-study and six authenticated-agent pairs were not performed
+by those methods. Separate owner-directed computer use completed ten functional
+UI checks. No human study/signature, empirical agent result or fully green
+strict gate is claimed. The owner approved publication with these boundaries;
+no deferred sign-in setup or repeated owner UI testing is requested.
+
+[Release](https://github.com/eaisdevelopment/aterm/releases/tag/v1.3.0) ·
+[Acceptance report](https://github.com/eaisdevelopment/aterm/releases/download/v1.3.0/acceptance-report.md) ·
+[Checksums](https://github.com/eaisdevelopment/aterm/releases/download/v1.3.0/SHA256SUMS) ·
+[Source provenance and closeout](plan/core-release-1.3.0-closeout.md) ·
+[Active delivery results](plan/non-provider-delivery.md)
+
 ## ATerm 1.2.0
 
 The owner approved publication and the recorded X11 and native Wayland

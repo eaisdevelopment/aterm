@@ -19,45 +19,78 @@ separate deferrals. This amendment supersedes the provider-first sequence in
 the original 1.3 plan; it does not authorize publication or assign the deferred
 provider stream a new release number.
 
-## Active work and distribution
+## Core release delivery checkpoint — 7 December 2026
 
-Codex owns integration and release QA. Give each implementation surface one
-writer in a separate worktree and use an independent reviewer. If an external
-agent is unavailable, retain Codex ownership rather than waiting for it.
+The owner approved publication of the concrete core candidate and its six
+assets. Source PR [#180](https://github.com/eaisdevelopment/aterm/pull/180)
+merged with all required checks; annotated `v1.3.0` targets exact source
+`25e49e1ddbd3dba304d7df7c7c689a2bb0cf46db`. Main's integration merge is
+`4cdd8c51aaca563e5028bb17addb4580c95ac91c`, with the identical tree.
+The release was published at **2026-12-07T16:38:17Z**; all six public assets
+were anonymously downloaded and verified. About and 1.2 text match, the previous
+five 1.2 assets are preserved, and stable is unchanged. Documentation-only
+closeout does not change the tag. Exact readback is `publication-verification.json`
+under the evidence root below.
 
-| Work | Lead / reviewer | Established evidence | Remaining action and completion criterion |
-| --- | --- | --- | --- |
-| CORE-TEL · Independent application telemetry candidate | Codex / independent telemetry reviewer | Contract, collector, private app registration, Unix consumer and standalone installer implemented; real X11/Wayland component lifecycle, restart gap, authorization and zero-input checks passed. Separate 300-second idle and 48-session measurements passed. | Extract TEL-only changes onto fresh main. Exclude provider menus, clients, runtime, credentials and bundles. Review minimal app hooks and install a candidate that works with no provider component present. |
-| REL-BACKSTAFF · Prevent test workloads sharing agent/pane fate | Codex / runtime reviewer; DeepSeek incident report retained | Historical global OOM and containing pane-scope teardown established. A disposable bounded scope proved workload isolation. | Audit current runners; add or enforce a reusable bounded test runner outside operator/agent panes and safe incident-evidence tools. Verify scope placement and limits with disposable probes. Exact allocating test and BACKSTAFF terminal linkage remain unknown; no host OOM reproduction or live-pane changes. Product diagnostics UI and recovery actions retain their own decisions. |
-| REL-QA · Freeze and verify the remaining application candidate | Codex / independent display and lifecycle reviewer | Published 1.2.0 baseline and component proofs retained. Whole-application candidate not frozen or accepted. | Freeze one SHA and artifact set; run applicable 1.2 regressions and TEL acceptance on X11 and native Wayland, telemetry absent/offline/restart, same-pane application upgrade/restart/rollback to pinned 1.2.0, installer safety and checksums. Record every active row's actual result. |
-| DOC-12 / release documentation | Codex / documentation reviewer | Versioned 1.2 install/upgrade/rollback documentation shipped. Concrete GitHub installation addition prepared. | Verify commands against the candidate, update installation/upgrade/rollback and telemetry instructions and release description. Public GitHub text has not been updated by the prepared draft. Prepare reviewable public changes before publication. |
-| BACKLOG / PR closeout | Codex / independent inventory reviewer | Forty backlog records and 45 PR dispositions recorded. Fresh 7 December read confirms all 45 PR heads unchanged and remote main still `7afdd9745e10dc152cf2d77f07c33cbe4b8f68be`. | Distinguish shipped/duplicate/deferred/evidence-needed rows, retain owners and next actions, and prepare authorized closeout. Do not treat a recorded disposition as a closed remote PR. |
-| BL-D6 font/zoom and BL-D8 project folder | UI lead / Codex | Evidence-needed gates remain. | Prepare the specific readability/layout and running-shell/view/config consequences needed for a decision. Do not silently promote either proposal to approved implementation. |
+Source archive SHA-256:
+`4558f7d140d6b5628eaae4c7ce8c0867357df63d8e7a73aa6d759c97d856a1b5`.
+Exact assets, raw receipts, authorization and verification records are under
+`/media/dev/14tb/Nextcloud/Code/worktrees/aterm-runtime-payload-artifacts/core-release-2026-12-07/`;
+final assets use `release-assets-25e49e1/`.
+[Closeout and provenance](core-release-1.3.0-closeout.md) distinguishes direct
+execution from unchanged-runtime inheritance.
 
-## Active candidate acceptance
+Final source differs from `7efbc4da7c89c6645c6f8db635a7ade2e3b80ebf` only in
+two CI acceptance helpers that now allocate private telemetry runtimes. Guard,
+application, launcher, installer, packaging, scripts and workflow blobs are
+identical. Old logs/screenshots retain their actual source SHAs.
 
-These checks supplement the retained 1.2 regression baseline. They do not
-change the meaning of the original provider F/G catalogue.
+| Work | Owner and independent review | Result and retained boundary |
+| --- | --- | --- |
+| CORE-TEL / TEL-01–TEL-03 | Codex / telemetry reviewers | TEL-only source and actual owned Unix service/consumer passed health, events, verified process attribution, freshness/stale/offline/reconnect, restart gap and foreign-UID rejection. No provider code, bundle, credential or terminal input. |
+| REL-BACKSTAFF | Codex / runtime reviewer; DeepSeek incident evidence preserved | Actual finite resource runner proved isolated success/failure/deadline cleanup and parent preservation; safe incident tools retain attribution uncertainty. No host OOM reproduction or live-session changes. Product diagnostics/recovery UI remains separately gated. |
+| REL-QA | Codex / independent source, display, lifecycle and UI reviewers | Fresh hosted final-source CI: 1,540 tests per X11/native Wayland backend, no skips, actual mapped/reconnect/schema/lint. Fresh exact archive: 16 mapped installed/upgrade/restart/rollback phases across 1.2.0/1.0.0 baselines, four reached fault/retries, same panes/processes, zero input. |
+| Wider integrated evidence | Codex / independent receipt review | Actual 7ef execution supplies 70 replay jobs, detailed spec 016 native/process proof, ten owner-directed functional computer-use checks and two 300-second telemetry measurements. Final runtime is byte-identical; inheritance is explicit, not a new execution claim. Fresh final-archive smoke windows are 20 seconds only. |
+| Documentation / public release | Codex / source and document reviewers | Commands, source marker/modes, checksums, upgrade/rollback, optional service, notices and six assets verified. Owner-authorized release published and public assets/notes/About/1.2 text verified. Frozen QA assets retain their prepublication A7 snapshot; current A7 completion is recorded here. No new approval or UI-test handback is requested. |
+| Backlog / PR reconciliation | Codex / independent inventory reviewer | All 40 historical backlog IDs and 45 historical PR heads/dispositions retain owners and next actions. New BL-D23/24 make 42 backlog items, future unassigned; neither implemented in this release. Source PR180 and the documentation closeout PR are tracked separately. Unrelated PRs remain open. |
+| BL-D6 / BL-D8 | UI evidence lead / Codex | Decision evidence packet integrated; dated readability/project-folder usability evidence remains required before implementation. Evidence-needed status is preserved. |
 
-- [ ] A0: Fresh baseline pinned and clean TEL-only source reviewed; no provider dependency or provider UI shipped in this candidate.
-- [ ] A1: Normal terminals, editing, layouts and navigation work with telemetry absent, disabled and offline on both displays.
-- [ ] A2: Installed service and actual Unix consumer prove app health, attributable CPU/memory, pane/session events, freshness, unauthorized-read rejection and restart recovery; zero terminal input.
-- [ ] A3: Installer/upgrade/stop/removal and interrupted recovery preserve user data and exact live pane/process/client identities; resource limits remain effective.
-- [ ] A4: Whole-application install/restart and rollback to v1.2.0 preserve the same pane and foreground process on X11 and native Wayland.
-- [ ] A5: Bounded test runner and safe diagnostics verified without using owner sessions or reproducing host OOM.
-- [ ] A6: Artifact hashes, installation/upgrade/rollback docs, acceptance record, notices, backlog and PR dispositions match the exact candidate.
-- [ ] A7: Owner reviews the concrete candidate/results and decides publication. Public `.deb` distribution and moving `stable` remain separate decisions; verify any authorized publication.
+## Active acceptance and honest catalogue limits
 
-All active final-candidate checks above are **Not run** as of this amendment.
-Development component passes remain evidence for integration, not a claim that
-the whole application is release-ready. The next action is CORE-TEL and
-REL-BACKSTAFF, followed by exact-candidate QA and documentation/closeout.
+These are the owner-approved non-provider delivery checks. Original provider
+parity and human/agent study catalogues retain their own conditions.
+
+- [x] A0 — Pass: fresh baseline, final source/export identity and TEL-only scope reviewed.
+- [x] A1 — Pass: normal terminals, editing, layouts and navigation with TEL absent/disabled/offline; both displays and completed owner-directed functional UI checks.
+- [x] A2 — Pass: installed service/actual Unix consumer, app health, attributable resources/events, freshness/restart/unauthorized-read rejection and zero terminal input.
+- [x] A3 — Pass: installer/upgrade/stop/removal and four reached interrupted fault/retry checks preserve user data and pane/process/client identity; finite service bounds.
+- [x] A4 — Pass: actual whole-app install/upgrade/restart/rollback to pinned 1.2.0 on X11/native Wayland, same pane/foreground process. GUI restart attaches a new client; it does not preserve a destroyed GUI client.
+- [x] A5 — Pass: separate bounded test runner and safe diagnostics; no owner pane or host OOM probe.
+- [x] A6 — Pass: source/hash/docs/notices/acceptance plus all historical backlog and PR dispositions reconciled; new requests remain future work.
+- [x] A7 — Pass: owner-authorized publication completed and verified at 2026-12-07T16:38:47.966641+00:00. Protected source integration, annotated tag target, six anonymous public downloads/checksums, About and 1.2 text match. `.deb`, stable movement and unrelated PR closure remain separate decisions.
+
+The original 172 row/display catalogue remains **156 Pass / 16 Not run / 0 Fail /
+0 stale**, and its unmodified strict gate exits 1. Ten original human-study
+pairs and six authenticated-agent pairs were not performed by those methods.
+Separate owner-directed computer use completed **10 functional Pass / 0 Fail**;
+there is no pending request for an owner/tester to repeat those checks. No
+human participant, owner signature, empirical agent compatibility result or
+fully green strict catalogue is invented. The owner approved this disclosed
+core release scope. No deferred provider sign-in/setup is required.
 
 ## Preserved references
 
-- [Execution and all backlog assignments](1.3.0-execution-and-backlog.md)
-- [Readiness and development evidence](core-release-readiness.md)
-- [Exact PR dispositions](1.3.0-pr-reconciliation.md)
+- [Release closeout and evidence methods](core-release-1.3.0-closeout.md)
+- [Execution and all 40 historical backlog assignments](1.3.0-execution-and-backlog.md)
+- [All 45 historical PR dispositions](1.3.0-pr-reconciliation.md)
+- [Current backlog, including BL-D23/24](../backlog.md)
+- [Follow-up ledger](../backlog-followup-ledger.md)
+- [BL-D6/BL-D8 evidence packet](core-ui-evidence-gates.md)
 - [BACKSTAFF findings and attribution limits](REL-BACKSTAFF-evidence.md)
 - [Telemetry contract](../../../specs/017-application-monitoring/supervisor-telemetry.md)
-- Deferred provider catalogue and development code: preserved on `codex/kt08-quota-reader` at `e25581336ceaa33251c5b018b63ff00bbc1f76f7`; not included in the active runtime.
+- [Published release instructions](../../releases/v1.3.0.md)
+
+Deferred provider code and evidence remain on their original branches, including
+`codex/kt08-quota-reader`; they are not shipped by this core release. The full
+Supervisor panel, host resource UI, prompts, public Debian distribution and
+stable movement remain separately deferred or decision-gated.
