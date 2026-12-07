@@ -1,18 +1,26 @@
 #!/usr/bin/env bash
-# Build the release notes, exact source archive and checksum for a checked-out tag.
+# Build exact source/checksums for a checked-out tag or an untagged review candidate.
 set -euo pipefail
 
 fail() { printf '%s\n' "$*" >&2; exit 1; }
-[[ $# -eq 2 ]] || fail "usage: $0 TAG OUTPUT_DIRECTORY"
-tag=$1 output=$2
+candidate=0
+if [[ $# -eq 3 && "$1" == --candidate ]]; then
+    candidate=1
+    tag="v$2" output=$3
+else
+    [[ $# -eq 2 ]] || fail "usage: $0 TAG OUTPUT_DIRECTORY | --candidate VERSION OUTPUT_DIRECTORY"
+    tag=$1 output=$2
+fi
 [[ "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] ||
     fail "Invalid release tag $tag"
 version=${tag#v}
 cd -- "$(git rev-parse --show-toplevel)"
-commit=$(git rev-parse --verify "refs/tags/$tag^{commit}") ||
-    fail "Tag $tag does not identify a commit"
-[[ "$commit" == "$(git rev-parse HEAD)" ]] ||
-    fail "Tag $tag does not match the checked-out commit"
+commit=$(git rev-parse HEAD)
+if [[ "$candidate" -eq 0 ]]; then
+    tagged=$(git rev-parse --verify "refs/tags/$tag^{commit}") ||
+        fail "Tag $tag does not identify a commit"
+    [[ "$tagged" == "$commit" ]] || fail "Tag $tag does not match the checked-out commit"
+fi
 
 declared=$(git show "$commit:aterm/__init__.py" | sed -n 's/^__version__ = "\(.*\)"$/\1/p')
 [[ "$declared" == "$version" ]] ||
@@ -30,7 +38,9 @@ notes=$(git show "$commit:CHANGELOG.md" | awk -v heading="## [$version]" '
 
 mkdir -p -- "$output"
 prefix="aterm-$version"
-git -c tar.umask=0022 archive --format=tar --prefix="$prefix/" "$commit" | gzip -n > "$output/$prefix.tar.gz"
+printf -v version_marker '%s\n%s\n' "$version" "$commit"
+git -c tar.umask=0022 archive --format=tar --prefix="$prefix/" \
+    --add-virtual-file="$prefix/_version.txt:$version_marker" "$commit" | gzip -n > "$output/$prefix.tar.gz"
 printf '%s\n' "$notes" > "$output/release-notes.md"
 (
     cd -- "$output"
