@@ -41,6 +41,101 @@ JOBS = ("normal-launch", "workspace", "lifecycle", "clipboard", "files", "config
         "config-recovery", "navigator", "viewer-navigation", "containment")
 MANUAL_IDS = {"C-01", "C-02", "C-03", "C-04", "008/SC-005", "B4", "D8", "008/SC-002", "016/SC-005", "016/SC-006"}
 EXTRAS = ("sway", "wtype", "grim", "x11-utils", "vim", "htop", "mc")
+TEARDOWN_PIN = "b6ab9d17711b4870f40b42bfc5917b231e114e01"
+TEARDOWN_BASELINE = "/home/core-regression/teardown-v1.0.0"
+TEARDOWN_OUTPUT = "/opt/aterm-core-evidence/teardown"
+TEARDOWN_CODE = ("tests/acceptance/core_teardown_comparison_live.py",
+                 *("tests/acceptance/core_replay/" + name for name in ("common.py", "safety.py", "scope.py")))
+TEARDOWN_EXITS = {"success": 0, "failure": 7, "cancel": 143, "timeout": 143}
+
+# This fixed preparation code runs as UID 12345 in the same verified SYSTEM
+# service as the comparison parent. It never runs in an inner scope or host.
+TEARDOWN_WORKER = r'''"""Prepare pinned supporting evidence only inside the private replay service."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import resource
+import stat
+import subprocess
+import sys
+import tarfile
+
+source = Path("/home/core-regression/source")
+baseline = Path("/home/core-regression/teardown-v1.0.0")
+output = Path("/opt/aterm-core-evidence/teardown")
+pin = "b6ab9d17711b4870f40b42bfc5917b231e114e01"
+nonce, revision, version, encoded = sys.argv[1:]
+expected = json.loads(encoded)
+required = {"tests/acceptance/core_teardown_comparison_live.py", *("tests/acceptance/core_replay/" + name for name in ("common.py", "safety.py", "scope.py"))}
+if set(expected) != required:
+    raise SystemExit("unexpected comparison code inventory")
+observed_blobs = {}
+for relative, checksum in expected.items():
+    path = source / relative
+    details = path.lstat()
+    if not stat.S_ISREG(details.st_mode) or path.resolve() != path or details.st_size > 1024**2:
+        raise SystemExit("unsafe comparison source")
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != checksum:
+        raise SystemExit("comparison source differs from reviewed frozen bytes")
+    observed_blobs[relative] = hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
+sys.path.insert(0, str(source / "tests/acceptance/core_replay"))
+from common import check_checkout, fixture_guard, git
+proof = fixture_guard(nonce, revision)
+check_checkout(source, revision, version)
+for relative, blob in observed_blobs.items():
+    if git(source, "rev-parse", revision + ":" + relative) != blob:
+        raise SystemExit("comparison source differs from candidate Git tree")
+if git(source, "rev-parse", "refs/tags/v1.0.0^{commit}") != pin:
+    raise SystemExit("baseline release tag differs from immutable pin")
+if baseline.exists() or baseline.is_symlink() or output.exists() or output.is_symlink():
+    raise SystemExit("comparison requires fresh private fixture output")
+output.mkdir(mode=0o700)
+baseline.mkdir(mode=0o700)
+environment = {"PATH":"/usr/bin:/bin", "LANG":"C", "HOME":"/nonexistent/core-replay",
+    "GIT_CONFIG_NOSYSTEM":"1", "GIT_CONFIG_GLOBAL":"/dev/null", "GIT_TERMINAL_PROMPT":"0", "GIT_NO_LAZY_FETCH":"1"}
+archive = output / "baseline-source.tar"
+def archive_limit():
+    resource.setrlimit(resource.RLIMIT_FSIZE, (64 * 1024**2, 64 * 1024**2))
+with archive.open("xb") as stream:
+    subprocess.run(["/usr/bin/git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
+        "-c", "safe.directory=" + str(source), "-c", "tar.umask=0022", "-C", str(source),
+        "archive", "--format=tar", pin], env=environment, stdin=subprocess.DEVNULL,
+        stdout=stream, stderr=subprocess.DEVNULL, timeout=30, check=True, preexec_fn=archive_limit)
+with tarfile.open(archive) as packed:
+    members = packed.getmembers()
+    if len(members) > 20000 or sum(member.size for member in members) > 64 * 1024**2:
+        raise SystemExit("pinned baseline archive outside fixture bound")
+    packed.extractall(baseline, filter="data")
+marker = "1.0.0\n" + pin + "\n"
+with (baseline / "_version.txt").open("x") as stream:
+    stream.write(marker)
+archive.unlink()
+blobs = {}
+for line in git(source, "ls-tree", "-r", pin, "--", "aterm").splitlines():
+    header, relative = line.split("\t", 1)
+    mode, kind, checksum = header.split()
+    if mode not in ("100644", "100755") or kind != "blob":
+        raise SystemExit("unsupported baseline package inventory")
+    blobs[relative] = checksum
+receipt = {"format":1,"candidate":revision,"package_version":version,"nonce":nonce,"source":str(source),
+    "code_sha256":expected,"fixture":proof,"supporting_process_only":True,"rows_promoted":False,
+    "baseline":{"revision":pin,"version":"1.0.0","source":str(baseline),"package_blobs":blobs,
+        "marker_sha256":hashlib.sha256(marker.encode()).hexdigest()}}
+with (output / "inputs.json").open("x") as stream:
+    json.dump(receipt, stream, sort_keys=True)
+    stream.write("\n")
+# All comparison/log children inherit a finite per-file output bound. The fixed
+# source exporter above has its separate finite archive bound.
+resource.setrlimit(resource.RLIMIT_FSIZE, (8 * 1024**2, 8 * 1024**2))
+os.execve("/usr/bin/python3", ["/usr/bin/python3", "-I", str(source / "tests/acceptance/core_teardown_comparison_live.py"),
+    "run", "--candidate", str(source), "--sha", revision, "--version", version,
+    "--baseline", str(baseline), "--nonce", nonce, "--output", str(output / "results")],
+    {"PATH":"/usr/bin:/bin","LANG":"C.UTF-8","HOME":"/home/core-regression",
+     "XDG_RUNTIME_DIR":"/run/user/12345","DBUS_SESSION_BUS_ADDRESS":"unix:path=/run/user/12345/bus",
+     "PYTHONDONTWRITEBYTECODE":"1"})
+'''
 
 # Fixed worker bytes, copied as data then run only in our bounded private root
 # service. Importing the frozen preparation helper defines functions only.
@@ -115,7 +210,7 @@ def root_setup(mode: str, nonce: str, revision: str) -> list[str]:
             "--", "/usr/bin/python3", "-I", safe.FIXTURE + "/replay_setup.py", mode, nonce, revision]
 
 
-def replay_command(nonce: str, arguments: list[str]) -> list[str]:
+def replay_command(nonce: str, arguments: list[str], *, script: str = SCRIPT) -> list[str]:
     return ["systemd-run", "--system", "--wait", "--pipe", "--collect", "--quiet", "--no-ask-password",
             "--expand-environment=no", "--unit=aterm-core-replay-" + nonce + ".service",
             "--description=ATerm core replay " + nonce, "--property=Type=exec",
@@ -125,7 +220,7 @@ def replay_command(nonce: str, arguments: list[str]) -> list[str]:
             "--property=OOMPolicy=kill", "--property=SendSIGKILL=yes", "--property=UMask=0077",
             "--setenv=HOME=/home/core-regression", "--setenv=XDG_RUNTIME_DIR=/run/user/12345",
             "--setenv=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/12345/bus", "--setenv=PYTHONDONTWRITEBYTECODE=1",
-            "--", "/usr/bin/python3", "-I", SCRIPT, *arguments]
+            "--", "/usr/bin/python3", "-I", script, *arguments]
 
 
 def bounded_json(path: Path, maximum: int = 4 * 1024**2):
@@ -178,6 +273,187 @@ def artifact_hash(path: Path) -> str:
 def capture_file_limit() -> None:
     """Bound a Docker client's captured response on disk before any host allocation."""
     resource.setrlimit(resource.RLIMIT_FSIZE, (2 * 1024**2, 2 * 1024**2))
+
+
+def teardown_log_limit() -> None:
+    """Cap the optional Docker client's streamed log independently of container caps."""
+    resource.setrlimit(resource.RLIMIT_FSIZE, (8 * 1024**2, 8 * 1024**2))
+
+
+def teardown_records(path: Path) -> list[dict]:
+    artifact_hash(path)
+    if path.stat().st_size > 8 * 1024**2:
+        raise safe.FixtureError("comparison log exceeds its bound")
+    result = [json.loads(line) for line in path.read_text().splitlines() if line.startswith("{")]
+    if any(not isinstance(value, dict) for value in result):
+        raise safe.FixtureError("comparison log has a non-object record")
+    return result
+
+
+def teardown_scope(proof: dict, nonce: str, revision: str, *, inner: bool) -> str:
+    if (not isinstance(proof, dict) or proof.get("uid") != 12345 or proof.get("nonce") != nonce
+            or proof.get("candidate") != revision or proof.get("external_network") != "disconnected"):
+        raise safe.FixtureError("comparison scope fixture identity differs")
+    unit, group = proof.get("unit"), proof.get("cgroup")
+    pattern = r"aterm-accept-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.scope"
+    if (not isinstance(unit, str) or (not re.fullmatch(pattern, unit) if inner
+            else unit != "aterm-core-replay-" + nonce + ".service") or not isinstance(group, str)):
+        raise safe.FixtureError("comparison scope unit differs")
+    path = Path(group)
+    if (not path.is_absolute() or str(path) != group or ".." in path.parts or path.name != unit
+            or "init.scope" in path.parts or any("spawn-" in part for part in path.parts)
+            or (inner and path.parent.name != "aterm-replay.slice")):
+        raise safe.FixtureError("comparison cgroup placement differs")
+    limits = proof.get("kernel_limits")
+    if not isinstance(limits, dict):
+        raise safe.FixtureError("comparison kernel bounds are absent")
+    for name, maximum in (("memory.max", (1536 if inner else 1792) * 1024**2),
+                          ("pids.max", 384 if inner else 448)):
+        if type(limits.get(name)) is not int or not 0 < limits[name] <= maximum:
+            raise safe.FixtureError("comparison kernel bounds differ")
+    return group
+
+
+def teardown_processes(values: list, group: str, *, nonempty: bool = False) -> set[tuple[int, int]]:
+    if not isinstance(values, list) or len(values) > 32 or (nonempty and not values):
+        raise safe.FixtureError("comparison process inventory is invalid")
+    identities = set()
+    for value in values:
+        if (not isinstance(value, dict) or set(value) != {"pid", "start_ticks", "cgroup"}
+                or type(value["pid"]) is not int or not 0 < value["pid"] < 2**31
+                or type(value["start_ticks"]) is not int or value["start_ticks"] <= 0
+                or value["cgroup"] != group):
+            raise safe.FixtureError("comparison process identity is invalid")
+        identities.add((value["pid"], value["start_ticks"]))
+    if len(identities) != len(values):
+        raise safe.FixtureError("duplicate comparison process identity")
+    return identities
+
+
+def copied_teardown(root: Path, nonce: str, revision: str, version: str,
+                    expected_code: dict[str, str]) -> dict:
+    """Independently validate all twelve process-only cases; never promote a row."""
+    inputs = bounded_json(root / "inputs.json", 131072)
+    summary = bounded_json(root / "results/summary.json", 131072)
+    if (not isinstance(inputs, dict) or inputs.get("format") != 1
+            or tuple(inputs.get(key) for key in ("candidate", "package_version", "nonce", "source")) != (revision, version, nonce, SOURCE)
+            or inputs.get("code_sha256") != expected_code or set(expected_code) != set(TEARDOWN_CODE)
+            or inputs.get("supporting_process_only") is not True or inputs.get("rows_promoted") is not False):
+        raise safe.FixtureError("comparison frozen input identity differs")
+    for checksum in expected_code.values():
+        if not isinstance(checksum, str) or not re.fullmatch(r"[0-9a-f]{64}", checksum):
+            raise safe.FixtureError("comparison code hash is invalid")
+    teardown_scope(inputs.get("fixture"), nonce, revision, inner=False)
+    baseline = inputs.get("baseline")
+    marker = hashlib.sha256(("1.0.0\n" + TEARDOWN_PIN + "\n").encode()).hexdigest()
+    if (not isinstance(baseline, dict) or baseline.get("revision") != TEARDOWN_PIN
+            or baseline.get("version") != "1.0.0" or baseline.get("source") != TEARDOWN_BASELINE
+            or baseline.get("marker_sha256") != marker or not isinstance(baseline.get("package_blobs"), dict)
+            or not 0 < len(baseline["package_blobs"]) <= 1000):
+        raise safe.FixtureError("comparison baseline pin or inventory differs")
+    for relative, checksum in baseline["package_blobs"].items():
+        path = Path(relative)
+        if (not relative.startswith("aterm/") or path.is_absolute() or ".." in path.parts
+                or not isinstance(checksum, str) or not re.fullmatch(r"[0-9a-f]{40}", checksum)):
+            raise safe.FixtureError("comparison baseline blob inventory is invalid")
+    if (not isinstance(summary, dict) or summary.get("candidate") != revision or summary.get("version") != version
+            or summary.get("pass") is not True or summary.get("fixture") != inputs["fixture"]
+            or summary.get("baseline") != {key: baseline[key] for key in ("revision", "version", "package_blobs")}
+            or summary.get("physical_dialog_input") != "not tested; real close controller with presentation adapter"
+            or summary.get("harness_provenance") != "new common bounded harness for both products; no historical harness claim"
+            or not isinstance(summary.get("records"), list) or len(summary["records"]) != 12):
+        raise safe.FixtureError("comparison summary identity, coverage or supporting scope differs")
+    expected = {(pin, kind, variant) for pin in (TEARDOWN_PIN, revision)
+                for kind, variants in (("product", ("direct", "wrapped")), ("harness", tuple(TEARDOWN_EXITS)))
+                for variant in variants}
+    seen, units, attempts, artifacts = set(), set(), set(), {}
+    for record in summary["records"]:
+        if not isinstance(record, dict):
+            raise safe.FixtureError("invalid comparison case")
+        pin, kind = record.get("revision"), record.get("kind")
+        variant = record.get("style" if kind == "product" else "mode")
+        if not all(isinstance(value, str) for value in (pin, kind, variant)):
+            raise safe.FixtureError("comparison case identity is invalid")
+        key = (pin, kind, variant)
+        if key not in expected or key in seen:
+            raise safe.FixtureError("missing, duplicated or unexpected comparison case")
+        seen.add(key)
+        wanted_version = "1.0.0" if pin == TEARDOWN_PIN else version
+        if (record.get("version") != wanted_version or record.get("pass") is not True
+                or record.get("outer_adjacent_preserved") is not True):
+            raise safe.FixtureError("comparison case failed or adjacent process changed")
+        state = record.get("private_state")
+        if not isinstance(state, str) or not re.fullmatch(r"/tmp/ct-[a-z0-9_]{8}", state):
+            raise safe.FixtureError("comparison case state identity differs")
+        attempt = Path(state).name
+        if attempt in attempts:
+            raise safe.FixtureError("comparison attempt reused")
+        attempts.add(attempt)
+        stem = pin[:12] + "-" + kind + "-" + variant
+        copied_record = bounded_json(root / "results" / (stem + ".json"), 131072)
+        if copied_record != record:
+            raise safe.FixtureError("comparison case differs from copied artifact")
+        log = root / "results" / (stem + ".log")
+        rows = teardown_records(log)
+        scopes = [row for row in rows if row.get("core_replay_scope") == 1 and row.get("attempt") == attempt]
+        cleanups = [row for row in rows if row.get("core_replay_cleanup") == 1 and row.get("attempt") == attempt]
+        if len(scopes) != 1 or len(cleanups) != 1 or cleanups[0] != record.get("cleanup"):
+            raise safe.FixtureError("comparison actual scope or cleanup receipt missing")
+        proof, cleanup = scopes[0], cleanups[0]
+        group = teardown_scope(proof, nonce, revision, inner=True)
+        unit = proof["unit"]
+        if unit in units or cleanup.get("unit") != unit:
+            raise safe.FixtureError("comparison scope identity reused or changed")
+        units.add(unit)
+        if (tuple(cleanup.get(name) for name in ("candidate", "version", "nonce")) != (revision, version, nonce)
+                or cleanup.get("verified") is not True or cleanup.get("empty") is not True
+                or cleanup.get("scope_failed") is not False):
+            raise safe.FixtureError("comparison cleanup is unverified or failed")
+        if cleanup.get("scope_result") != "success" and not (
+                cleanup.get("scope_result") == "unknown: unit absent" and cleanup.get("unit_absent") is True
+                and cleanup.get("launcher_settled") is True):
+            raise safe.FixtureError("comparison scope result is unknown or failed")
+        if kind == "product":
+            source = TEARDOWN_BASELINE if pin == TEARDOWN_PIN else SOURCE
+            confirmation = record.get("confirmation")
+            if (record.get("public_api") != "aterm.terminal_close.TerminalClose.start"
+                    or record.get("module") != source + "/aterm/terminal_close.py"
+                    or record.get("adjacent_preserved") is not True
+                    or type(record.get("uncertain_survivor_warning")) is not bool
+                    or record.get("scope") != {name: value for name, value in proof.items() if name not in ("core_replay_scope", "attempt")}
+                    or not isinstance(confirmation, list) or len(confirmation) != 1
+                    or not isinstance(confirmation[0], dict)
+                    or confirmation[0].get("session") != "aterm_t_" + variant or confirmation[0].get("live") is not True
+                    or type(confirmation[0].get("process_count")) is not int or confirmation[0]["process_count"] < 1):
+                raise safe.FixtureError("comparison actual public close path identity differs")
+            before = teardown_processes(record.get("processes_before"), group, nonempty=True)
+            pane = record.get("pane_before")
+            if (not isinstance(pane, dict) or set(pane) != {"server", "session", "created", "pane", "pid"}
+                    or any(type(pane[name]) is not int or pane[name] <= 0 for name in ("server", "created", "pid"))
+                    or not isinstance(pane["session"], str) or not re.fullmatch(r"\$[0-9]+", pane["session"])
+                    or not isinstance(pane["pane"], str) or not re.fullmatch(r"%[0-9]+", pane["pane"])
+                    or pane["pid"] not in {pid for pid, _started in before}):
+                raise safe.FixtureError("comparison pane identity is absent or differs")
+            survivors = teardown_processes(record.get("survivors_after_product_close"), group)
+            if not survivors <= before or (pin == revision and survivors):
+                raise safe.FixtureError("candidate survivors or unowned baseline survivors")
+            observed = [row for row in rows if row.get("check") == "016.SC005.product-close"]
+            if len(observed) != 1 or any(observed[0].get(name) != record.get(name) for name in observed[0]):
+                raise safe.FixtureError("comparison actual product observation differs")
+        else:
+            if (type(record.get("returncode")) is not int or record["returncode"] != TEARDOWN_EXITS[variant]
+                    or record.get("deadline_expired") is not (variant == "timeout")
+                    or record.get("survivors") != [] or record.get("common_new_harness") is not True
+                    or record.get("product_close_invoked") is not False):
+                raise safe.FixtureError("comparison exit mode or survivor observation differs")
+        artifacts[stem + ".log"] = artifact_hash(log)
+        artifacts[stem + ".json"] = artifact_hash(root / "results" / (stem + ".json"))
+    if seen != expected or any((root / "results").glob("*.failure.json")):
+        raise safe.FixtureError("comparison coverage incomplete or failed attempt retained")
+    return {"validated": True, "candidate": revision, "version": version, "nonce": nonce,
+            "baseline": TEARDOWN_PIN, "cases": 12, "scope": "supporting process-only comparison",
+            "per_display_acceptance": False, "rows_promoted": False, "artifacts": artifacts,
+            "summary_sha256": artifact_hash(root / "results/summary.json"), "inputs_sha256": artifact_hash(root / "inputs.json")}
 
 
 def targeted_junit(path: Path) -> None:
@@ -291,6 +567,7 @@ def copied_evidence(root: Path, nonce: str, revision: str, version: str, plan: d
 
 def execute(args: argparse.Namespace) -> int:
     backends, selected = selection(args)
+    teardown_requested = bool(getattr(args, "teardown_comparison", False))
     if (not safe.EXACT_IMAGE.fullmatch(args.image) or not safe.EXACT_SHA.fullmatch(args.revision)
             or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+.a-zA-Z0-9]*)?", args.version)):
         raise safe.FixtureError("full image/Git pins and literal package version required")
@@ -309,15 +586,18 @@ def execute(args: argparse.Namespace) -> int:
               "image": args.image, "backends": backends, "jobs": selected, "gate_requested": args.gate,
               "execution_succeeded": False, "release_ready": False, "evidence_copied": False,
               "container_removed": False, "attempted_jobs": [], "phases": [], "error": None}
+    result["teardown_comparison"] = {"requested": teardown_requested, "validated": False,
+        "supporting_process_only": True, "per_display_acceptance": False, "rows_promoted": False}
     log = (output / "controller.log").open("xb")
     previous = {}
     plan = None
+    comparison_code = {}
 
     def cancel(_signum: int, _frame: object) -> None:
         raise safe.FixtureError("private replay interrupted")
 
     def command(argv: list[str], timeout: int = 30, *, capture: bool = False, check: bool = True,
-                name: str | None = None) -> subprocess.CompletedProcess:
+                name: str | None = None, bounded_log: bool = False) -> subprocess.CompletedProcess:
         log.write((json.dumps({"command": argv, "timeout_seconds": timeout}) + "\n").encode())
         log.flush()
         stream = (output / "logs" / (name + ".log")).open("xb") if name else log
@@ -334,7 +614,8 @@ def execute(args: argparse.Namespace) -> int:
                     stream.write(completed.stdout)
             else:
                 completed = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=stream, stderr=stream,
-                                           env=environment, timeout=timeout)
+                                           env=environment, timeout=timeout,
+                                           preexec_fn=teardown_log_limit if bounded_log else None)
         finally:
             if name:
                 stream.close()
@@ -368,13 +649,14 @@ def execute(args: argparse.Namespace) -> int:
                 raise safe.FixtureError("prior replay invocation is not confirmed terminal/collected")
             time.sleep(0.2)
 
-    def invoke(name: str, arguments: list[str], *, capture: bool = False) -> subprocess.CompletedProcess:
+    def invoke(name: str, arguments: list[str], *, capture: bool = False, script: str = SCRIPT,
+               bounded_log: bool = False) -> subprocess.CompletedProcess:
         retired()  # Never reuse the nonce unit while a previous job can still run.
         if inspect_owned().get("NetworkSettings", {}).get("Networks"):
             raise safe.FixtureError("replay network reappeared")
         try:
-            completed = command(["docker", "exec", cid, *replay_command(nonce, arguments)], timeout=960,
-                                capture=capture, check=False, name=name)
+            completed = command(["docker", "exec", cid, *replay_command(nonce, arguments, script=script)], timeout=960,
+                                capture=capture, check=False, name=name, bounded_log=bounded_log)
             result["phases"].append({"name": name, "returncode": completed.returncode})
         except subprocess.TimeoutExpired:
             result["phases"].append({"name": name, "returncode": None, "timeout": True})
@@ -386,6 +668,15 @@ def execute(args: argparse.Namespace) -> int:
         result["bundle_sha256"] = safe.freeze(bundle, output / "input.bundle")
         for name in ("core_regression_live.py", "core_regression_ci.py", "core_replay_ci.py"):
             result[name + "_sha256"] = safe.freeze(Path(__file__).with_name(name).absolute(), output / name, 1024**2)
+        if teardown_requested:
+            checkout = Path(__file__).absolute().parents[2]
+            for relative in TEARDOWN_CODE:
+                frozen = output / "teardown-code" / relative
+                frozen.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                comparison_code[relative] = safe.freeze(checkout / relative, frozen, 1024**2)
+            (output / "teardown_phase.py").write_bytes(TEARDOWN_WORKER.encode())
+            result["teardown_comparison"]["code_sha256"] = comparison_code
+            result["teardown_comparison"]["phase_worker_sha256"] = hashlib.sha256(TEARDOWN_WORKER.encode()).hexdigest()
         payload = SETUP_WORKER.encode()
         if len(payload) > 1024**2:
             raise safe.FixtureError("fixed setup worker exceeds its bound")
@@ -409,11 +700,14 @@ def execute(args: argparse.Namespace) -> int:
                 raise safe.FixtureError("private systemd startup deadline exceeded")
             time.sleep(0.25)
         command(["docker", "exec", cid, "mkdir", safe.FIXTURE])
-        files = ("input.bundle", "fixture.json", "core_regression_live.py", "replay_setup.py")
+        files = ("input.bundle", "fixture.json", "core_regression_live.py", "replay_setup.py",
+                 *(("teardown_phase.py",) if teardown_requested else ()))
         for name in files:
             command(["docker", "cp", str(output / name), cid + ":" + safe.FIXTURE + "/" + name])
         command(["docker", "exec", cid, "chown", "0:0", *(safe.FIXTURE + "/" + name for name in files)])
         command(["docker", "exec", cid, "chmod", "0444", safe.FIXTURE + "/fixture.json", safe.FIXTURE + "/core_regression_live.py", safe.FIXTURE + "/replay_setup.py"])
+        if teardown_requested:
+            command(["docker", "exec", cid, "chmod", "0444", safe.FIXTURE + "/teardown_phase.py"])
         command(["docker", "exec", cid, *safe.service_command("prepare", nonce, args.revision)], timeout=650, name="base-prepare")
         if not args.skip_extra_packages:
             command(["docker", "exec", cid, *root_setup("extra", nonce, args.revision)], timeout=650, name="extra-packages")
@@ -438,6 +732,12 @@ def execute(args: argparse.Namespace) -> int:
         initial = invoke("initial-assemble", ["assemble", "--output", REPLAY])
         if initial.returncode:
             raise safe.FixtureError("initial complete Not-run matrix could not be assembled")
+        if teardown_requested:
+            compared = invoke("teardown-comparison", [nonce, args.revision, args.version,
+                json.dumps(comparison_code, sort_keys=True)], script=safe.FIXTURE + "/teardown_phase.py", bounded_log=True)
+            result["teardown_comparison"]["returncode"] = compared.returncode
+            if compared.returncode:
+                raise safe.FixtureError("supporting teardown comparison failed; rows remain unpromoted")
         schedule = [(backend, "normal-launch") for backend in backends]
         schedule += [(backend, job) for backend in backends for job in selected if job != "normal-launch"]
         for backend, job in schedule:
@@ -480,6 +780,12 @@ def execute(args: argparse.Namespace) -> int:
                 signal.signal(signum, handler)
             log.close()
         if plan is not None and result["evidence_copied"]:
+            if teardown_requested:
+                try:
+                    result["teardown_comparison"].update(copied_teardown(output / "container/teardown", nonce,
+                        args.revision, args.version, comparison_code))
+                except (OSError, ValueError, KeyError, safe.FixtureError) as error:
+                    result["teardown_comparison"]["evidence_error"] = str(error) if isinstance(error, safe.FixtureError) else type(error).__name__
             try:
                 evidence = copied_evidence(output / "container/replay", nonce, args.revision, args.version, plan, backends, selected)
                 result["evidence"] = evidence
@@ -487,6 +793,8 @@ def execute(args: argparse.Namespace) -> int:
                 result["execution_succeeded"] = bool(result["error"] is None and result["container_removed"]
                     and evidence["requested_execution_complete"] and len(result["attempted_jobs"]) == len(backends) * len(selected)
                     and all(attempt["returncode"] == 0 for attempt in result["attempted_jobs"])
+                    and (not teardown_requested or (result["teardown_comparison"]["validated"]
+                         and result["teardown_comparison"].get("returncode") == 0))
                     and not evidence["row_results"]["fail"] and result.get("assembly_returncode") in (0, 1))
             except (OSError, ValueError, KeyError, ET.ParseError, safe.FixtureError) as error:
                 result["evidence_error"] = str(error) if isinstance(error, safe.FixtureError) else type(error).__name__
@@ -509,6 +817,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--backend", action="append", default=[], choices=("x11", "wayland"))
     parser.add_argument("--skip-extra-packages", action="store_true", help="Use only when Sway/input/TUI packages are already in the private image")
     parser.add_argument("--gate", action="store_true", help="Fail on every open release row, including manual conditions")
+    parser.add_argument("--teardown-comparison", action="store_true",
+                        help="Also run the pinned 1.0/candidate process-only comparison; never promote 016 rows")
     args = parser.parse_args(argv)
     try:
         return execute(args)
