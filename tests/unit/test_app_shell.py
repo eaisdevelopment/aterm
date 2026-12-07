@@ -871,8 +871,12 @@ def test_native_update_choices_preserve_focus_input_and_the_same_live_pane(
         assert until(lambda: tab._vte is not None and tab._vte.get_mapped())
         tab.grab_focus()
         assert until(lambda: tab._vte.is_focus())
+        app.window.present()
+        assert until(app.window.is_active), "native input requires compositor keyboard focus"
         _press(app.window, "k")
-        assert until(lambda: trace.read_bytes() == b"k")  # typing works while HTTP is pending
+        assert until(lambda: trace.read_bytes() == b"k"), {
+            "active": app.window.is_active(), "probe_input": trace.read_bytes()[:64].hex(),
+        }  # typing works while HTTP is pending
         gate.set()
         assert until(lambda: app.updates.bar is not None)
         assert app.window.get_focus() is tab._vte
