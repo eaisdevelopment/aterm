@@ -31,7 +31,7 @@ BASE = Path("/home/core-regression")
 SOURCE = BASE / "source"
 UID = 12345
 REQUIRED_STEPS = {"actual_display", "entrypoint_alive_only", "mapped_window", "pytest",
-                  "schema_compatibility", "session_smoke", "lint"}
+                  "schema_compatibility", "session_smoke", "lint", "mutation"}
 PACKAGES = ["python3-pytest", "python3-pil", "python3-pyflakes", "git", "xdotool", "xclip",
             "wl-clipboard", "scrot", "libglib2.0-bin"]
 
@@ -362,6 +362,7 @@ def worker(backend: str, nonce: str, revision: str) -> int:
             ("schema_compatibility", ["/usr/bin/python3", "tests/acceptance/schema_compatibility.py"], 160),
             ("session_smoke", bus + ["/usr/bin/python3", "tests/acceptance/session_smoke.py"], 45),
             ("lint", ["/usr/bin/python3", "-m", "pyflakes", "aterm"], 30),
+            ("mutation", ["/usr/bin/python3", "scripts/mutation_check.py"], 60),
         )
         for name, command, seconds in commands:
             result["steps"][name] = step(name, command, environment, output, seconds)
@@ -382,6 +383,12 @@ def worker(backend: str, nonce: str, revision: str) -> int:
             elif name == "session_smoke":
                 text = (output / (name + ".log")).read_text()
                 result["steps"][name]["passed"] &= "Mapped and attached twice; GUI SIGKILL preserved server, pane and PID:" in text
+            elif name == "mutation":
+                text = (output / (name + ".log")).read_text()
+                restored = subprocess.run(['git', 'diff', '--quiet', '--'], cwd=SOURCE,
+                                          env=environment, timeout=5).returncode == 0
+                result["steps"][name]["passed"] &= "7/7 documented mutations caught" in text and restored
+                result["steps"][name]["source_restored"] = restored
         result["passed"] = (set(result["steps"]) == REQUIRED_STEPS
                             and all(value["passed"] for value in result["steps"].values()))
     except (OSError, ValueError, RegressionError, subprocess.SubprocessError) as error:

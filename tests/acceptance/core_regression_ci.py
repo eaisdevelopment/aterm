@@ -30,7 +30,7 @@ EXACT_SHA = re.compile(r"[0-9a-f]{40}\Z")
 EXACT_IMAGE = re.compile(r"sha256:[0-9a-f]{64}\Z")
 CID = re.compile(r"[0-9a-f]{64}\Z")
 REQUIRED_STEPS = {"actual_display", "entrypoint_alive_only", "mapped_window", "pytest",
-                  "schema_compatibility", "session_smoke", "lint"}
+                  "schema_compatibility", "session_smoke", "lint", "mutation"}
 
 
 class FixtureError(RuntimeError):
@@ -161,6 +161,11 @@ def validate_summary(summary: dict, nonce: str, revision: str, evidence: Path) -
             return False
         if not any(case.get("name") == "test_clipboard_shortcuts_with_a_real_vte_and_tmux_pane"
                    for case in report.findall(".//testcase")):
+            return False
+        mutation = literal_path(evidence / backend / "mutation.log")
+        if not 0 < mutation.stat().st_size <= 1024 * 1024:
+            return False
+        if "7/7 documented mutations caught" not in mutation.read_text():
             return False
     return True
 

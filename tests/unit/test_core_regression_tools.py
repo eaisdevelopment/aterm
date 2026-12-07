@@ -41,6 +41,16 @@ def summary(ci):
 def junit(path, tag=""):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(f'<testsuites><testsuite tests="1"><testcase name="{CLIPBOARD}">{tag}</testcase></testsuite></testsuites>')
+    (path.parent / 'mutation.log').write_text('7/7 documented mutations caught\n')
+
+
+def test_host_refuses_zero_exit_without_complete_mutation_evidence(modules, tmp_path):
+    ci, _ = modules
+    value = summary(ci)
+    for backend in ('x11', 'wayland'):
+        junit(tmp_path / backend / 'pytest.xml')
+    (tmp_path / 'wayland/mutation.log').write_text('6/7 documented mutations caught\n')
+    assert not ci.validate_summary(value, NONCE, REVISION, tmp_path)
 
 
 @pytest.mark.parametrize("tag", ["<skipped/>", "<failure/>", "<error/>"])
