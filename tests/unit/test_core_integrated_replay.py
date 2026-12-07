@@ -1,10 +1,12 @@
 """Replay tests manipulate private files only; no displays, managers or providers."""
 
 import importlib.util
+import ast
 import json
 from pathlib import Path
 import re
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -100,6 +102,42 @@ def test_materialize_compiles_pinned_source_only_inputs_and_replaces_historical_
     assert "source = REPO" in (tmp_path / "switcher-contract/run.py").read_text()
     assert "packed.extractall" not in (tmp_path / "switcher-contract/run.py").read_text()
     assert '"normal-launch"' in (tmp_path / "newer/run.py").read_text()
+
+
+@pytest.mark.parametrize("backend", ["x11", "wayland"])
+@pytest.mark.parametrize("job", ["containment", "normal-launch"])
+def test_only_containment_parent_uses_fixture_manager_bus(replay, tmp_path, monkeypatch, backend, job):
+    replay.materialize(tmp_path)
+    driver = ast.parse((tmp_path / "newer/run.py").read_text())
+    function = next(node for node in ast.walk(driver) if isinstance(node, ast.FunctionDef) and node.name == "run")
+    gui_env = {"XDG_RUNTIME_DIR": "/tmp/private-gui/r", "DBUS_SESSION_BUS_ADDRESS": "private-gui-bus",
+               "WAYLAND_DISPLAY": "wayland-1"}
+    original = dict(gui_env)
+    prefix = ["private-display", "dbus-run-session", "--"]
+    calls = []
+
+    def capture(argv, **kwargs):
+        calls.append((argv, kwargs["env"]))
+        kwargs["stdout"].write("private fixture output\n")
+        return SimpleNamespace(check_returncode=lambda: None)
+
+    monkeypatch.setenv("ATERM_REPLAY_OBSERVER", "/candidate/observe.py")
+    namespace = {"prefix": prefix, "env": gui_env, "backend": backend, "job": job,
+                 "Path": Path, "os": __import__("os"), "evidence": tmp_path,
+                 "subprocess": SimpleNamespace(run=capture, STDOUT=-2)}
+    exec(compile(ast.Module(body=[function], type_ignores=[]), "generated-run", "exec"), namespace)
+    namespace["run"](["/candidate/probe.py"], "private.log")
+    argv, environment = calls[0]
+    assert gui_env == original
+    assert argv[-4:] == ["/usr/bin/python3", "/candidate/observe.py", "--", "/candidate/probe.py"]
+    if job == "containment":
+        assert "dbus-run-session" not in argv
+        assert environment["DBUS_SESSION_BUS_ADDRESS"] == "unix:path=/run/user/12345/bus"
+        assert environment["XDG_RUNTIME_DIR"] == "/run/user/12345"
+        assert environment["WAYLAND_DISPLAY"] == ("/tmp/private-gui/r/wayland-1" if backend == "wayland" else "wayland-1")
+        assert (argv[0] == "xvfb-run") == (backend == "x11")
+    else:
+        assert argv[:len(prefix)] == prefix and environment == original
 
 
 @pytest.mark.parametrize("field,value", [("candidate", "e" * 40), ("version", "1.2.0"), ("backend", "wayland"), ("nonce", "f" * 32), ("exit", 1), ("status", "not-run")])

@@ -85,6 +85,23 @@ def contract(source: str) -> str:
 
 
 def newer_driver(source: str) -> str:
+    # This one probe launches its own private bus *inside* run_contained.
+    # Its parent must reach the disposable user manager, rather than the GUI
+    # bus used by every other probe. Keep the Wayland socket absolute when
+    # restoring the manager's runtime directory.
+    source = replace(source, '''        def run(cmd, log_name, timeout=70):
+            with (evidence / log_name).open("w") as log:''', '''        def run(cmd, log_name, timeout=70):
+            launch_prefix, child_env = prefix, env
+            if job == "containment":
+                child_env = env | {"XDG_RUNTIME_DIR": "/run/user/12345",
+                                   "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/12345/bus"}
+                if backend == "wayland":
+                    child_env["WAYLAND_DISPLAY"] = str(Path(env["XDG_RUNTIME_DIR"]) / env["WAYLAND_DISPLAY"])
+                launch_prefix = (["xvfb-run", "-a", "-s", "-screen 0 1600x1000x24"]
+                                 if backend == "x11" else [])
+            with (evidence / log_name).open("w") as log:''')
+    source = replace(source, '[*prefix, "/usr/bin/python3", os.environ["ATERM_REPLAY_OBSERVER"], "--", *cmd],\n                    env=env,',
+                     '[*launch_prefix, "/usr/bin/python3", os.environ["ATERM_REPLAY_OBSERVER"], "--", *cmd],\n                    env=child_env,')
     body = '''    if job == "normal-launch":
             run([str(Path(os.environ["ATERM_REPLAY_OBSERVER"]).with_name("normal_launcher.py"))], f"{backend}-normal-launch.log", 100)
         elif job == "continuity":
