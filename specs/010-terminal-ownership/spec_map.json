@@ -733,7 +733,8 @@
         "aterm/tmux.py:763-770",
         "aterm/tmux.py:792-809",
         "aterm/recovery_controller.py:262-271",
-        "aterm/terminal.py:475-489",
+        "aterm/terminal.py:TerminalTab.attach",
+        "aterm/terminal.py:build_spawn_arguments",
         "aterm/tmux.py:392-404"
       ],
       "status": "reviewed",

@@ -19,6 +19,10 @@ from safety import SafetyError, capture, group_path, process_identity, query_uni
 
 def clean(unit: str, nonce: str, *, launcher_settled: bool) -> dict:
     values = query_unit(unit, ownership=True)
+    print(json.dumps({'core_replay_cleanup_state': 1, 'unit': unit,
+                      'state': {name: values.get(name) for name in
+                                ('Id', 'LoadState', 'ActiveState', 'SubState', 'Transient',
+                                 'Slice', 'ControlGroup', 'Result')}}), flush=True)
     group = values.get("ControlGroup", "")
     if values.get("LoadState") == "not-found" and values.get("ActiveState") == "inactive" and not group:
         # A killed client may have submitted a start which has not appeared
@@ -147,7 +151,8 @@ def main() -> int:
             raise SafetyError("absolute replay command required")
         return inside(args) if args.inside else run(args)
     except (OSError, ValueError, KeyError, SafetyError, subprocess.SubprocessError) as error:
-        print("Replay scope failed: " + type(error).__name__, file=sys.stderr)
+        detail = str(error) if isinstance(error, SafetyError) else type(error).__name__
+        print("Replay scope failed: " + detail, file=sys.stderr)
         return 125
 
 
