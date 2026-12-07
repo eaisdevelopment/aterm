@@ -67,6 +67,11 @@ useful. Only explicitly requested safe environment names are copied, for
 example `--inherit-env DISPLAY --inherit-env XAUTHORITY` for a deliberately
 private display. `--inherit-env XDG_RUNTIME_DIR` is an explicit opt-in for a
 private Wayland runtime; the operator must choose an isolated test display.
+`ATERM_TELEMETRY_RUNTIME` always stays in the guard-owned runtime directory,
+including when the compositor's runtime is inherited. Explicit display and
+test settings such as `GDK_BACKEND`, `G_DEBUG` and the private clipboard/keyboard
+fixture flags can also be inherited by name; credentials and manager-bus
+overrides cannot.
 Environment values and the workload argv are held in a private launch record,
 not printed by the guard or placed in the unit description. The launch record
 is removed on completion/cancellation. Workload stdout/stderr are streamed as

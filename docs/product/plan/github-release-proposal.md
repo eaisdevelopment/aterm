@@ -23,8 +23,8 @@ read-only and excludes terminal contents, credentials and input. Provider agent
 balances/quotas and billing monitoring remain deferred, as do the full Supervisor
 panel, host resource UI and automatic prompts.
 
-Download `aterm-1.3.0.tar.gz` and `SHA256SUMS` from this release's assets. Verify
-the checksum before extracting. From the extracted directory, run:
+Download `aterm-1.3.0.tar.gz` and `SHA256SUMS` from this release's assets into
+the same directory. Verify the checksum before extracting, then install:
 
 ```sh
 sha256sum --check SHA256SUMS

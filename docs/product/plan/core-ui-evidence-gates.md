@@ -31,9 +31,9 @@ settings are, ATerm inherits them and offers no way to change them inside the ap
 
 ### Consequences that follow from that
 
-1. **Readability is a property of the host, not of ATerm.** A user who needs larger text either
-   changes the desktop-wide monospace size (which moves every application) or cannot fix ATerm
-   alone.
+1. **ATerm currently inherits its font defaults.** A user can try desktop font/text-scaling
+   settings, whose effects depend on the toolkit and desktop. The app provides no independent
+   font control; whether the desktop settings solve a particular case needs observation.
 2. **Zoom changes the terminal's geometry, not just its look.** A larger font in a fixed-width
    tab yields fewer columns and rows for the same window, so a full-screen TUI (an agent, `vim`,
    `htop`) reflows. In the grid, larger text shrinks the usable cell content without changing the
@@ -97,7 +97,7 @@ A dated record, produced by a person at a real display, for **each surface separ
 | Removing a project | Refused while it has terminal tabs; refused if it has unsaved viewer edits; otherwise removes the metadata only | `aterm/layout_editor.py:145-163` |
 | Changing the folder | **There is no such operation.** The path is fixed for the life of the project; the only routes today are remove-and-add, which loses the id | (absence: no path setter) |
 | Open file viewers | Keyed by absolute path; an open viewer keeps pointing at the file it opened | `aterm/viewer_controller.py` |
-| Running shells | Live tmux sessions are addressed by session name, and their working directory was fixed when the shell started | `aterm/tmux.py` |
+| Running shells | Live tmux sessions are addressed by session name; a new shell receives its initial working directory when started | `aterm/tmux.py` |
 | Saved layouts | Each layout carries the project paths it had when saved | `aterm/layouts_controller.py` |
 | Files pane | Shows the selected project's configured root | `aterm/app.py` |
 
@@ -106,9 +106,10 @@ A dated record, produced by a person at a real display, for **each surface separ
 1. **Today the only way to point a project at new files is remove-and-add**, which gives a new
    id. Anything that referenced the old id — a saved layout, an ownership record, a terminal's
    association — no longer matches. The project "moves" as a new one.
-2. **Running shells cannot be moved.** A session's working directory belongs to the process that
-   started it. A path change can only affect *new* terminals, which is a fact the UI must not
-   blur.
+2. **Editing project metadata does not change an existing process's working directory.** Shells
+   may change their own directory, and a filesystem rename may change the pathname of their
+   current directory. ATerm must not imply that a metadata edit submits a `cd` or relocates an
+   existing shell or foreground process. Its configured path governs newly started terminals.
 3. **Open viewers are already absolute.** They would keep working after a root change if the
    files still exist at their own paths, and keep failing honestly if they do not.
 4. **The distinction that must be settled first is intent:** "the files moved on disk" versus
