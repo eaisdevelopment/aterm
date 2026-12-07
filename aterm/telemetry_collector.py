@@ -421,7 +421,10 @@ class Collector:
         self._tmux_truncated = not complete
         sessions = {pane.session_id for pane in panes}
         current = {(pane.session_id, pane.pane_id): pane for pane in panes}
-        readings = {pane.pid: self.read_process_(pane.pid) for pane in panes}
+        # A linked tmux window can appear in several sessions. Keep every
+        # lifecycle row, but read and record each process once per sample so
+        # duplicate rows cannot overwrite its inter-sample CPU baseline.
+        readings = {pid: self.read_process_(pid) for pid in dict.fromkeys(pane.pid for pane in panes)}
         identities = {key: (pane.pid, readings[pane.pid].start_ticks if readings[pane.pid] else None)
                       for key, pane in current.items()}
         self._current_starts = {key: identity[1] for key, identity in identities.items()}
@@ -455,12 +458,11 @@ class Collector:
             self._pane_pids = {key: pane.pid for key, pane in current.items()}
             self._drop_absent_resources()
         self._tmux_counts = (len(sessions), len(panes)) if complete else (None, None)
-        for pane in panes:
-            reading = readings[pane.pid]
+        for pid, reading in readings.items():
             if reading is not None:
                 self._record_resource(reading, "pane", None, None)
             else:
-                self._record_unknown(pane.pid)
+                self._record_unknown(pid)
     def _sample_server(self) -> None:
         if self.server_pid is None:
             return

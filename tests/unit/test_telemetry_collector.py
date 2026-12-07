@@ -40,6 +40,42 @@ def test_a_verified_process_reports_rss_and_no_cpu_until_a_delta_exists():
     assert reading.start_ticks > 0
 
 
+def test_shared_pane_pid_keeps_one_inter_sample_cpu_measurement(tmp_path):
+    """Linked windows retain each pane row but sample their process only once."""
+    now = [100.0]
+    ticks = [100]
+    reads = []
+
+    def read(pid):
+        reads.append(pid)
+        return collector_module.ProcessReading(pid, 17, 4096, ticks[0])
+
+    collector = Collector(
+        runtime_directory=_private_runtime(tmp_path),
+        tmux_path="/bin/true",
+        read_tmux_=lambda path, env: _reading(
+            PaneReading("$1", "%1", 123), PaneReading("$2", "%1", 123)
+        ),
+        read_process_=read,
+        clock=lambda: now[0],
+    )
+    collector.sample()
+    initial = collector.snapshot()
+    assert len(initial["tmux"]["panes"]) == 2
+    assert len(initial["resources"]) == 1
+    assert initial["resources"][0]["cpu_percent"] is None
+
+    now[0] += 5.0
+    ticks[0] += collector_module.CLOCK_TICKS
+    collector.sample()
+    current = collector.snapshot()
+    assert len(current["tmux"]["panes"]) == 2
+    assert len(current["resources"]) == 1
+    assert current["resources"][0]["cpu_percent"] == 20.0
+    assert current["resources"][0]["interval_ms"] == 5000
+    assert reads == [123, 123]
+
+
 def test_a_missing_process_is_unverified_rather_than_zero(tmp_path):
     """Unknown attribution never becomes a zero reading."""
 
