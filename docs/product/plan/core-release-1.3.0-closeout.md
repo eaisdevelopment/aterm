@@ -1,7 +1,8 @@
 # Core 1.3.0 closeout — prepared, not published
 
-Snapshot: **7 December 2026, 15:38 UTC**. This is source-independent closeout
-documentation after the frozen product candidate; it does not create a new
+Updated **7 December 2026**, including the completed 15:40 UTC usage receipt.
+The public-inventory read time is recorded below. This is source-independent
+closeout documentation after the frozen product candidate; it does not create a new
 candidate, alter the prepared acceptance assets or perform a public change.
 The owner approved core UI computer-use checks. Provider/agent monitoring
 remains separate and deferred; no account, sign-in, credentials or live-agent
@@ -37,36 +38,63 @@ result at `/media/dev/14tb/Nextcloud/Code/worktrees/aterm-runtime-payload-artifa
 Earlier failed attempts remain preserved. Final process/GUI claims do not
 relabel those attempts or identify an unproven product root cause.
 
-## Authorized computer-use observation and remaining conditions
+## Completed owner-directed computer-use UI checks
 
-The owner already authorized computer use; no fresh permission request is
-needed to perform those core UI checks. Saved observation:
-`/media/dev/14tb/Nextcloud/Code/worktrees/aterm-runtime-payload-artifacts/core-release-2026-12-07/computer-use-7efbc4d-1/computer-use-observations.json`.
+The owner already authorized computer use and directed it to replace the manual
+UI handback. **The core UI observation work is complete; no UI tester is blocking
+it and the owner is not being asked to repeat the checks.** The separate result is
+**10 functional computer-use Pass / 0 Fail**: C-01–C-04 and the six-project/
+24-terminal find-and-resume observation on X11 and native Wayland. Assessment:
+`/media/dev/14tb/Nextcloud/Code/worktrees/aterm-runtime-payload-artifacts/core-release-2026-12-07/computer-use-7efbc4d-1/computer-use-assessment.json`.
 
-That receipt records **eight functional observations**: C-01–C-04 on X11 and
-native Wayland, using Puppeteer/noVNC RFB keyboard/pointer input into the actual
-installed app. Screenshot hashes and independent visual review are recorded.
-The original pane identities remain in
+The first eight observations use Puppeteer/noVNC RFB keyboard/pointer input into
+the actual installed app. Their screenshots and original pane identities are in
+`/media/dev/14tb/Nextcloud/Code/worktrees/aterm-runtime-payload-artifacts/core-release-2026-12-07/computer-use-7efbc4d-1/computer-use-observations.json` and
 `/media/dev/14tb/Nextcloud/Code/worktrees/aterm-runtime-payload-artifacts/core-release-2026-12-07/computer-use-7efbc4d-1/same-pane-identities-after-ui.json`.
-The assessor had read the criteria; `human_uncoached_trial` is false and
-`owner_signature` is null. These are actual computer-use functional checks,
-not invented uncoached answers or owner sign-off. Corrected focus/hover
-preconditions and earlier failed setup observations remain in the receipt.
+Corrected focus/hover preconditions and earlier failed setup observations remain
+recorded rather than being relabelled as product repairs.
 
-At this snapshot the six-project/24-similar-terminal usage observation is still
-in progress. Screenshots alone are not a completed trial receipt. No usage
-result, participant timing, verbatim answer or signature is supplied by this
-document. A later result must identify its actual candidate, backend, method,
-targets, observations and artifact links.
+Completed usage evidence:
+`/media/dev/14tb/Nextcloud/Code/worktrees/aterm-runtime-payload-artifacts/core-release-2026-12-07/computer-use-7efbc4d-1/usage-observations.json` and
+`/media/dev/14tb/Nextcloud/Code/worktrees/aterm-runtime-payload-artifacts/core-release-2026-12-07/computer-use-7efbc4d-1/usage-pane-identities-after-ui.json`.
+There are three timed trials per backend, **six trials total**, in six
+similar-named projects and 24 terminals per backend:
 
-The strict JSON still carries these eight IDs as Not run on each backend:
-C-01, C-02, C-03, C-04, 008/SC-005, B4, D8 and 008/SC-002. The first five
-retain their person/owner-observation conditions; the latter three retain the
-historical unperformed authenticated-agent-specific entries. The owner's
-core-only monitoring deferral means this closeout requests no agent setup.
-Those status facts are not silently converted into Pass or a fabricated
-signature. The separate scope record is
+| Actual action and observed destination | X11 wall time | Native Wayland wall time |
+| --- | --- | --- |
+| Select Team Two / Service API / team3 / Task 10 and resume with `j` | 44.370 s | 22.405 s |
+| Filter Team One / team1 / Task 11, press Escape, then type `k`; original Task 10 shows `jk` | 6.480 s | 7.261 s |
+| Activate Team One / Service API / team1 / Task 11 and resume with `l` | 6.946 s | 7.190 s |
+
+Group, folder suffix and terminal were visually checked before/after. Zero
+wrong-target activations were observed in those trials and **all 48 original
+pane/process identities were preserved**. Timings include remote browser,
+screenshots, assessor/tool latency and initial menu discovery; they are not a
+performance threshold or a human-study statistic. The initial incorrect Ctrl+P
+assumption is retained; subsequent trials used the visible View → Go to Terminal
+route. Independent final review checked the frames, all 56 recorded file hashes
+and UTC/elapsed timing agreement within ±2 ms. This documentation update also
+found all 56 hashes matching and six timing differences below 0.5 ms.
+
+The assessor had read the criteria; actual human participants number **0**, the
+uncoached-human-trial flag is false and owner signature is null. These are the
+completed, explicitly owner-directed computer-use checks, not invented human
+answers or a signature. Publication remains unauthorized by these receipts.
+
+The **original strict catalogue remains unchanged at 156 Pass / 16 Not run**.
+C-01, C-02, C-03, C-04, 008/SC-005, B4, D8 and 008/SC-002 remain Not run on each
+backend in that retained catalogue; its original uncoached-human/agent criteria
+have not been falsely promoted by the separate computer-use assessment. Those
+historical statuses do not make the completed core UI observation pending again.
+The owner's core-only monitoring deferral requests no agent setup. Scope record:
 `/media/dev/14tb/Nextcloud/Code/worktrees/aterm-runtime-payload-artifacts/core-release-2026-12-07/owner-agent-monitoring-deferral-2026-12-07.json`.
+
+Root recorded removal and verified absence of both scenario containers and their
+private networks. Preserved cleanup receipts:
+`/media/dev/14tb/Nextcloud/Code/worktrees/aterm-runtime-payload-artifacts/core-release-2026-12-07/human-preview-7efbc4d-3/result.json` and
+`/media/dev/14tb/Nextcloud/Code/worktrees/aterm-runtime-payload-artifacts/core-release-2026-12-07/usage-preview-7efbc4d-1/result.json`.
+The unrelated owner preview with CID prefix `ec18f` was retained. No live cleanup
+or container query was performed for this documentation update.
 
 ## Fresh read-only public inventory
 
@@ -139,9 +167,10 @@ them; owner counts remain **15 Codex / 15 DeepSeek / 15 Claude**:
 
 The exact source and six public assets are prepared for review, not published.
 The canonical asset/checklist/plan updates remain owned by release integration;
-this documentation has not changed them. Complete or explicitly record the
-remaining core observation/status disposition using actual evidence; do not
-invent signatures or request deferred agent credentials.
+this documentation has not changed them. The authorized computer-use core UI
+work is complete. Retain the original catalogue statuses and separately recorded
+method honestly; do not invent signatures, ask the owner to repeat UI testing,
+or request deferred agent credentials.
 
 Publication/A7 is an owner decision after concrete candidate/results review.
 Public `.deb` distribution, moving `stable`, PR closures, About text and release
