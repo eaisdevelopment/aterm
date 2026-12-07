@@ -50,6 +50,9 @@ def test_a_session_and_its_pane_survive_the_client_being_sigkilled(
     # on the environment rather than on the code. Reported by acodex.
     client = subprocess.Popen(
         ["script", "-qec", f"{live_server.tmux} -L {TMUX_SERVER} attach -t ={name}", "/dev/null"],
+        # A noninteractive test runner supplies /dev/null on stdin. Keep an
+        # owned input pipe open so script does not detach on immediate EOF.
+        stdin=subprocess.PIPE,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         start_new_session=True,
@@ -79,6 +82,7 @@ def test_a_session_and_its_pane_survive_the_client_being_sigkilled(
             with suppress(ProcessLookupError):
                 os.killpg(client.pid, signal.SIGKILL)
             client.wait(timeout=10)
+        client.stdin.close()
 
     assert live_server.has_session(name) is True
     assert live_server.pane_pid(name) == pid

@@ -33,7 +33,7 @@ UID = 12345
 REQUIRED_STEPS = {"actual_display", "entrypoint_alive_only", "mapped_window", "pytest",
                   "schema_compatibility", "session_smoke", "lint"}
 PACKAGES = ["python3-pytest", "python3-pil", "python3-pyflakes", "git", "xdotool", "xclip",
-            "wl-clipboard", "scrot"]
+            "wl-clipboard", "scrot", "libglib2.0-bin"]
 
 
 class RegressionError(RuntimeError):
@@ -356,7 +356,9 @@ def worker(backend: str, nonce: str, revision: str) -> int:
         commands = (
             ("mapped_window", bus + ["/usr/bin/python3", "tests/acceptance/window_probe.py"], 20),
             ("pytest", bus + ["/usr/bin/python3", "-m", "pytest", "-q", "-p", "no:cacheprovider",
-                              "--basetemp=" + str(BASE / backend / "pytest"), "--junitxml=" + str(output / "pytest.xml")], 240),
+                              # Unix socket fixtures need room beneath Linux's
+                              # sockaddr_un limit after pytest adds case names.
+                              "--basetemp=/tmp/qa-" + backend, "--junitxml=" + str(output / "pytest.xml")], 240),
             ("schema_compatibility", ["/usr/bin/python3", "tests/acceptance/schema_compatibility.py"], 160),
             ("session_smoke", bus + ["/usr/bin/python3", "tests/acceptance/session_smoke.py"], 45),
             ("lint", ["/usr/bin/python3", "-m", "pyflakes", "aterm"], 30),
