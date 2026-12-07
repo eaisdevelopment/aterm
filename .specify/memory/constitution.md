@@ -1,59 +1,3 @@
-<!--
-Sync Impact Report
-- Version change: 2.3.0 → 2.4.0 (2026-12-02)
-- Reason: D-06(a) approved tmux-owned bounded pane history alongside ordinary emulator scrollback.
-- Modified principle: II. The live terminal stays on the real VTE PTY. The dedicated tmux server's
-  bounded history can be shown through copy mode, with no application-owned output archive.
-- Follow-up: ship the keyboard and wheel routes in order under spec 009.
-- Version change: 2.1.0 → 2.2.0 (2026-11-30)
-- Reason: the owner approved automating the clipboard acceptance rows. Principle V required
-  "real keyboard and mouse input", which no tool can provide on the owner's behalf; synthetic
-  input on the native display path is now accepted, provided the mechanism is named honestly.
-- Modified principles: V. Input must reach the application on the display path it actually runs
-  on; physical input or native-path injection both qualify. Synthetic runs must name the
-  mechanism and display server, must not be called physical, and must leave unexercised rows open.
-- Unchanged: the prohibitions (library documentation, widget demo, mocked PTY, pipe substitute,
-  non-terminal paste), the clipboard contract itself, and the reporting duty.
-- Follow-up: none.
-- Version change prior: 2.0.0 → 2.1.0 (2026-11-30)
-- Reason: the owner approved the application's "quit and close all sessions" action, which the
-  2.0.0 text of principle II forbade (it permitted ending a session only by closing that
-  session's own tab). This is materially expanded guidance, so it is a MINOR change.
-- Modified principles: II. The termination clause now admits a second confirmed action, a bulk
-  close, guarded by the conditions listed in the principle: a dialog naming every session and
-  its processes, per-session exact-match kills, no `kill-server`, entries retained for sessions
-  that survive, already-ended sessions counted as closed, failures reported, and unsaved viewer
-  edits resolved first.
-- Unchanged: every other clause of principle II, including ownership of lifetime by tmux, exact
-  targeting, no `kill-server`, and no destruction on last-client detach.
-- Follow-up: none.
-- Version change prior: 1.0.0 → 2.0.0 (2026-11-27)
-- Reason: the project owner approved in-app file editing, which redefines principle IV. A
-  redefinition is a MAJOR change under the versioning rule below.
-- Modified principles: IV renamed "Project Data Is Unmodified Except by Explicit Save,
-  Unindexed, and Failures Are Contained". Writes are now permitted only through an explicit
-  user save from an already-open viewer, must be atomic and permission-preserving, must refuse
-  saves of files that did not decode as UTF-8, and must never discard unsaved edits when the
-  file changes on disk. Automatic reload now applies only to viewers without unsaved edits.
-- Unchanged: navigation, grouping and removal still never write; no indexing or recursive scan;
-  monitoring still scoped to open viewers; projects remain unindexed.
-- Added sections: none
-- Removed sections: none
-- Follow-up: the ratified specification still lists "code editing" as out of scope in §1.2;
-  `specs/003-file-editing/` supersedes that clause for this capability and the specification
-  should be reissued to match.
-- Version change prior: template → 1.0.0 (initial ratification)
-- Modified principles (1.0.0): five template placeholders replaced by
-  I. Closed, Agent-Neutral Product Scope
-  II. tmux Owns Terminal Lifetime; the GUI Only Attaches
-  III. Durable, Truthful State: Persist Before Create, Reconnect Never Replace
-  IV. Project Data Is Read-Only, Unindexed, and Failures Are Contained
-  V. Mandatory Interactions Are Proven on the Real Integrated App
-- Added sections: Technical and Interface Constraints; Development Workflow and Quality Gates
-- Removed sections: none
-- Follow-up TODOs: none
--->
-
 # ATerm Constitution
 
 ## Core Principles
@@ -69,6 +13,13 @@ content, input and credentials. It requires no provider backend or account.
 Provider account/balance/billing monitoring, the full Supervisor panel, host
 resource UI and automatic prompts remain deferred under their recorded decisions.
 See `docs/product/plan/core-scope-amendment.md` for authority and limits.
+
+The owner also approved startup release checks and an explicit installation
+offer on 7 December 2026. This narrow network exception contacts the public
+ATerm GitHub release API and official source/checksum assets only, without
+project, terminal or credential data. No installation or restart occurs without
+the user's click. `docs/product/startup-updates.md` records the approved behavior;
+it does not authorize provider APIs, remote terminal execution or an update daemon.
 
 The MVP product is exactly the required capabilities of §1.1 as detailed by the required
 behaviours in §3–§8: named groups, directory-backed projects, independent terminal tabs per
@@ -353,4 +304,4 @@ integrated desktop session. (§6, §10, §11)
 - **Ratification**: amendments are ratified when merged with an updated version line. The
   current version is the authority for the next Constitution Check.
 
-**Version**: 2.7.0 | **Ratified**: 2026-11-27 | **Last Amended**: 2026-12-07
+**Version**: 2.8.0 | **Ratified**: 2026-11-27 | **Last Amended**: 2026-12-07

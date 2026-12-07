@@ -47,6 +47,8 @@ def _point_the_environment_at(root: str) -> None:
     # TMUX_TMPDIR; it must never survive into a test run.
     os.environ.pop("TMUX", None)
     os.environ[ROOT_ENV] = root
+    # Ordinary tests never contact GitHub; update tests inject their own release source.
+    os.environ["ATERM_DISABLE_UPDATE_CHECK"] = "1"
 
 
 def _cleanup(root: str) -> None:

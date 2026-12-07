@@ -6,6 +6,18 @@ All notable changes to ATerm are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.3.1]
+
+### Added
+
+- Check for newer stable releases after startup and offer **Install update** or
+  **Later** without interrupting terminal focus. An offline check stays quiet;
+  **Help → Check for Updates…** provides explicit feedback and retry.
+- Verify the official source/checksum assets and tagged revision before a
+  per-user side-by-side installation. Keep older exports and running sessions.
+- Offer **Restart now** separately after installation, preserving the existing
+  unsaved-file choices, workspace snapshot and live tmux panes.
+
 ## [1.3.0]
 
 - Keep the native Wayland window ID aligned with the installed ATerm desktop

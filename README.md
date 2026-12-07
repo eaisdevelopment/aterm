@@ -311,9 +311,14 @@ ATerm runs everything as you, in your session:
   output are displayed, not executed. The one place a name could have become a
   command was tmux's format expansion in `-c`; it is escaped, and a folder named
   `#(…)` is tested to open as an ordinary directory.
-- **No network, no service.** ATerm opens no socket and starts no daemon. Its
-  state is a JSON file and a log-free process; the only listening thing it ever
-  touches is your own tmux server's socket.
+- **Updates are explicit.** Startup checks GitHub for a newer stable ATerm
+  release in the background; offline startup stays usable. A banner offers
+  **Install update** or **Later**, and Help has **Check for Updates…**. Downloads
+  are verified before a per-user launcher switch; restart is a separate choice
+  and keeps terminal sessions running. No project, terminal or credential data
+  is sent. Set `ATERM_DISABLE_UPDATE_CHECK=1` to disable automatic checks.
+  See [startup updates](docs/product/startup-updates.md). The optional local
+  telemetry service has its own separate installation and read-only Unix API.
 
 ## Adding a git worktree as a project
 

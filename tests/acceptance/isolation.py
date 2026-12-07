@@ -224,6 +224,8 @@ def require_isolated_environment(script: str, needs_tmux: bool = True) -> None:
     """Exit 2 with instructions unless both paths are private and explicit."""
     problems = isolation_problems(needs_tmux=needs_tmux)
     if not problems:
+        # Acceptance fixtures supply update metadata explicitly when exercising updates.
+        os.environ["ATERM_DISABLE_UPDATE_CHECK"] = "1"
         return
     lines = [f"{script} refuses to start: it would not be isolated from the owner's setup."]
     lines.extend(f"  - {problem}" for problem in problems)

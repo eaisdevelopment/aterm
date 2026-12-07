@@ -13,6 +13,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk
 
 from gui_helpers import build_test_window, wait_for_listed_file
 from display_marker import needs_display
+from test_updates import release_source  # noqa: F401 - synthetic release fixture
 
 from tests.waiting import iterate_gtk, wait_until
 
@@ -261,8 +262,10 @@ def test_window_layout_is_nested_panes_with_navigator_and_workspace():
 
     root = window.get_child()
     assert isinstance(root, Gtk.Box)
-    menu_bar, outer = root.get_children()
+    menu_bar, update_area, outer = root.get_children()
     assert isinstance(menu_bar, Gtk.MenuBar)
+    assert isinstance(update_area, Gtk.Box)
+    assert not update_area.get_children()  # no startup banner until a check needs one
     assert isinstance(outer, Gtk.Paned)
     assert outer.get_orientation() == Gtk.Orientation.HORIZONTAL
 
@@ -612,7 +615,7 @@ def test_navigator_pane_reserves_room_for_several_projects():
     app = create_application()
     window = build_test_window(app)
     root = window.get_child()
-    outer = root.get_children()[1]
+    outer = next(child for child in root.get_children() if isinstance(child, Gtk.Paned))
     left = outer.get_child1()
     navigator_pane = left.get_child1()
     assert navigator_pane.get_size_request()[1] >= 200
@@ -621,7 +624,7 @@ def test_navigator_pane_reserves_room_for_several_projects():
 
 def _left_panes(window):
     root = window.get_child()
-    outer = root.get_children()[1]
+    outer = next(child for child in root.get_children() if isinstance(child, Gtk.Paned))
     return outer.get_child1()
 
 
@@ -806,3 +809,169 @@ def test_normal_quit_restores_file_tabs_by_project(tmp_path, monkeypatch):
     finally:
         if reopened.window is not None:
             reopened.window.destroy()
+
+
+@pytest.mark.skipif(not os.environ.get("ATERM_TEST_CLIPBOARD_KEYS"),
+                    reason="needs isolated native keyboard fixture")
+def test_native_update_choices_preserve_focus_input_and_the_same_live_pane(
+    release_source, live_server, tmp_path, monkeypatch,
+):
+    import threading
+    from pathlib import Path
+    import sys
+    from aterm import updates
+    from test_live_clipboard import _KEY_CODES, _press, _RECORDER
+
+    terminal = Terminal("t_update_live", "Running work")
+    project = Project("p_update_live", "Update probe", str(tmp_path), [terminal])
+    trace = tmp_path / "terminal-input"
+    started = live_server.run("new-session", "-d", "-s", terminal.session_name,
+                              sys.executable, "-c", _RECORDER, str(trace))
+    assert started.returncode == 0, started.stderr
+
+    def identity():
+        result = live_server.run("list-panes", "-t", "=" + terminal.session_name, "-F",
+                                 "#{pid}|#{session_id}|#{window_id}|#{pane_id}|#{pane_pid}")
+        assert result.returncode == 0, result.stderr
+        fields = result.stdout.strip().split("|")
+        assert len(fields) == 5 and fields[-1].isdigit(), fields
+        ticks = Path(f"/proc/{fields[-1]}/stat").read_text().rsplit(")", 1)[1].split()[19]
+        return fields + [ticks]
+
+    before = identity()
+    gate = threading.Event()
+    check = updates.check_for_update
+
+    def slow_check():
+        if not gate.wait(10):
+            raise AssertionError("private update fixture did not release its worker")
+        return check()
+
+    monkeypatch.setattr("aterm.update_controller.check_for_update", slow_check)
+    monkeypatch.delenv("ATERM_DISABLE_UPDATE_CHECK", raising=False)
+    window_type = Gtk.ApplicationWindow
+    monkeypatch.setattr(Gtk, "ApplicationWindow", lambda *, application, **kw: window_type(**kw))
+    monkeypatch.setitem(_KEY_CODES, "space", 57)
+    monkeypatch.setitem(_KEY_CODES, "k", 37)
+    restarted = []
+    monkeypatch.setattr("aterm.app.schedule_restart", restarted.append)
+    config = tmp_path / "config.json"
+    save_config(config, AppState([Group("g_update_live", "Work", [project])],
+                                selected_project_id=project.id))
+    app = create_application(live_server.tmux)
+    app.config_path = config
+    app.do_activate()
+    app.navigator.select_project(project.id)
+    again = None
+    until = lambda predicate: wait_until(predicate, timeout=8, iterate=iterate_gtk)
+    try:
+        assert until(lambda: app.workspace.tab_for(project.id, terminal.id) is not None)
+        tab = app.workspace.tab_for(project.id, terminal.id)
+        assert until(lambda: tab.state() == "terminal" and trace.exists())
+        assert until(lambda: tab._vte is not None and tab._vte.get_mapped())
+        tab.grab_focus()
+        assert until(lambda: tab._vte.is_focus())
+        app.window.present()
+        assert until(app.window.is_active), "native input requires compositor keyboard focus"
+        _press(app.window, "k")
+        assert until(lambda: trace.read_bytes() == b"k"), {
+            "active": app.window.is_active(), "probe_input": trace.read_bytes()[:64].hex(),
+        }  # typing works while HTTP is pending
+        gate.set()
+        assert until(lambda: app.updates.bar is not None)
+        assert app.window.get_focus() is tab._vte
+
+        def button_named(name):
+            return next((child for child in app.updates.bar.get_action_area().get_children()
+                         if isinstance(child, Gtk.Button) and child.get_label() == name), None)
+
+        def choose(name):
+            button = button_named(name)
+            assert button is not None
+            button.grab_focus()
+            assert until(button.is_focus)
+            _press(app.window, "space")
+
+        choose("Later")  # native key, no installation
+        assert until(lambda: not app.updates.bar.get_visible())
+        assert not (tmp_path / "data/aterm/v1.4.0").exists()
+        app.updates.check(manual=True)
+        assert until(lambda: button_named("Install update") is not None)
+        choose("Install update")  # real verified export/desktop installer
+        assert until(lambda: button_named("Restart now") is not None)
+        installed = tmp_path / "data/aterm/v1.4.0"
+        entry = tmp_path / "data/applications/io.github.aterm.Aterm.desktop"
+        assert str(installed / "bin/aterm") in entry.read_text()
+        assert identity() == before and trace.read_bytes() == b"k"
+        choose("Restart now")  # normal dirty/snapshot/GUI close path
+        assert until(lambda: app.window is None)
+        assert restarted == [installed] and identity() == before
+
+        monkeypatch.setenv("ATERM_DISABLE_UPDATE_CHECK", "1")
+        again = create_application(live_server.tmux)
+        again.config_path = config
+        again.do_activate()
+        again.navigator.select_project(project.id)
+        assert until(lambda: again.workspace.tab_for(project.id, terminal.id) is not None)
+        new_tab = again.workspace.tab_for(project.id, terminal.id)
+        assert until(lambda: new_tab.state() == "terminal")
+        assert identity() == before and trace.read_bytes() == b"k"
+    finally:
+        gate.set()
+        for value in (again, app):
+            if value is not None and value.window is not None:
+                value.on_quit()
+                assert until(lambda: value.window is None)
+
+
+def _activate_update_test_app(tmp_path, monkeypatch):
+    window_type = Gtk.ApplicationWindow
+    monkeypatch.setattr(Gtk, "ApplicationWindow", lambda *, application, **kw: window_type(**kw))
+    app = create_application()
+    app.config_path = tmp_path / "config.json"
+    app.do_activate()
+    return app
+
+
+def test_restart_cancel_leaves_the_window_and_current_install_running(tmp_path, monkeypatch):
+    from pathlib import Path
+    app = _activate_update_test_app(tmp_path, monkeypatch)
+    monkeypatch.setattr(app.viewers, "confirm_dirty", lambda: False)
+    try:
+        app.on_restart_updated(Path("/new"))
+        assert app.window is not None and app.restart_target is None and app.window.get_sensitive()
+    finally:
+        app.window.destroy()
+
+
+def test_failed_workspace_snapshot_aborts_restart_and_keeps_window_open(tmp_path, monkeypatch):
+    from pathlib import Path
+    app = _activate_update_test_app(tmp_path, monkeypatch)
+    jobs, errors = [], []
+    monkeypatch.setattr(app.viewers, "confirm_dirty", lambda: True)
+    monkeypatch.setattr(app.work, "submit_file", lambda work, done: jobs.append((work, done)))
+    monkeypatch.setattr("aterm.app.dialogs.show_error", lambda *args: errors.append(args))
+    monkeypatch.setattr("aterm.app.schedule_restart", lambda *_: pytest.fail("snapshot failed"))
+    try:
+        app.on_restart_updated(Path("/new"))
+        _, done = jobs.pop()
+        result = Future()
+        result.set_exception(OSError("disk full"))
+        done(result)
+        assert errors and app.window is not None and app.window.get_sensitive()
+        assert app.restart_target is None
+        app.on_restart_updated(Path("/new"))
+        assert len(jobs) == 1  # a retry remains possible through the public action
+    finally:
+        app.window.destroy()
+
+
+def test_restart_saves_workspace_and_schedules_waiter_before_normal_gui_close(tmp_path, monkeypatch):
+    from pathlib import Path
+    app = _activate_update_test_app(tmp_path, monkeypatch)
+    targets = []
+    monkeypatch.setattr(app.viewers, "confirm_dirty", lambda: True)
+    monkeypatch.setattr("aterm.app.schedule_restart", targets.append)
+    app.on_restart_updated(Path("/new"))
+    assert wait_until(lambda: app.window is None, timeout=3, iterate=iterate_gtk)
+    assert targets == [Path("/new")]
