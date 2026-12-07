@@ -113,6 +113,7 @@ def fresh_environment(output: Path, backend: str, job, metadata: dict, attempt: 
                    "ATERM_REPLAY_SOURCE": metadata["checkout"], "ATERM_REPLAY_SHA": metadata["candidate"],
                    "ATERM_REPLAY_VERSION": metadata["package_version"], "ATERM_REPLAY_NONCE": metadata["nonce"],
                    "ATERM_REPLAY_ROOT": str(output), "ATERM_REPLAY_SWAY_PREFIX": metadata["sway_prefix"],
+                   "ATERM_BACKLOG_SWAY_PREFIX": metadata["sway_prefix"],
                    "ATERM_REPLAY_OBSERVER": str(HERE / "observe.py"), "ATERM_REPLAY_JOB": job.name,
                    "ATERM_REPLAY_ATTEMPT": attempt, "ATERM_REPLAY_JUNIT": str(directory / "pytest.xml")}
     # This HOME is for the display driver and user-manager clients, never a provider profile.
