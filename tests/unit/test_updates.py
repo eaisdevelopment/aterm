@@ -174,6 +174,14 @@ def test_installer_failure_can_retry_without_deleting_the_completed_export(relea
     assert updates.install_update(offer()).is_dir()
 
 
+def test_installer_imports_the_new_export_instead_of_the_old_running_checkout(release_source):
+    payload = release_source["payload"]
+    (payload / "aterm/__init__.py").write_text("__version__ = '1.4.0'\n")
+    installer = payload / "bin/install-desktop"
+    installer.write_text("import aterm\nassert aterm.__version__ == '1.4.0'\n" + installer.read_text())
+    assert updates.install_update(offer()).is_dir()
+
+
 @pytest.mark.parametrize("kind", ["traversal", "symlink", "hardlink", "duplicate"])
 def test_malicious_archive_is_refused_before_any_extraction(tmp_path, kind):
     path = "../outside" if kind == "traversal" else "aterm-1.4.0/item"

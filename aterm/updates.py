@@ -261,7 +261,7 @@ def _run_installer(destination: Path, deadline: float) -> int:
     process = subprocess.Popen(
         [sys.executable, str(destination / "bin/install-desktop")],
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        start_new_session=True,
+        start_new_session=True, env=dict(os.environ, PYTHONPATH=str(destination)),
     )
     try:
         return process.wait(timeout=min(30, max(0.1, deadline - time.monotonic())))

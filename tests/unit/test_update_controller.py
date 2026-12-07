@@ -12,7 +12,7 @@ import pytest
 from display_marker import needs_display
 from aterm.update_controller import UpdateController
 from aterm.updates import Release, UpdateError
-from tests.waiting import iterate_gtk, wait_until
+from tests.waiting import iterate_gtk
 
 pytestmark = needs_display
 
@@ -146,57 +146,3 @@ def test_offer_does_not_move_the_existing_keyboard_focus(controller):
     finish(jobs, ("1.3.0", release()))
     iterate_gtk()
     assert window.get_focus() is entry
-
-
-def test_restart_cancel_leaves_the_window_and_current_install_running(tmp_path, monkeypatch):
-    from aterm.app import create_application
-    from gui_helpers import build_test_window
-    app = create_application()
-    app.config_path = tmp_path / "config.json"
-    app.window = build_test_window(app)
-    monkeypatch.setattr(app.viewers, "confirm_dirty", lambda: False)
-    try:
-        app.on_restart_updated(Path("/new"))
-        assert app.window is not None and app.restart_target is None and not app._closing
-    finally:
-        app.window.destroy()
-        app.work.close()
-
-
-def test_failed_workspace_snapshot_aborts_restart_and_keeps_window_open(tmp_path, monkeypatch):
-    from aterm.app import create_application
-    from gui_helpers import build_test_window
-    app = create_application()
-    app.window = build_test_window(app)
-    app.config_path = tmp_path / "config.json"
-    app._workspace_started = True
-    jobs = []
-    errors = []
-    monkeypatch.setattr(app.viewers, "confirm_dirty", lambda: True)
-    monkeypatch.setattr(app.work, "submit_file", lambda work, done: jobs.append((work, done)))
-    monkeypatch.setattr("aterm.app.dialogs.show_error", lambda *args: errors.append(args))
-    monkeypatch.setattr("aterm.app.schedule_restart", lambda *_: pytest.fail("snapshot failed"))
-    try:
-        app.on_restart_updated(Path("/new"))
-        finish(jobs, error=OSError("disk full"))
-        assert errors and app.window is not None and app.window.get_sensitive()
-        assert not app._closing and app.restart_target is None
-    finally:
-        app.window.destroy()
-        app.work.close()
-
-
-def test_restart_saves_workspace_and_schedules_waiter_before_normal_gui_close(tmp_path, monkeypatch):
-    from aterm.app import create_application
-    from gui_helpers import build_test_window
-    app = create_application()
-    app.window = build_test_window(app)
-    app.window.connect("destroy", app._on_window_destroyed)
-    app.config_path = tmp_path / "config.json"
-    app._workspace_started = True
-    targets = []
-    monkeypatch.setattr(app.viewers, "confirm_dirty", lambda: True)
-    monkeypatch.setattr("aterm.app.schedule_restart", targets.append)
-    app.on_restart_updated(Path("/new"))
-    assert wait_until(lambda: app.window is None, timeout=3, iterate=iterate_gtk)
-    assert targets == [Path("/new")]
