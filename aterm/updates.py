@@ -95,7 +95,9 @@ def _download(url: str, output, maximum: int, deadline: float) -> str:
             _trusted_url(response.geturl())
             while True:
                 _remaining(deadline)
-                chunk = response.read(min(128 * 1024, maximum - count + 1))
+                # One transport read lets the total deadline be checked even
+                # while a connection is slowly delivering a partial chunk.
+                chunk = response.read1(min(128 * 1024, maximum - count + 1))
                 if not chunk:
                     break
                 count += len(chunk)
