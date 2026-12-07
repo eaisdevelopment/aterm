@@ -4,7 +4,9 @@ This register records development evidence after the owner's 7 December 2026
 provider-monitoring deferral. Provider sign-in does not gate the independent
 core + TEL + BACKSTAFF release. This deferral does not waive retained terminal
 key-routing cases involving actual CLI agents. No release is published by this
-register, and **the final candidate is not frozen**.
+register. At the development evidence checkpoints below, the final candidate
+was not yet frozen. The eventual source marker and candidate-specific acceptance
+assets identify the frozen SHA and its actual final gate results.
 
 ## Source and final gates
 
@@ -20,7 +22,7 @@ register, and **the final candidate is not frozen**.
   independent optional telemetry installer. Public `.deb`, release/tag,
   `stable`, and remote closeout actions remain separate owner decisions.
 
-| Gate | Final result | Development evidence / remaining action |
+| Gate | Result at documentation checkpoint | Development evidence / remaining action |
 | --- | --- | --- |
 | A0 clean independent candidate | Not run | Extraction review and focused checks exist. Freeze the actual final source/export, review it independently, and record matching artifact hashes. |
 | A1 normal app with telemetry absent/disabled/offline | Not run | 02df full regression and 8e878 foundational replay passed on both displays. Complete the retained scenario matrix and repeat required checks on the frozen candidate. |
@@ -190,17 +192,54 @@ mistaken-SHA preparation attempt ran zero scenarios and receives no credit.
 A broader 72-job attempt at the same source is running at
 `/tmp/aterm-core-replay-all-8e878f0-1` at this snapshot; no result is credited here.
 
+## Later corrective replay and process comparison
+
+The full 72-job attempt on `8e878f09e00318cef537c48bb58ff669bf0ee12e`
+completed with **145 Pass / 14 Fail / 13 Not run**. Five failed jobs account
+for the failed rows; two authenticated-agent jobs remained explicitly Not run.
+Its preserved result is
+`/media/dev/14tb/Nextcloud/Code/worktrees/aterm-runtime-payload-artifacts/core-release-2026-12-07/replay-all-8e878f0-1/result.json`.
+This failed attempt is not replaced by a later source's result.
+
+Containment needed the disposable manager bus outside its nested private GUI
+bus. Overview pointer checks lacked the frozen Sway-prefix variable. The grid
+tooltip probe sampled coordinates before layout settled (observed width 106
+to 50 pixels). Those fixture corrections retained all original conditions.
+The append/reload failure remains unexplained: two later Wayland repeats
+passed without a viewer product change. The new diagnostic separately checks
+the fixed synthetic on-disk append, buffer contents and pending reads.
+
+At `489b7cb9eb6feb379cd10c7e925c87f58b45434c`, normal-launch,
+containment, owner-support, viewer-reload and overview jobs completed on both
+displays: **14 Pass / 0 Fail / 158 Not run** in that targeted matrix. Human
+answers were not supplied or promoted. Result:
+`/media/dev/14tb/Nextcloud/Code/worktrees/aterm-runtime-payload-artifacts/core-release-2026-12-07/replay-focused-489b7cb-1/result.json`.
+
+The subsequent `932c4ebd66707827ed2df0c2da2f710ec882c341` process comparison
+passed twelve real cases against pinned 1.0.0, including direct/wrapped product
+close and success/failure/cancel/deadline harness cleanup for each product.
+Known baseline survivors were two/four, versus zero/zero for the candidate;
+adjacent panes survived. The independent copied-evidence validator passed.
+Result:
+`/media/dev/14tb/Nextcloud/Code/worktrees/aterm-runtime-payload-artifacts/core-release-2026-12-07/replay-teardown-932c4eb-1/result.json`.
+It is explicitly process-only, with no automatic per-display 016-row promotion.
+The private-bus and pidfd exit-race fixes followed preserved failed attempts.
+All owned disposable containers from these completed attempts were removed;
+no image was built or pulled and the running owner preview was retained.
+
 ## Remaining acceptance and review limits
 
-The remaining 116 foundational matrix rows stay Not run. Complete the retained
+The foundational matrix's 116 Not run rows are historical to that subset.
+The full attempt and corrective subsets above retain their own exact sources;
+their pass counts must not be combined into a new candidate's score. Complete the retained
 key, pointer, status, menus, layouts, recovery/ownership, marks, history and
 newer-feature cases using actual receipt-aware native input, then repeat the
 required final checks at the frozen source. Keep actual installed-launch
 mapping distinct from the source-launch and API-activated installed proofs.
 The now-observed 1.0.0 rollback cycles satisfy that version-specific component;
 016/SC-006 still needs its required newer-row evidence and final candidate
-combination. 016/SC-005's full direct/wrapped teardown comparison to 1.0.0 is
-not established by installer-fault or guard cases alone.
+combination. The later real comparison establishes the process portion of
+016/SC-005; installer-fault or guard cases alone do not.
 
 Fresh uncoached C-01–C-04 demonstrations and 008/SC-005 owner observation remain
 Not run; the conditional 3–5-person/24-terminal trial needs actual participants.

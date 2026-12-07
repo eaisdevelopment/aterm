@@ -130,3 +130,13 @@ wrong sources/pins/hashes, missing/duplicate cases, stale receipts, altered
 APIs/panes, invalid bounds, failed/unknown cleanup, false timeouts and survivors.
 Both changed Python sources compile without bytecode output. The existing
 controller tests pass with the optional flag absent.
+
+## Later real development result
+
+Source `932c4ebd66707827ed2df0c2da2f710ec882c341` completed the optional
+phase with twelve validated real cases and return code zero. The full result
+is `/media/dev/14tb/Nextcloud/Code/worktrees/aterm-runtime-payload-artifacts/core-release-2026-12-07/replay-teardown-932c4eb-1/result.json`.
+Exact container `63300873d2bf1c7cc35be0f3d8d3ee5e26f2fc5bd646b2636eda6da129bc3082`
+was removed and Docker absence was checked. The scope remains supporting
+process-only evidence with no automatic 016-row promotion. Earlier failed
+attempts and the later private-bus/pidfd corrections remain in the record.

@@ -1,8 +1,9 @@
 # 016/SC-005 process comparison checkpoint
 
-This source supplies the automatable process portion of FR-007/SC-005. Actual
-execution is **Not run** at this checkpoint. Pure tests do not establish a real
-systemd/tmux result, a display pass or owner acceptance.
+This source supplies the automatable process portion of FR-007/SC-005. The
+original implementation checkpoint had no runtime result. The later development
+rehearsal below passed all twelve real process cases. It remains distinct from
+a final-candidate display pass or owner acceptance.
 
 Only `core_teardown_comparison_live.py`, its focused unit tests and this note
 belong to this implementation. No shared replay rule/catalog, product code,
@@ -133,7 +134,30 @@ and the already-installed pytest package code exposed explicitly through
   tests/unit/test_core_teardown_comparison.py
 ```
 
-Result: **17 passed in 0.12s** on the final source. Both new Python sources also compiled with
+Result: **17 passed in 0.12s** at the original implementation checkpoint. Both new Python sources also compiled with
 `compile(text, filename, 'exec')` without writing bytecode. No real gate was
 run; the first earlier iteration passed 14 pure checks before adding baseline
 path canaries and scope/cleanup receipt correlation.
+
+## Real development rehearsal
+
+Exact source `932c4ebd66707827ed2df0c2da2f710ec882c341` passed all twelve
+cases through `core_replay_ci.py --teardown-comparison`. The copied records,
+scope receipts and hashes were independently validated after exact-container
+removal. Evidence:
+`/media/dev/14tb/Nextcloud/Code/worktrees/aterm-runtime-payload-artifacts/core-release-2026-12-07/replay-teardown-932c4eb-1/result.json`
+and its `container/teardown/results/summary.json`.
+
+The pinned 1.0.0 close left two known descendants in the direct case and four
+in the wrapped case; the candidate left zero in each. Same-server and outer
+adjacent panes survived. Both products' new-harness success, failure,
+cancellation and actual deadline cases passed. Product workers use a private
+D-Bus inside their verified scope; manager queries use the separately pinned
+manager. Cleanup accepts a disappearing procfs identity only when the same
+pidfd confirms that process has exited. These corrections followed failed
+development attempts, which remain preserved rather than relabelled.
+
+The result explicitly records `per_display_acceptance: false` and
+`rows_promoted: false`. It supports the process portion of 016/SC-005, and
+does not establish human comprehension or the complete installed 016/SC-006
+workflow. Repeat the applicable checks on the frozen final candidate.
