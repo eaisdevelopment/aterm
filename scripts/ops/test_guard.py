@@ -33,7 +33,10 @@ from _test_safety import (
 SLICE = "aterm-tests.slice"
 INHERITABLE = frozenset(("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR",
                          "LANG", "LC_ALL", "TERM", "PYTEST_ADDOPTS", "PYTHONPATH",
-                         "PYTHONHASHSEED"))
+                         "PYTHONHASHSEED", "PYTHONDONTWRITEBYTECODE", "PYTEST_DISABLE_PLUGIN_AUTOLOAD",
+                         "GDK_BACKEND", "G_DEBUG", "GSETTINGS_BACKEND", "GIO_USE_VFS", "GTK_USE_PORTAL",
+                         "GTK_A11Y", "NO_AT_BRIDGE", "XDG_SESSION_TYPE", "ATERM_CLIPBOARD_PROBE",
+                         "ATERM_TEST_CLIPBOARD_KEYS", "ATERM_WESTON_KEY_FIFO"))
 STOP_SECONDS = 3
 STARTUP_SECONDS = 15
 SAFETY_EXIT = 125
@@ -122,7 +125,8 @@ def validate_record(record: dict, nonce: str) -> None:
         raise SafetyError("invalid working directory")
     environment = record["environment"]
     allowed = INHERITABLE | {"PATH", "HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME",
-                             "XDG_DATA_HOME", "TMUX_TMPDIR", "ATERM_TEST_ISOLATED", "ATERM_NO_SCOPE"}
+                             "XDG_DATA_HOME", "TMUX_TMPDIR", "ATERM_TEST_ISOLATED", "ATERM_NO_SCOPE",
+                             "ATERM_TELEMETRY_RUNTIME"}
     if (not isinstance(environment, dict) or not set(environment) <= allowed
             or not all(isinstance(value, str) and "\x00" not in value for value in environment.values())
             or sum(len(key) + len(value) for key, value in environment.items()) > 32768
@@ -305,6 +309,9 @@ def workload_environment(state: Path, inherit: list[str]) -> dict[str, str]:
         path.mkdir(mode=0o700)
     environment = {key: str(value) for key, value in paths.items()}
     environment.update(PATH="/usr/bin:/bin", LANG="C.UTF-8", ATERM_NO_SCOPE="1")
+    # A private compositor may need its existing XDG runtime inherited, but
+    # optional app registration must always remain in the guard-owned root.
+    environment['ATERM_TELEMETRY_RUNTIME'] = str(paths['XDG_RUNTIME_DIR'])
     for name in inherit:
         if name in os.environ:
             environment[name] = os.environ[name]

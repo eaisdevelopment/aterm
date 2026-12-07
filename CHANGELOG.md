@@ -20,6 +20,9 @@ All notable changes to ATerm are recorded here. The format follows
 
 - Keep provider account, quota/balance and billing monitoring deferred.
 - Export release source with permissions accepted by the telemetry installer.
+- Run heavy local tests through a verified bounded service outside the invoking
+  pane, and collect narrowly scoped PID/unit incident evidence without terminal
+  contents, command lines or environment data.
 
 ## [1.2.0]
 

@@ -241,9 +241,22 @@ def test_clean_environment_has_private_paths_and_no_tmux_or_manager_env(guard, t
     assert environment["DISPLAY"] == ":private"
     assert environment["HOME"] == str(state / "home")
     assert environment["ATERM_NO_SCOPE"] == "1"
+    assert environment["ATERM_TELEMETRY_RUNTIME"] == str(state / "runtime")
     assert not {"TMUX", "LD_PRELOAD", "DBUS_SESSION_BUS_ADDRESS"} & environment.keys()
     for key in ("HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR", "TMUX_TMPDIR"):
         assert Path(environment[key]).stat().st_mode & 0o777 == 0o700
+
+
+def test_inheriting_a_private_compositor_runtime_cannot_redirect_app_registration(guard, tmp_path, monkeypatch):
+    state = tmp_path / "launch"
+    state.mkdir(mode=0o700)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", "/private/compositor")
+    monkeypatch.setenv("ATERM_TELEMETRY_RUNTIME", "/unrelated/registration")
+    monkeypatch.setenv("GDK_BACKEND", "wayland")
+    environment = guard.workload_environment(state, ["XDG_RUNTIME_DIR", "GDK_BACKEND"])
+    assert environment["XDG_RUNTIME_DIR"] == "/private/compositor"
+    assert environment["GDK_BACKEND"] == "wayland"
+    assert environment["ATERM_TELEMETRY_RUNTIME"] == str(state / "runtime")
 
 
 @pytest.mark.parametrize("active", ["failed", "active", "foreign", "populated"])

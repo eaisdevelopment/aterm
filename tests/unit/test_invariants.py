@@ -16,9 +16,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "aterm"
 
-# The existing command boundaries and the version worker may import subprocess.
+# The command boundaries, read-only telemetry collector and version worker may import subprocess.
 # Widget code schedules work through those boundaries so GTK stays responsive.
-SUBPROCESS_ALLOWED = {"tmux.py", "files.py", "deps.py", "config.py", "viewer.py", "version.py"}
+SUBPROCESS_ALLOWED = {"tmux.py", "files.py", "deps.py", "config.py", "viewer.py", "version.py",
+                      "telemetry_collector.py"}
 
 
 def _sources():
