@@ -114,6 +114,34 @@ def test_cleanup_never_signals_a_changed_identity(monkeypatch):
         item.reap()
 
 
+@pytest.mark.parametrize("exited", [True, False])
+def test_procfs_exit_race_requires_same_pidfd_to_confirm_exit(monkeypatch, exited):
+    item = comparison.Pinned(42, 7, "/expected.scope", 900)
+    states = iter([False, exited])
+    monkeypatch.setattr(comparison.Pinned, "exited", lambda _self: next(states))
+    def gone(_pid):
+        raise ProcessLookupError("synthetic exit race")
+    monkeypatch.setattr(comparison, "helpers", lambda: (None, SimpleNamespace(process_identity=gone)))
+    monkeypatch.setattr(comparison.signal, "pidfd_send_signal", lambda *_: pytest.fail("signalled absent process"))
+    if exited:
+        item.reap()
+    else:
+        with pytest.raises(ProcessLookupError):
+            item.reap()
+
+
+def test_pidfd_signal_exit_race_requires_same_fd_to_be_readable(monkeypatch):
+    item = comparison.Pinned(42, 7, "/expected.scope", 900)
+    states = iter([False, True])
+    monkeypatch.setattr(comparison.Pinned, "exited", lambda _self: next(states))
+    monkeypatch.setattr(comparison, "helpers", lambda: (None, SimpleNamespace(process_identity=lambda _pid: (7, "/expected.scope"))))
+    def gone(fd, number):
+        assert fd == 900 and number == comparison.signal.SIGKILL
+        raise ProcessLookupError("synthetic exit race")
+    monkeypatch.setattr(comparison.signal, "pidfd_send_signal", gone)
+    item.reap()
+
+
 def baseline_fixture(tmp_path, monkeypatch):
     root = tmp_path / "baseline"
     root.mkdir(mode=0o700)

@@ -105,9 +105,22 @@ class Pinned:
         if self.exited():
             return
         _common, safety = helpers()
-        if safety.process_identity(self.pid) != (self.start, self.group):
+        try:
+            identity = safety.process_identity(self.pid)
+        except (ProcessLookupError, FileNotFoundError):
+            if self.exited():
+                return
+            raise
+        if identity != (self.start, self.group):
+            if self.exited():
+                return
             raise ValueError("refusing changed process identity during cleanup")
-        signal.pidfd_send_signal(self.fd, signal.SIGKILL)
+        try:
+            signal.pidfd_send_signal(self.fd, signal.SIGKILL)
+        except ProcessLookupError:
+            if self.exited():
+                return
+            raise
         if not select.select([self.fd], [], [], 2)[0]:
             raise TimeoutError("owned synthetic process did not exit")
 
