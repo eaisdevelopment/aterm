@@ -250,6 +250,9 @@ def run(args: argparse.Namespace) -> int:
                 receipt["exit"] = 124
         check_checkout(Path(metadata["checkout"]), metadata["candidate"], metadata["package_version"])
         expected = set(job.logs) | {receipt["driver_log"]}
+        if job.name == 'normal-launch':
+            expected.update(f'newer/{args.backend}-normal-{kind}.{suffix}'
+                            for kind in ('module', 'source-bin') for suffix in ('log', 'json'))
         if job.unit:
             receipt["junit"] = str((directory / "pytest.xml").relative_to(output))
             expected.add(receipt["junit"])

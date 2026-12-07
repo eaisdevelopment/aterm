@@ -16,4 +16,12 @@ JevMCP also offers CI failure triage, code-rule review, and checks of PR descrip
 
 ## Pilot baseline
 
+The owner approved this project's external spec check on 7 December 2026 after
+reviewing the prepared payload scope: the 58 public spec-010 sentences and
+their paired source excerpts. Local app state, terminal contents, credentials
+and private runtime evidence remain outside that approved payload. The preview
+was recorded in the core release artifacts as `spec010-preview-d1e8328.json`.
+This consent does not itself establish a successful checker result or release
+acceptance; record the exact checked candidate and actual report separately.
+
 On ATerm 1.0.0 at `b6ab9d1`, the refined map produced 59 answers, including 54 for human review and five classified as accurate. Manual review confirmed two wording differences in FR-004. The terminal switcher opens visible tabs, and recovery lives in the separate **View → Recover Terminals** dialog. The recovery list uses a saved-layout name or the session name as its label. The owner approved documenting the shipped UI and label behavior in FR-004.

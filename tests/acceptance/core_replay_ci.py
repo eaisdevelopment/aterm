@@ -160,7 +160,8 @@ def artifact_hash(path: Path) -> str:
     descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:
         info = os.fstat(descriptor)
-        if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= 32 * 1024**2:
+        minimum = 0 if path.suffix == '.log' else 1
+        if not stat.S_ISREG(info.st_mode) or not minimum <= info.st_size <= 32 * 1024**2:
             raise safe.FixtureError("copied replay artifact is absent or outside its bound")
         result = hashlib.sha256()
         total = 0

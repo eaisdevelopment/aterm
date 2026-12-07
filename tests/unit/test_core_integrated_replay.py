@@ -246,3 +246,28 @@ def test_known_scope_oom_is_preserved_even_after_successful_empty_cleanup(replay
     assert receipt['empty'] is True and receipt['verified'] is True
     assert receipt['scope_failed'] is True and receipt['scope_result'] == 'oom-kill'
     assert calls == [['/usr/bin/systemctl', '--user', 'stop', '--', SCOPE]]
+
+
+@pytest.mark.parametrize('changed', [False, True])
+def test_startup_diagnostics_fence_identity_and_omit_arguments_environment_and_names(replay, monkeypatch, changed):
+    spec = importlib.util.spec_from_file_location('normal_startup_diagnostics', TOOLS / 'normal_launcher.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    identity = (123, '/private-fixture-scope')
+    monkeypatch.setattr(module, 'process_identity', lambda pid: (124, identity[1]) if changed else identity)
+    reads = []
+    def private_fields(path, limit):
+        reads.append(path.name)
+        assert not changed
+        if path.name == 'status':
+            return 'Name:\tforbidden\nState:\tS (sleeping)\nThreads:\t2\nVmRSS:\t128 kB\n'
+        assert path.name == 'wchan'
+        return 'poll_schedule_timeout\n'
+    monkeypatch.setattr(module, 'read_file', private_fields)
+    result = module.startup_diagnostics(10, identity, {'nodes': []}, None)
+    if changed:
+        assert reads == [] and result['process'] == {'unavailable': 'SafetyError'}
+    else:
+        assert reads == ['status', 'wchan']
+        assert result['process'] == {'State': 'S (sleeping)', 'Threads': '2',
+                                      'VmRSS': '128 kB', 'wchan': 'poll_schedule_timeout'}
