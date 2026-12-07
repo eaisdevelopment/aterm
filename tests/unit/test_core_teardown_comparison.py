@@ -53,7 +53,25 @@ def test_host_refusal_precedes_files_and_any_process_action(tmp_path, monkeypatc
         comparison.run(SimpleNamespace(nonce="a" * 32, sha="b" * 40, output=output))
     assert calls == ["guard"] and not output.exists()
     with pytest.raises(ValueError, match="not disposable"):
-        comparison.payload(tmp_path, "token", leaf=True)
+        comparison.payload(tmp_path, "token", leaf=True, nonce="a" * 32, sha="b" * 40, scope=None)
+
+
+def test_payload_passes_guard_context_to_leaf_without_environment(tmp_path, monkeypatch):
+    for key in ("ATERM_COMPARISON_NONCE", "ATERM_COMPARISON_SHA", "ATERM_ACCEPTANCE_SCOPE"):
+        monkeypatch.delenv(key, raising=False)
+    scope = "aterm-accept-12345678-1234-1234-1234-123456789abc.scope"
+    guards, children = [], []
+    common = SimpleNamespace(fixture_guard=lambda *a, **k: guards.append((a, k)))
+    monkeypatch.setattr(comparison, "helpers", lambda: (common, None))
+    monkeypatch.setattr(comparison.signal, "signal", lambda *_: None)
+    monkeypatch.setattr(comparison.time, "sleep", lambda *_: None)
+    monkeypatch.setattr(comparison.subprocess, "Popen", lambda argv, **_k: children.append(argv))
+    comparison.payload(tmp_path, "c" * 32, leaf=False, nonce="a" * 32, sha="b" * 40, scope=scope)
+    assert guards == [(("a" * 32, "b" * 40), {"scope": scope})]
+    command, = children
+    for flag, value in (("--nonce", "a" * 32), ("--sha", "b" * 40), ("--scope", scope)):
+        assert command[command.index(flag) + 1] == value
+    assert command[-1] == "--leaf"
 
 
 def test_environment_has_only_private_paths_and_no_owner_overrides(tmp_path, monkeypatch):

@@ -225,11 +225,10 @@ def import_product(source: Path, version: str) -> None:
         raise ValueError("product import is outside the verified export")
 
 
-def payload(root: Path, token: str, *, leaf: bool) -> None:
+def payload(root: Path, token: str, *, leaf: bool, nonce: str, sha: str, scope: str | None) -> None:
     """Known synthetic hangup-resistant processes, with no daemonization or input."""
     common, safety = helpers()
-    common.fixture_guard(os.environ["ATERM_COMPARISON_NONCE"], os.environ["ATERM_COMPARISON_SHA"],
-                         scope=os.environ.get("ATERM_ACCEPTANCE_SCOPE"))
+    common.fixture_guard(nonce, sha, scope=scope)
     if not re.fullmatch(r"[0-9a-f]{32}", token):
         raise ValueError("literal synthetic nonce required")
     private_directory(root)
@@ -238,17 +237,22 @@ def payload(root: Path, token: str, *, leaf: bool) -> None:
     if leaf:
         started, group = safety.process_identity(os.getpid())
         write_json(root / (token + ".leaf.json"), {"token": token, "pid": os.getpid(),
-                                                  "start_ticks": started, "cgroup": group})
+                                                  "start_ticks": started, "cgroup": group,
+                                                  "inherited_scope_matches": os.environ.get("ATERM_ACCEPTANCE_SCOPE") == scope})
     else:
         subprocess.Popen(["/usr/bin/python3", str(HERE), "payload", "--root", str(root),
-                          "--token", token, "--leaf"], stdin=subprocess.DEVNULL)
+                          "--token", token, "--nonce", nonce, "--sha", sha,
+                          *(("--scope", scope) if scope else ()), "--leaf"], stdin=subprocess.DEVNULL)
     # Finite even if the parent and its verified service both disappear.
     time.sleep(900)
 
 
 def launch_tree(root: Path, environment: dict, session: str, wrapped: bool, group: str) -> tuple[dict, list[Pinned]]:
     token = uuid.uuid4().hex
-    command = ["/usr/bin/python3", str(HERE), "payload", "--root", str(root), "--token", token]
+    unit = Path(group).name
+    command = ["/usr/bin/python3", str(HERE), "payload", "--root", str(root), "--token", token,
+               "--nonce", environment["ATERM_COMPARISON_NONCE"], "--sha", environment["ATERM_COMPARISON_SHA"],
+               *(("--scope", unit) if unit.endswith(".scope") else ())]
     if wrapped:
         command = ["/usr/bin/script", "-qef", "-c", shlex.join(command), "/dev/null"]
     tmux(environment, "-f", "/dev/null", "new-session", "-d", "-s", session, *command)
@@ -258,6 +262,9 @@ def launch_tree(root: Path, environment: dict, session: str, wrapped: bool, grou
     leaf = common.load_json(ready, 4096)
     if leaf["token"] != token or leaf["cgroup"] != group:
         raise ValueError("synthetic leaf identity differs")
+    print(json.dumps({"comparison_guard_context": 1, "session": session,
+                      "explicit_scope": unit if unit.endswith(".scope") else None,
+                      "inherited_scope_matches": leaf["inherited_scope_matches"]}), flush=True)
     identity = pane(environment, session)
     pinned = tree(identity["pid"], group)
     if not any(item.pid == leaf["pid"] and item.start == leaf["start_ticks"] for item in pinned):
@@ -534,6 +541,9 @@ def main(argv: list[str] | None = None) -> int:
     synthetic = commands.add_parser("payload")
     synthetic.add_argument("--root", type=Path, required=True)
     synthetic.add_argument("--token", required=True)
+    synthetic.add_argument("--nonce", required=True)
+    synthetic.add_argument("--sha", required=True)
+    synthetic.add_argument("--scope")
     synthetic.add_argument("--leaf", action="store_true")
     args = parser.parse_args(argv)
     try:
@@ -541,7 +551,7 @@ def main(argv: list[str] | None = None) -> int:
             return run(args)
         if args.action == "worker":
             return worker(args)
-        payload(args.root, args.token, leaf=args.leaf)
+        payload(args.root, args.token, leaf=args.leaf, nonce=args.nonce, sha=args.sha, scope=args.scope)
         return 0
     except Exception as error:
         # No argv, environments, terminal contents or free-form product errors.
