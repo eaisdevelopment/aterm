@@ -76,6 +76,30 @@ def test_application_id_is_valid_and_handles_command_line():
     assert app.get_flags() & Gio.ApplicationFlags.HANDLES_COMMAND_LINE
 
 
+def test_gui_activation_publishes_private_heartbeat_and_quit_removes_it(tmp_path, monkeypatch):
+    from pathlib import Path
+    from aterm.telemetry_registration import read_registration
+    runtime = tmp_path / "runtime"
+    runtime.mkdir(mode=0o700)
+    monkeypatch.setenv("ATERM_TELEMETRY_RUNTIME", str(runtime))
+    window_type = Gtk.ApplicationWindow
+    monkeypatch.setattr(Gtk, "ApplicationWindow", lambda *, application, **properties: window_type(**properties))
+    app = create_application()
+    app.config_path = tmp_path / "config.json"
+    app.do_activate()
+    try:
+        assert wait_until(lambda: read_registration(runtime), timeout=3, iterate=iterate_gtk)
+        record = read_registration(runtime)
+        assert record.pid == os.getpid() and record.start_ticks > 0
+        assert record.observed_at.tzinfo is not None
+        app.on_quit()
+        assert wait_until(lambda: app.window is None, timeout=3, iterate=iterate_gtk)
+        assert wait_until(lambda: read_registration(runtime) is None, timeout=3, iterate=iterate_gtk)
+    finally:
+        if app.window is not None:
+            app.window.destroy()
+
+
 @pytest.mark.parametrize("backup", [None, b"invalid"])
 def test_startup_error_without_a_readable_config_backup(tmp_path, monkeypatch, backup):
     app = create_application()

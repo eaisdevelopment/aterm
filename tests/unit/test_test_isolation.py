@@ -20,6 +20,7 @@ def test_the_session_env_points_at_a_private_root():
     assert root, "the conftest must isolate the session at import time"
     assert os.environ["TMUX_TMPDIR"].startswith(root)
     assert os.environ["XDG_CONFIG_HOME"].startswith(root)
+    assert os.environ["ATERM_TELEMETRY_RUNTIME"].startswith(root)
     assert "TMUX" not in os.environ, "an inherited TMUX would target the caller's server"
 
 

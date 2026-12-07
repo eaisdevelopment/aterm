@@ -36,10 +36,13 @@ def _point_the_environment_at(root: str) -> None:
     """
     tmux_dir = os.path.join(root, "tmux")
     config_dir = os.path.join(root, "config")
-    os.makedirs(tmux_dir, exist_ok=True)
+    os.makedirs(tmux_dir, mode=0o700, exist_ok=True)
     os.makedirs(config_dir, exist_ok=True)
     os.environ["TMUX_TMPDIR"] = tmux_dir
     os.environ["XDG_CONFIG_HOME"] = config_dir
+    telemetry_runtime = os.path.join(root, "telemetry-runtime")
+    os.makedirs(telemetry_runtime, mode=0o700, exist_ok=True)
+    os.environ["ATERM_TELEMETRY_RUNTIME"] = telemetry_runtime
     # An inherited TMUX names a server socket directly and outranks
     # TMUX_TMPDIR; it must never survive into a test run.
     os.environ.pop("TMUX", None)

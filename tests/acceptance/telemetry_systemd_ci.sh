@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Own a disposable container; never address the operator's user manager.
+set -euo pipefail
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+# Validate the optional window before creating files or contacting Docker.
+limits=$(/usr/bin/python3 "$script_dir/telemetry_systemd_live.py" --limits)
+read -r window gtk_seconds user_seconds root_seconds ci_seconds load_seconds <<< "$limits"
+archive=$(realpath -- "${1:?pass an exact ATerm source tar}")
+test -f "$archive"
+owned_dir=$(mktemp -d -t aterm-telemetry-ci.XXXXXXXX)
+cidfile="$owned_dir/container-id"
+container_id=''
+cleanup() {
+  local candidate="${container_id:-}"
+  if [ -z "$candidate" ] && [ -f "$cidfile" ] && [ ! -L "$cidfile" ]; then
+    IFS= read -r candidate < "$cidfile" || true
+  fi
+  if [[ "$candidate" =~ ^[0-9a-f]{64}$ ]]; then
+    /usr/bin/timeout 20s docker rm --force "$candidate" >/dev/null || \
+      printf 'Unable to remove owned telemetry fixture %s\n' "$candidate" >&2
+  fi
+  rm -f -- "$cidfile"
+  rmdir -- "$owned_dir" 2>/dev/null || true
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+# Create before start so every running fixture already has its exact owned CID.
+/usr/bin/timeout 30s docker create --cidfile "$cidfile" --pull=never --network=none \
+  --memory=1g --memory-swap=1g --cpus=2 --pids-limit=512 \
+  --cgroupns=private --cap-add=SYS_ADMIN \
+  --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+  --tmpfs /run --tmpfs /run/lock \
+  "${ATERM_SYSTEMD_IMAGE:-aterm-telemetry-systemd-test:ubuntu24.04}" bash -euc \
+  'test "$(cat /proc/self/cgroup)" = "0::/"; mount -o remount,rw /sys/fs/cgroup; exec /sbin/init' >/dev/null
+IFS= read -r container_id < "$cidfile" || true
+[[ "$container_id" =~ ^[0-9a-f]{64}$ ]]
+/usr/bin/timeout 30s docker start "$container_id" >/dev/null
+printf 'Telemetry systemd fixture %s; each overhead window %ss; root/CI deadlines %ss/%ss\n' \
+  "$container_id" "$window" "$root_seconds" "$ci_seconds"
+ready=0
+for attempt in {1..40}; do
+  if /usr/bin/timeout 3s docker exec "$container_id" systemctl is-active --quiet multi-user.target >/dev/null 2>&1; then
+    ready=1
+    break
+  fi
+  sleep .25
+done
+test "$ready" -eq 1
+/usr/bin/timeout 15s docker exec "$container_id" systemctl start user@12345.service
+/usr/bin/timeout 30s docker cp "$archive" "$container_id:/opt/aterm-desktop.tar"
+/usr/bin/timeout 10s docker exec "$container_id" mkdir /opt/aterm-desktop
+/usr/bin/timeout 30s docker exec "$container_id" tar -xf /opt/aterm-desktop.tar -C /opt/aterm-desktop
+# docker exec starts in init.scope, whose default TasksMax is too small for the
+# GTK + 48-session workload. The transient service owns the bounded test tree.
+if ! /usr/bin/timeout "${ci_seconds}s" docker exec "$container_id" \
+  systemd-run --system --wait --pipe --collect --unit=aterm-telemetry-fixture \
+  --service-type=exec --property=TasksMax=448 --property=MemoryMax=896M \
+  --property="RuntimeMaxSec=$root_seconds" --property=TimeoutStopSec=10 \
+  --setenv="ATERM_TELEMETRY_SOAK_SECONDS=$window" \
+  /usr/bin/python3 /opt/aterm-desktop/tests/acceptance/telemetry_systemd_live.py; then
+  /usr/bin/timeout 10s docker exec "$container_id" ps -eLf || true
+  /usr/bin/timeout 10s docker exec "$container_id" cat /sys/fs/cgroup/pids.current /sys/fs/cgroup/pids.max /sys/fs/cgroup/pids.events || true
+  /usr/bin/timeout 10s docker exec "$container_id" journalctl -n 60 --no-pager || true
+  exit 1
+fi

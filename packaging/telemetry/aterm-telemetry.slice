@@ -1,0 +1,7 @@
+[Unit]
+Description=ATerm Supervisor telemetry resource boundary
+StopWhenUnneeded=yes
+
+[Slice]
+MemoryMax=64M
+TasksMax=16

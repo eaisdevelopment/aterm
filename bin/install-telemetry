@@ -1,0 +1,369 @@
+#!/usr/bin/python3
+"""Install only ATerm's two owned telemetry units; default to a read-only plan.
+
+A complete private ownership record precedes unit publication. Interrupted
+updates/removals retain that record so retries can validate every remaining file.
+"""
+
+from __future__ import annotations
+
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+import stat
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+NAMES = ("aterm-telemetry.service", "aterm-telemetry.slice")
+MAX_BYTES = 16384
+
+
+def canonical(path: Path) -> Path:
+    """Refuse aliases and control characters rather than silently resolving them."""
+    if (not path.is_absolute() or path.resolve() != path
+            or any(ord(char) < 32 or ord(char) == 127 for char in str(path))):
+        raise ValueError(f"noncanonical path: {path}")
+    return path
+
+
+def directory(path: Path, *, private: bool = False, source: bool = False) -> None:
+    """Validate every ancestor; only root-owned sticky shared anchors may write."""
+    canonical(path)
+    candidate = path
+    while True:
+        try:
+            details = candidate.lstat()
+        except FileNotFoundError:
+            details = None
+        if details is not None:
+            leaf = candidate == path
+            owners = {os.getuid(), 0} if source or not leaf else {os.getuid()}
+            sticky_anchor = (not leaf and candidate in (Path("/tmp"), Path("/var/tmp"))
+                             and details.st_uid == 0 and details.st_mode & stat.S_ISVTX)
+            if (not stat.S_ISDIR(details.st_mode) or details.st_uid not in owners
+                    or (stat.S_IMODE(details.st_mode) & 0o022 and not sticky_anchor)
+                    or (leaf and private and stat.S_IMODE(details.st_mode) != 0o700)):
+                raise ValueError(f"unsafe directory: {candidate}")
+        if candidate.parent == candidate:
+            return
+        candidate = candidate.parent
+
+
+def owned_bytes(path: Path, *, mode: int | None = None, source: bool = False) -> bytes | None:
+    """Read bounded owned regular files without following links or blocking FIFOs."""
+    canonical(path)
+    directory(path.parent, source=source)
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None
+    try:
+        details = os.fstat(fd)
+        owners = {os.getuid(), 0} if source else {os.getuid()}
+        if (not stat.S_ISREG(details.st_mode) or details.st_uid not in owners
+                or (mode is not None and stat.S_IMODE(details.st_mode) != mode)
+                or stat.S_IMODE(details.st_mode) & 0o022
+                or details.st_size > MAX_BYTES):
+            raise ValueError(f"unsafe file: {path}")
+        data = os.read(fd, MAX_BYTES + 1)
+        if len(data) > MAX_BYTES:
+            raise ValueError(f"oversized file: {path}")
+        return data
+    finally:
+        os.close(fd)
+
+
+def digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _unique(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate ownership field")
+        result[key] = value
+    return result
+
+
+def render(root: Path) -> dict[str, bytes]:
+    """Render only the fixed packaged units, quoting the launcher for systemd."""
+    directory(root, source=True)
+    directory(root / "bin", source=True)
+    directory(root / "packaging", source=True)
+    directory(root / "packaging" / "telemetry", source=True)
+    launcher = root / "bin" / "aterm-telemetry"
+    if owned_bytes(launcher, source=True) is None or not launcher.stat().st_mode & 0o111:
+        raise ValueError("source is missing its executable telemetry launcher")
+    escaped = str(launcher).replace("\\", "\\\\").replace('"', '\\"')
+    escaped = escaped.replace("%", "%%").replace("$", "$$")
+    result = {}
+    for name in NAMES:
+        template = root / "packaging" / "telemetry" / (name + ".in" if name.endswith("service") else name)
+        data = owned_bytes(template, source=True)
+        if data is None:
+            raise ValueError(f"missing telemetry template: {template}")
+        text = data.decode("utf-8")
+        if name.endswith("service") and text.count("@LAUNCHER@") != 1:
+            raise ValueError("invalid telemetry launcher template")
+        result[name] = text.replace("@LAUNCHER@", escaped).encode()
+        if len(result[name]) > MAX_BYTES:
+            raise ValueError("rendered telemetry unit is oversized")
+    return result
+
+
+def layout() -> tuple[Path, Path]:
+    """Use explicit canonical XDG roots or their conventional home defaults."""
+    home = Path.home()
+    config = canonical(Path(os.environ.get("XDG_CONFIG_HOME", str(home / ".config"))))
+    state = canonical(Path(os.environ.get("XDG_STATE_HOME", str(home / ".local" / "state"))))
+    directory(config)
+    directory(state)
+    return config / "systemd" / "user", state / "aterm-telemetry" / "install.json"
+
+
+def validate(unit_dir: Path, marker: Path) -> tuple[dict | None, dict[str, bytes | None]]:
+    """Reject unowned inventory before any mutation or user-manager call."""
+    directory(unit_dir.parent)
+    directory(unit_dir)
+    directory(marker.parent, private=True)
+    for name in NAMES:
+        dropins = unit_dir / (name + ".d")
+        directory(dropins)
+        if dropins.exists():
+            with os.scandir(dropins) as entries:
+                if next(entries, None) is not None:
+                    raise ValueError(f"unowned telemetry drop-in entries: {dropins}")
+    owned_bytes(marker.parent / ".install.lock", mode=0o600)
+    data = owned_bytes(marker, mode=0o600)
+    record = None
+    if data is not None:
+        record = json.loads(data.decode("utf-8"), object_pairs_hook=_unique)
+        if (not isinstance(record, dict) or record.keys() != {"version", "source_root", "units"}
+                or type(record["version"]) is not int or record["version"] != 1
+                or not isinstance(record["source_root"], str)
+                or not isinstance(record["units"], dict)
+                or record["units"].keys() != {str(unit_dir / name) for name in NAMES}):
+            raise ValueError("invalid telemetry ownership record")
+        canonical(Path(record["source_root"]))
+        for entry in record["units"].values():
+            if not isinstance(entry, dict) or entry.keys() != {"sha256", "previous_sha256"}:
+                raise ValueError("invalid telemetry unit inventory")
+            for key in ("sha256", "previous_sha256"):
+                value = entry[key]
+                if key == "previous_sha256" and value is None:
+                    continue
+                if (not isinstance(value, str) or len(value) != 64
+                        or any(char not in "0123456789abcdef" for char in value)):
+                    raise ValueError("invalid telemetry unit hash")
+    actual = {}
+    for name in NAMES:
+        path = unit_dir / name
+        content = owned_bytes(path, mode=0o644)
+        actual[name] = content
+        if content is not None:
+            if record is None:
+                raise ValueError(f"refusing unmarked telemetry unit: {path}")
+            entry = record["units"][str(path)]
+            if digest(content) not in (entry["sha256"], entry["previous_sha256"]):
+                raise ValueError(f"telemetry unit differs from owned content: {path}")
+    return record, actual
+
+
+def _fsync_directory(path: Path) -> None:
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _ensure_directory(path: Path) -> None:
+    """Persist each newly created directory before publishing files inside it."""
+    missing = []
+    candidate = path
+    while not candidate.exists():
+        missing.append(candidate)
+        candidate = candidate.parent
+    for candidate in reversed(missing):
+        try:
+            candidate.mkdir(mode=0o700)
+        except FileExistsError:
+            directory(candidate)
+        _fsync_directory(candidate)
+        _fsync_directory(candidate.parent)
+
+
+def _atomic_write(path: Path, data: bytes, mode: int) -> None:
+    fd, temporary = tempfile.mkstemp(prefix=".aterm-telemetry-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fchmod(handle.fileno(), mode)
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+        _fsync_directory(path.parent)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
+def _record(root: Path, unit_dir: Path, rendered: dict[str, bytes], actual: dict) -> dict:
+    return {"version": 1, "source_root": str(root), "units": {
+        str(unit_dir / name): {
+            "sha256": digest(rendered[name]),
+            "previous_sha256": (digest(actual[name]) if actual[name] is not None
+                                and actual[name] != rendered[name] else None),
+        } for name in NAMES}}
+
+
+def _save_record(marker: Path, record: dict) -> None:
+    _atomic_write(marker, json.dumps(record, sort_keys=True).encode() + b"\n", 0o600)
+
+
+def _manager(*args: str, absent_ok: str | None = None) -> None:
+    result = subprocess.run(["systemctl", "--user", *args], capture_output=True,
+                            text=True, timeout=15)
+    if result.returncode == 0:
+        return
+    if absent_ok is not None:
+        state = subprocess.run(
+            ["systemctl", "--user", "show", "--property=LoadState", "--value", absent_ok],
+            capture_output=True, text=True, timeout=15,
+        )
+        if state.returncode == 0 and state.stdout.strip() == "not-found":
+            return
+    raise ValueError(f"systemctl {' '.join(args)} failed")
+
+
+def _binding(unit_dir: Path, *, owned: bool, required: bool = False) -> None:
+    """Bind destructive/activation calls to both exact owned unit fragments."""
+    for name in NAMES:
+        result = subprocess.run(
+            ["systemctl", "--user", "show", "--property=LoadState", "--property=ActiveState",
+             "--property=FragmentPath", "--property=DropInPaths", name], capture_output=True, text=True, timeout=15,
+        )
+        if result.returncode:
+            raise ValueError(f"cannot verify telemetry unit manager binding: {name}")
+        values = {}
+        for line in result.stdout.splitlines():
+            key, separator, value = line.partition("=")
+            if not separator or key in values:
+                raise ValueError("invalid unit manager binding")
+            values[key] = value
+        if (values.keys() != {"LoadState", "ActiveState", "FragmentPath", "DropInPaths"}
+                or values["DropInPaths"] or not values["ActiveState"]):
+            raise ValueError(f"unowned telemetry unit drop-ins or invalid binding: {name}")
+        if not required and not values["FragmentPath"] and values["ActiveState"] == "inactive":
+            if values["LoadState"] == "not-found":
+                continue
+            # systemd synthesizes inactive slices even before a unit file has
+            # been installed. Never adopt an active implicit resource boundary.
+            if name == NAMES[1] and values["LoadState"] == "loaded":
+                continue
+        if (not owned or values["LoadState"] != "loaded"
+                or values["FragmentPath"] != str(unit_dir / name)):
+            raise ValueError(f"telemetry unit fragment is outside the owned inventory: {name}")
+
+
+def _stop() -> None:
+    _manager("stop", NAMES[0], absent_ok=NAMES[0])
+
+
+def _remove_unit(path: Path) -> None:
+    path.unlink(missing_ok=True)
+    if path.parent.exists():
+        _fsync_directory(path.parent)
+
+
+def operate(root: Path, unit_dir: Path, marker: Path, operation: str, apply: bool) -> None:
+    """Validate, then make one serialized bounded install/stop/uninstall attempt."""
+    rendered = render(root) if operation == "install" else None
+    record, actual = validate(unit_dir, marker)
+    if record is not None and operation != "install" and record["source_root"] != str(root):
+        raise ValueError("requested source does not own this telemetry installation")
+    print(f"{'Apply' if apply else 'Dry run'}: {operation} telemetry units in {unit_dir}")
+    if not apply or (record is None and operation != "install"):
+        return
+    lock_path = marker.parent / ".install.lock"
+    if not lock_path.exists():
+        # Do not create install state for a foreign effective service.
+        _binding(unit_dir, owned=record is not None)
+    _ensure_directory(marker.parent)
+    directory(marker.parent, private=True)
+    lock_fd = os.open(lock_path,
+                      os.O_RDONLY | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK,
+                      0o600)
+    try:
+        details = os.fstat(lock_fd)
+        if (not stat.S_ISREG(details.st_mode) or details.st_uid != os.getuid()
+                or stat.S_IMODE(details.st_mode) != 0o600):
+            raise ValueError("unsafe telemetry install lock")
+        fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        record, actual = validate(unit_dir, marker)
+        if record is not None and operation != "install" and record["source_root"] != str(root):
+            raise ValueError("requested source does not own this telemetry installation")
+        _binding(unit_dir, owned=record is not None)
+        if record is not None:
+            _stop()
+        if operation == "stop":
+            return
+        if operation == "uninstall":
+            validate(unit_dir, marker)
+            _binding(unit_dir, owned=True)
+            _manager("disable", NAMES[0], absent_ok=NAMES[0])
+            for name in NAMES:
+                validate(unit_dir, marker)
+                _remove_unit(unit_dir / name)
+            _manager("daemon-reload")
+            validate(unit_dir, marker)
+            if unit_dir.exists():
+                _fsync_directory(unit_dir)
+            marker.unlink()
+            _fsync_directory(marker.parent)
+            return
+        # Publish every intended path/hash BEFORE the first unit. Previous
+        # actual hashes admit a partially written upgrade on a later retry.
+        transaction = _record(root, unit_dir, rendered, actual)
+        _save_record(marker, transaction)
+        _ensure_directory(unit_dir)
+        for name in NAMES:
+            validate(unit_dir, marker)
+            _atomic_write(unit_dir / name, rendered[name], 0o644)
+        _save_record(marker, _record(root, unit_dir, rendered, rendered))
+        validate(unit_dir, marker)
+        _manager("daemon-reload")
+        validate(unit_dir, marker)
+        # This also proves the target directory participates in this manager's
+        # lookup: loading any other fragment, or none, cannot activate it.
+        _binding(unit_dir, owned=True, required=True)
+        _manager("enable", "--now", NAMES[0])
+    finally:
+        os.close(lock_fd)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--apply", action="store_true", help="Make the displayed changes")
+    actions = parser.add_mutually_exclusive_group()
+    actions.add_argument("--stop", action="store_true", help="Stop owned telemetry units")
+    actions.add_argument("--uninstall", action="store_true", help="Stop and remove owned telemetry units")
+    parser.add_argument("--source-root", type=Path, default=Path(__file__).absolute().parent.parent)
+    args = parser.parse_args(argv)
+    try:
+        root = canonical(args.source_root)
+        unit_dir, marker = layout()
+        operation = "stop" if args.stop else "uninstall" if args.uninstall else "install"
+        operate(root, unit_dir, marker, operation, args.apply)
+        return 0
+    except (OSError, ValueError, UnicodeError, RecursionError, subprocess.TimeoutExpired) as error:
+        print(f"cannot {('stop' if args.stop else 'uninstall' if args.uninstall else 'install')} telemetry: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
