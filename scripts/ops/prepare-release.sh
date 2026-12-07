@@ -30,7 +30,7 @@ notes=$(git show "$commit:CHANGELOG.md" | awk -v heading="## [$version]" '
 
 mkdir -p -- "$output"
 prefix="aterm-$version"
-git archive --format=tar --prefix="$prefix/" "$commit" | gzip -n > "$output/$prefix.tar.gz"
+git -c tar.umask=0022 archive --format=tar --prefix="$prefix/" "$commit" | gzip -n > "$output/$prefix.tar.gz"
 printf '%s\n' "$notes" > "$output/release-notes.md"
 (
     cd -- "$output"
