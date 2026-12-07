@@ -6,6 +6,17 @@ All notable changes to ATerm are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.3.2]
+
+### Improved
+
+- Clean the logo's exterior fringe and regenerate desktop icons from transparent
+  lossless masters. Keep About compact and sharp on high-resolution displays.
+- Clarify the project introduction, installation/update/recovery guides and
+  desktop/About descriptions. Add an optional internal-demo brief, presenter
+  notes, feedback template and disposable examples. Normal app use requires
+  no demo launcher or separate workspace.
+
 ## [1.3.1]
 
 ### Added

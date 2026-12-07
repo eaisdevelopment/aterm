@@ -1022,6 +1022,7 @@ class AtermApplication(Gtk.Application):
         dialog.set_website(details["website"])
         dialog.set_license(details["license"])
         dialog.set_authors(["Essential AI Solutions LTD"])
+        icons.apply_about_logo(dialog)
         if self._about_version is None:
             self._about_version = self.work.file_runner.submit_callable(runtime_version)
 
