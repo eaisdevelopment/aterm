@@ -40,6 +40,38 @@ def workspace(source: str) -> str:
     return replace(source, original, updated)
 
 
+def owner(source: str) -> str:
+    return replace(source, '''    app.show_group_grid(group.id)
+    check("C-04.grid", not terminal.get_sensitive())
+    wrapper = app.add_terminal_wrapper
+    x, y = wrapper.translate_coordinates(window, wrapper.get_allocated_width() // 2,
+                                          wrapper.get_allocated_height() // 2)
+    subprocess.run(["xdotool", "mousemove", "--window", pointer_window, str(x), str(y)],
+                   env=display_env, check=True, timeout=4)
+    tooltip = until''', '''    wrapper = app.add_terminal_wrapper
+    before = [wrapper.get_allocated_width(), wrapper.get_allocated_height()]
+    allocations = []
+    handler = wrapper.connect("size-allocate", lambda _widget, allocation:
+                              allocations.append([allocation.width, allocation.height]))
+    try:
+        app.show_group_grid(group.id)
+        check("C-04.grid", not terminal.get_sensitive())
+        check("C-04.grid-allocation", until(lambda: bool(allocations)),
+              before=before, observed=allocations)
+    finally:
+        wrapper.disconnect(handler)
+    x, y = wrapper.translate_coordinates(window, wrapper.get_allocated_width() // 2,
+                                          wrapper.get_allocated_height() // 2)
+    subprocess.run(["xdotool", "mousemove", "--window", pointer_window, str(x), str(y)],
+                   env=display_env, check=True, timeout=4)
+    def pointer_inside():
+        px, py = wrapper.get_pointer()
+        return 0 <= px < wrapper.get_allocated_width() and 0 <= py < wrapper.get_allocated_height()
+    check("C-04.pointer-inside", until(pointer_inside), pointer=list(wrapper.get_pointer()),
+          requested=[x, y], allocation=[wrapper.get_allocated_width(), wrapper.get_allocated_height()])
+    tooltip = until''')
+
+
 def runner(source: str) -> str:
     """Retain native Sway/XTEST routing while replacing historical path assumptions."""
     source = source.replace('Path("/tmp/at-sec13-rows.HzOpsv/pkg/install/usr")',
@@ -146,6 +178,8 @@ def materialize(output: Path) -> dict[str, str]:
         content = original.read_text()
         if str(target_relative) == "inherited/workspace/workspace.py":
             content = workspace(content)
+        if str(target_relative) == "inherited/owner/owner.py":
+            content = owner(content)
         if str(target_relative) == "inherited/lifecycle/lifecycle.py":
             content = (HERE / "inputs/inherited/lifecycle-live-verified/lifecycle.py.src").read_text()
         if str(target_relative) == "exact-features/created_recovery.py":
