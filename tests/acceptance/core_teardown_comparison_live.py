@@ -423,6 +423,7 @@ def run(args: argparse.Namespace) -> int:
                     log = args.output / (revision[:12] + "-" + kind + "-" + variant + ".log")
                     pins = []
                     timed_out = False
+                    code = None
                     with log.open("xb") as stream:
                         process = subprocess.Popen(scope_command(args, case, source, version, revision, kind, variant),
                             env=child_env, cwd=args.candidate, stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT)
@@ -456,6 +457,8 @@ def run(args: argparse.Namespace) -> int:
                             survivors = [item.evidence() for item in pins if not item.exited()]
                             preserved = pane(environment, "aterm_t_adjacent") == adjacent and all(not item.exited() for item in neighbors)
                             if kind == "product":
+                                if code != 0:
+                                    raise AssertionError("product worker did not complete; inspect its bounded log")
                                 record = common.load_json(case / "product.json")
                                 passed = (code == 0 and record["pass"] and cleanup.get("verified") is True
                                           and cleanup.get("empty") is True and cleanup.get("scope_failed") is False)
@@ -475,6 +478,7 @@ def run(args: argparse.Namespace) -> int:
                             write_json(args.output / (log.stem + ".failure.json"), {
                                 "pass": False, "revision": revision, "version": version, "kind": kind,
                                 "variant": variant, "failure": type(error).__name__, "private_state": str(case),
+                                "worker_exit": code,
                                 "tracked_live_before_final_cleanup": [item.evidence() for item in pins if not item.exited()],
                                 "unobserved_survivors": "unknown; incomplete attempt is not proof of absence"})
                             raise
