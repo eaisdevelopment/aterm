@@ -36,13 +36,36 @@ notes=$(git show "$commit:CHANGELOG.md" | awk -v heading="## [$version]" '
     END { if (found != 1 || !content) exit 1 }
 ') || fail "CHANGELOG.md must contain one non-empty [$version] section"
 
-mkdir -p -- "$output"
+output=$(/usr/bin/python3 - "$output" <<'PY'
+import os
+import sys
+
+path = os.path.abspath(sys.argv[1])
+if path != os.path.realpath(path) or any(ord(char) < 32 or ord(char) == 127 for char in path):
+    raise SystemExit("Release output must have a canonical path without symlinked ancestors")
+print(path)
+PY
+)
+# Claim a fresh destination exclusively. Existing directories, files and links
+# are never adopted; retries use a new output, preserving prior good exports.
+umask 022
+mkdir -- "$output" || fail "Release output must be a new directory with an existing parent: $output"
 prefix="aterm-$version"
+stage=$(mktemp -d -- "$output/.release-stage.XXXXXXXX")
+cleanup() {
+    rm -f -- "$stage/$prefix.tar.gz" "$stage/release-notes.md" "$stage/SHA256SUMS"
+    rmdir -- "$stage" 2>/dev/null || true
+    rmdir -- "$output" 2>/dev/null || true
+}
+trap cleanup EXIT
 printf -v version_marker '%s\n%s\n' "$version" "$commit"
 git -c tar.umask=0022 archive --format=tar --prefix="$prefix/" \
-    --add-virtual-file="$prefix/_version.txt:$version_marker" "$commit" | gzip -n > "$output/$prefix.tar.gz"
-printf '%s\n' "$notes" > "$output/release-notes.md"
+    --add-virtual-file="$prefix/_version.txt:$version_marker" "$commit" | gzip -n > "$stage/$prefix.tar.gz"
+printf '%s\n' "$notes" > "$stage/release-notes.md"
 (
-    cd -- "$output"
+    cd -- "$stage"
     sha256sum "$prefix.tar.gz" > SHA256SUMS
 )
+# The checksum is the final publication step; a failed build publishes none.
+mv -- "$stage/$prefix.tar.gz" "$stage/release-notes.md" "$output/"
+mv -- "$stage/SHA256SUMS" "$output/"

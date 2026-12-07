@@ -101,6 +101,25 @@ sys.exit(response[0])
     monkeypatch.delenv("TEST_SYSTEMCTL_POST_RELOAD_UNIT", raising=False)
     unit_dir, marker = module.layout()
     monkeypatch.setenv("TEST_UNIT_PATH", str(unit_dir / module.NAMES[0]))
+    original_run = module.subprocess.run
+
+    def recording_manager(command, **kwargs):
+        # No real manager is contacted. Assert the production boundary before
+        # redirecting its absolute executable to our disposable response script.
+        assert command[0] == "/usr/bin/systemctl"
+        runtime = f"/run/user/{os.getuid()}"
+        assert kwargs["env"] == {
+            "PATH": "/usr/bin:/bin", "LANG": "C", "LC_ALL": "C",
+            "XDG_RUNTIME_DIR": runtime,
+            "DBUS_SESSION_BUS_ADDRESS": f"unix:path={runtime}/bus",
+            "SYSTEMD_COLORS": "0", "SYSTEMD_PAGER": "cat",
+        }
+        assert kwargs["stdin"] == module.subprocess.DEVNULL
+        kwargs["env"] = {**kwargs["env"], **{
+            key: value for key, value in os.environ.items() if key.startswith("TEST_")}}
+        return original_run([str(systemctl), *command[1:]], **kwargs)
+
+    monkeypatch.setattr(module.subprocess, "run", recording_manager)
     return module, source, unit_dir, marker, log
 
 
@@ -164,6 +183,19 @@ def test_explicit_apply_installs_only_fixed_units_and_quotes_source(fixture):
     ]
     assert sorted(path.name for path in unit_dir.iterdir()) == sorted(module.NAMES)
     assert not (marker.parent / "aterm").exists()  # No application source export.
+
+
+def test_manager_selection_cannot_be_redirected_by_inherited_environment(fixture, monkeypatch):
+    for key in ("DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS", "XDG_RUNTIME_DIR",
+                "SYSTEMD_BUS_ADDRESS", "SYSTEMD_HOST", "SYSTEMD_MACHINE",
+                "SYSTEMD_UNIT_PATH", "LD_PRELOAD", "PYTHONPATH", "PATH"):
+        monkeypatch.setenv(key, "/foreign-manager-or-executable")
+    # recording_manager checks the exact safe environment for every query and
+    # action; only its test-only response script receives TEST_* variables.
+    assert run(fixture, "--apply") == 0
+    assert run(fixture, "--apply", "--stop") == 0
+    assert run(fixture, "--apply", "--uninstall") == 0
+    assert any(call[1] == "stop" for call in calls(fixture))
 
 
 @pytest.mark.parametrize("unsafe", ["unmarked", "marker-symlink", "unit-symlink",

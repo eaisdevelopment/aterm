@@ -40,6 +40,10 @@ This verifies the declared version and changelog at HEAD and adds the version/fu
 commit marker to an archive with safe permissions and reproducible timestamps.
 The candidate command creates local artifacts only. The tag workflow uses the
 same exporter after the owner approves publication.
+The output must be a new directory under an existing canonical parent, without
+symlinked ancestors. Existing exports are refused rather than overwritten.
+Archive and notes are built privately before publication; `SHA256SUMS` appears
+last, so a failed build cannot replace a previous good artifact set.
 
 Run substantial local tests through the [bounded guard](test-guard.md), with
 private displays and D-Bus sessions inside its argv. The guard supplies private

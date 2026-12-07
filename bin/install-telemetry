@@ -225,16 +225,26 @@ def _save_record(marker: Path, record: dict) -> None:
     _atomic_write(marker, json.dumps(record, sort_keys=True).encode() + b"\n", 0o600)
 
 
+def _manager_run(*args: str) -> subprocess.CompletedProcess:
+    """Address only this UID's local user manager, ignoring inherited overrides."""
+    runtime = f"/run/user/{os.getuid()}"
+    environment = {
+        "PATH": "/usr/bin:/bin", "LANG": "C", "LC_ALL": "C",
+        "XDG_RUNTIME_DIR": runtime,
+        "DBUS_SESSION_BUS_ADDRESS": f"unix:path={runtime}/bus",
+        "SYSTEMD_COLORS": "0", "SYSTEMD_PAGER": "cat",
+    }
+    return subprocess.run(["/usr/bin/systemctl", "--user", *args],
+                          stdin=subprocess.DEVNULL, capture_output=True,
+                          text=True, timeout=15, env=environment)
+
+
 def _manager(*args: str, absent_ok: str | None = None) -> None:
-    result = subprocess.run(["systemctl", "--user", *args], capture_output=True,
-                            text=True, timeout=15)
+    result = _manager_run(*args)
     if result.returncode == 0:
         return
     if absent_ok is not None:
-        state = subprocess.run(
-            ["systemctl", "--user", "show", "--property=LoadState", "--value", absent_ok],
-            capture_output=True, text=True, timeout=15,
-        )
+        state = _manager_run("show", "--property=LoadState", "--value", absent_ok)
         if state.returncode == 0 and state.stdout.strip() == "not-found":
             return
     raise ValueError(f"systemctl {' '.join(args)} failed")
@@ -243,10 +253,8 @@ def _manager(*args: str, absent_ok: str | None = None) -> None:
 def _binding(unit_dir: Path, *, owned: bool, required: bool = False) -> None:
     """Bind destructive/activation calls to both exact owned unit fragments."""
     for name in NAMES:
-        result = subprocess.run(
-            ["systemctl", "--user", "show", "--property=LoadState", "--property=ActiveState",
-             "--property=FragmentPath", "--property=DropInPaths", name], capture_output=True, text=True, timeout=15,
-        )
+        result = _manager_run("show", "--property=LoadState", "--property=ActiveState",
+                              "--property=FragmentPath", "--property=DropInPaths", name)
         if result.returncode:
             raise ValueError(f"cannot verify telemetry unit manager binding: {name}")
         values = {}
