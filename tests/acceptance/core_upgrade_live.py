@@ -140,7 +140,8 @@ def phase(source: Path, base: Path, name: str, replacement: Path | None) -> None
             assert app.window.get_mapped()
             assert_zero_pty_bytes(base / 'pty-bytes')
         print(json.dumps({'case': 'installed.' + name, 'display': os.environ['GDK_BACKEND'],
-                          'version': __version__, 'source': str(source), 'mapped': True,
+                          'version': __version__, 'revision': marker[1],
+                          'source': str(source), 'mapped': True,
                           'baseline_version': BASELINE_VERSION, 'baseline_revision': PIN,
                           'pane_identity': previous, 'attached_client': attached,
                           'live_install_client_preserved': replacement is not None,

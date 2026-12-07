@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import select
 import shlex
+import shutil
 import socket
 import subprocess
 import tempfile
@@ -115,6 +116,45 @@ def fixture_guard(uid):
     assert os.getuid() == uid
     assert Path('/proc/1/comm').read_text().strip() == 'systemd'
     assert Path('/run/systemd/container').read_text().strip() == 'docker'
+
+
+def installer_fault(source: Path, operation: str) -> int:
+    """Interrupt real installer publication/removal in the owned fixture only."""
+    import importlib.machinery
+    import importlib.util
+    fixture_guard(12345)
+    assert os.environ.get('ATERM_SYSTEMD_FIXTURE') == '1'
+    assert BASE in source.parents and source.name == 'retry-export' and source.is_dir()
+    assert operation in ('write', 'remove')
+    loader = importlib.machinery.SourceFileLoader('fixture_installer', str(SOURCE / 'bin/install-telemetry'))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    triggered = False
+    if operation == 'write':
+        original = module._atomic_write
+        def interrupted(path, data, mode):
+            nonlocal triggered
+            original(path, data, mode)
+            if path.name == module.NAMES[0]:
+                triggered = True
+                raise OSError('fixture interruption after first durable unit publication')
+        module._atomic_write = interrupted
+    else:
+        original = module._remove_unit
+        def interrupted(path):
+            nonlocal triggered
+            original(path)
+            if path.name == module.NAMES[0]:
+                triggered = True
+                raise OSError('fixture interruption after first durable unit removal')
+        module._remove_unit = interrupted
+    arguments = ['--source-root', str(source), '--apply']
+    if operation == 'remove':
+        arguments.append('--uninstall')
+    result = module.main(arguments)
+    assert triggered and result == 1, 'Installer did not reach the intended interruption point'
+    return result
 
 
 def foreign_peer_check():
@@ -345,13 +385,51 @@ async def gtk_probe(base):
         assert_zero_pty_bytes(count_path)
         await control('start', 'aterm-telemetry.service')
         await until(lambda: s_is_fresh(snapshot(), os.getpid()))
-        async def install_operation(*arguments):
+        async def install_operation(*arguments, source=SOURCE, expected=0, fault=None):
+            command = (['/usr/bin/python3', __file__, '--installer-fault', str(source), fault]
+                       if fault else ['/usr/bin/python3', str(SOURCE / 'bin/install-telemetry'),
+                                      '--source-root', str(source), '--apply', *arguments])
             task = asyncio.create_task(asyncio.to_thread(
-                subprocess.run, ['/usr/bin/python3', str(SOURCE / 'bin/install-telemetry'),
-                                 '--source-root', str(SOURCE), '--apply', *arguments],
-                env=manager_env, check=True, timeout=30))
+                subprocess.run, command, env=manager_env, timeout=30))
             await until(task.done, 35)
-            await task
+            result = await task
+            assert result.returncode == expected, (command, result.returncode, expected)
+
+        def unchanged_foreground():
+            assert before == tmux('list-panes', '-a', '-F', '#{pid}|#{session_id}|#{pane_id}|#{pane_pid}')
+            assert client_before == tmux('list-clients', '-F', '#{client_pid}')
+            assert_zero_pty_bytes(count_path)
+
+        # Use a second exact source export so the upgrade changes ExecStart,
+        # not just identical bytes. Interrupt actual durable writes with the
+        # real disposable user manager; the GUI and foreground stay attached.
+        retry_source = base / 'retry-export'
+        await asyncio.to_thread(shutil.copytree, SOURCE, retry_source)
+        marker = Path('/home/runtime/.local/state/aterm-telemetry/install.json')
+        units = Path('/home/runtime/.config/systemd/user')
+        config_before = config.read_bytes()
+        await install_operation(source=retry_source, fault='write', expected=1)
+        pending = json.loads(marker.read_text())
+        assert pending['source_root'] == str(retry_source)
+        assert pending['units'][str(units / 'aterm-telemetry.service')]['previous_sha256']
+        unchanged_foreground()
+        assert config.read_bytes() == config_before
+        await install_operation(source=retry_source)
+        await until(lambda: s_is_fresh(snapshot(), os.getpid()))
+        unchanged_foreground()
+        await install_operation(source=retry_source, fault='remove', expected=1)
+        assert marker.is_file() and not (units / 'aterm-telemetry.service').exists()
+        assert (units / 'aterm-telemetry.slice').is_file()
+        unchanged_foreground()
+        assert config.read_bytes() == config_before
+        await install_operation('--uninstall', source=retry_source)
+        assert not marker.exists() and not (units / 'aterm-telemetry.slice').exists()
+        await install_operation()
+        await until(lambda: s_is_fresh(snapshot(), os.getpid()))
+        unchanged_foreground()
+        assert config.read_bytes() == config_before
+        print(expected + ' installer interruption PASS: real partial upgrade and removal '
+              'retried, config and same pane/client preserved, zero foreground PTY bytes', flush=True)
         await install_operation('--uninstall')
         assert before == tmux('list-panes', '-a', '-F', '#{pid}|#{session_id}|#{pane_id}|#{pane_pid}')
         assert client_before == tmux('list-clients', '-F', '#{client_pid}')
@@ -428,5 +506,7 @@ if __name__ == '__main__':
         run_user()
     elif len(sys.argv) == 3 and sys.argv[1] == '--gtk':
         asyncio.run(gtk_probe(Path(sys.argv[2])))
+    elif len(sys.argv) == 4 and sys.argv[1] == '--installer-fault':
+        raise SystemExit(installer_fault(Path(sys.argv[2]), sys.argv[3]))
     else:
         foreign_peer_check()
