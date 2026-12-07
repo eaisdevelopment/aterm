@@ -383,6 +383,9 @@ def scope_command(args: argparse.Namespace, case: Path, source: Path, version: s
                   product_sha: str, kind: str, variant: str) -> list[str]:
     return ["/usr/bin/python3", str(HERE.parent / "core_replay/scope.py"), "--nonce", args.nonce,
         "--sha", args.sha, "--attempt", case.name, "--permit", str(case / "permit.json"), "--",
+        # tmux's optional user-bus integration must not move synthetic panes
+        # out of this verified scope. Guard queries pin the manager separately.
+        "/usr/bin/dbus-run-session", "--config-file=" + str(HERE.parent / "isolated-session.conf"), "--",
         "/usr/bin/python3", str(HERE), "worker", "--nonce", args.nonce, "--sha", args.sha,
         "--source", str(source), "--version", version, "--product-sha", product_sha,
         "--root", str(case), "--kind", kind, "--" + ("style" if kind == "product" else "mode"), variant]

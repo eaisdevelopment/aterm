@@ -169,7 +169,9 @@ def test_scope_argv_fences_candidate_and_keeps_arguments_literal(tmp_path):
     args = SimpleNamespace(nonce="a" * 32, sha="b" * 40)
     command = comparison.scope_command(args, tmp_path, tmp_path / "source space", "1.0.0", comparison.BASELINE,
                                        "product", "wrapped")
-    assert command[0] == "/usr/bin/python3" and command.count("--") == 1
+    assert command[0] == "/usr/bin/python3" and command.count("--") == 2
+    assert command[command.index("--") + 1] == "/usr/bin/dbus-run-session"
+    assert "--config-file=" + str(comparison.HERE.parent / "isolated-session.conf") in command
     assert command[command.index("--sha") + 1] == args.sha
     assert command[command.index("--source") + 1] == str(tmp_path / "source space")
     assert command[command.index("--product-sha") + 1] == comparison.BASELINE
