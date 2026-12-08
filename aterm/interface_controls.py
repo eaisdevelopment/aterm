@@ -28,6 +28,7 @@ class InterfaceTextSize:
         self._ready = False
         self._busy = False
         self._closed = False
+        self._started = False
         self._suppress = False
         self._error = "Loading interface settings"
         self._items = {}
@@ -47,7 +48,18 @@ class InterfaceTextSize:
     def attach(self, window: Gtk.Window, apply: Callable[[int], None]) -> None:
         self._window, self._apply = window, apply
         window.connect("destroy", lambda *_: setattr(self, "_closed", True))
-        self._submit(lambda: load_preferences(self.path), self._loaded)
+
+    def start(self) -> None:
+        """Activation owns workers; building a widget tree starts no file pool."""
+        if self._started or self._closed:
+            return
+        self._started = True
+        try:
+            self._submit(lambda: load_preferences(self.path), self._loaded)
+        except Exception as error:
+            failed = Future()
+            failed.set_exception(error)
+            self._loaded(failed)
 
     def _loaded(self, future: Future) -> bool:
         if self._closed:

@@ -20,6 +20,10 @@ def fixture(tmp_path):
     control = InterfaceTextSize(tmp_path / "interface.json", submit)
     window = Gtk.Window()
     control.attach(window, applied.append)
+    assert not jobs  # Merely constructing/attaching chrome starts no worker.
+    control.start()
+    control.start()
+    assert len(jobs) == 1  # Repeated activation cannot start another read.
     def finish():
         work, done = jobs.pop(0)
         future = Future()

@@ -114,3 +114,14 @@ Evidence in /home/dev/temp/aterm-backlog-delivery-2026-12-08/:
 No owner app installation, live server, credential profile or published release
 was changed. D29 full actions, D27/28, D30/31, D7 and integrated acceptance remain
 open; this does not reduce the active goal.
+
+
+D6 at 5eba4cf: full X11 1,671 passed/zero skips. Native Wayland reached
+1,656 passed but failed 15 cases and three teardowns with process/thread creation
+EAGAIN at the existing 256-task container bound. Do not count this as acceptance
+or increase the limit. Source inspection found interface settings were starting
+file pools in build_window, including standalone widget-test windows that never
+enter the application shutdown lifecycle. Moved the load to do_activate after
+shutdown wiring; attach now only binds chrome, and start is idempotent. The menu
+controller test asserts zero submissions on attach and one after repeated start.
+Re-run the complete candidate on both displays at the original task limit.

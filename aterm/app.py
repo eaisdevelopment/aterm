@@ -375,6 +375,7 @@ class AtermApplication(Gtk.Application):
             self.window = build_window(self)
             self.window.connect("destroy", self._on_window_destroyed)
             WindowGeometryTracker(self.window, self.config_path)
+            self.interface_text.start()
             self.navigator.load(self.state)
             self.activity.refresh()
             self.reconciliation.start()
