@@ -125,3 +125,28 @@ enter the application shutdown lifecycle. Moved the load to do_activate after
 shutdown wiring; attach now only binds chrome, and start is idempotent. The menu
 controller test asserts zero submissions on attach and one after repeated start.
 Re-run the complete candidate on both displays at the original task limit.
+
+
+## Verified D6 source checkpoint 1e987f3177f129df40ff05b10bbf177671cd207a
+
+- Full X11: 1,671 passed, zero skips, four deprecation warnings, exit 0;
+  x11-d6-activation.log/xml; bounded service cleanup verified.
+- Native Wayland: 1,671 passed, zero skips, five warnings, exit 0; all nine
+  schema continuity cases and all nine subsequent light/dark/HighContrast
+  interface-menu renders (100/125/200%) passed in the same bounded disposable
+  container at the original 256-task limit. Container removed on exit.
+  wayland-d6-activation.log and d6-wayland-native/ retain the evidence.
+- X11 nine-case D6 menu/render replay also passed after the last source edit:
+  d6-x11-matrix-final.log and d6-native/. Both backends keep the exact private
+  pane identity, unchanged VTE and file-content font, unchanged file bytes,
+  zero unintended reader input and the + in [project] action. The Wayland
+  compositor uses kiosk size (1600×1000); it does not prove requested 920px
+  width. Native pointer gestures, actual inactive-window/display-scale states
+  and the owner reading trial still need final integrated acceptance.
+- Advisory spec-010 at this source: nine selected claims, zero DRIFT, eight
+  review, one ok, zero unverifiable, complete. Reviewed the four higher-risk
+  groups against the same unchanged load/ownership/recovery paths and spot-
+  checked the menu/activation wiring. No confirmed ownership divergence;
+  full release-candidate review remains required. spec010-d6-activation.json.
+- Lint/diff checks pass. D6 is implemented and regression-tested; the full goal
+  is still active. No installed app change, merge or public release is claimed.
