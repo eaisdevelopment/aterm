@@ -64,6 +64,8 @@ class SupervisorPanel(Gtk.Box):
         self.get_accessible().set_name("Supervisor terminal panel")
         header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         self.status = Gtk.Label(label="Supervisor", xalign=0)
+        from aterm.ui_style import role
+        role(self.status, "heading")
         header.pack_start(self.status, True, True, 4)
         self.button = Gtk.Button(label="Start Supervisor")
         self.button.connect("clicked", lambda *_: self.start())
@@ -81,6 +83,7 @@ class SupervisorPanel(Gtk.Box):
         ))
         self.placeholder.set_line_wrap(True)
         self.placeholder.set_max_width_chars(42)
+        role(self.placeholder, "secondary")
         self.content.pack_start(self.placeholder, True, True, 0)
         self.pack_start(self.content, True, True, 0)
         self.connect("destroy", lambda *_: self.close())

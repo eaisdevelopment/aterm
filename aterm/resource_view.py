@@ -16,6 +16,7 @@ from gi.repository import GLib, Gtk  # noqa: E402
 from aterm.resource_monitor import (  # noqa: E402
     INTERVAL, STALE_SECONDS, ResourceSampler, Sample, project_level, sorted_processes,
 )
+from aterm.ui_style import key_values, role  # noqa: E402
 
 
 def size_text(value: int | None) -> str:
@@ -63,9 +64,14 @@ class ResourceView(Gtk.Box):
         )
         self.model = Gtk.ListStore(str, str, str, str, str)
         self.table = Gtk.TreeView(model=self.model)
+        role(self.table, "list")
         self.table.get_accessible().set_name("Processes sorted by RAM, largest first")
         for index, title in enumerate(("PID", "Process", "CPU", "RAM (RSS)", "Project / terminal")):
             column = Gtk.TreeViewColumn(title, Gtk.CellRendererText(), text=index)
+            heading = Gtk.Label(label=title)
+            role(heading, "field")
+            column.set_widget(heading)
+            heading.show()
             column.set_resizable(True)
             column.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
             column.set_fixed_width((65, 120, 65, 95, 180)[index])
@@ -141,21 +147,19 @@ class ResourceView(Gtk.Box):
         if sample.swap_total is not None and sample.swap_free is not None:
             swap = f"{size_text(sample.swap_total - sample.swap_free)} / {size_text(sample.swap_total)}"
         load = " / ".join(f"{n:.2f}" for n in sample.load) if sample.load else "unavailable"
-        self.host.set_text(f"Host CPU {cpu} · Load {load}\nRAM {ram}\nSwap {swap}")
+        key_values(self.host, [("Host CPU", cpu), ("Load", load), ("RAM", ram), ("Swap", swap)])
         app = next((p for p in sample.processes if p.pid == os.getpid()), None)
         servers = {p.server_pid for p in sample.panes}
         server = [p for p in sample.processes if p.pid in servers]
-        self.application.set_text(
-            f"ATerm {size_text(app.rss if app else None)} · "
-            f"tmux server {size_text(sum(p.rss for p in server) if server else None)}\n"
-            f"Pane history storage {size_text(sum(p.history_bytes for p in sample.panes) if sample.tmux_complete else None)}"
-        )
-        counts = (f"{len({p.session for p in sample.panes})} sessions · {len(sample.panes)} panes"
-                  if sample.tmux_complete else f"Sessions/panes unavailable or partial · {len(sample.panes)} verified")
-        self.state.set_text(
-            counts +
-            f"\n{self._sampler.event_count} observed terminal events this run"
-        )
+        key_values(self.application, [
+            ("ATerm", size_text(app.rss if app else None)),
+            ("tmux server", size_text(sum(p.rss for p in server) if server else None)),
+            ("History storage", size_text(sum(p.history_bytes for p in sample.panes) if sample.tmux_complete else None)),
+        ])
+        sessions = str(len({p.session for p in sample.panes})) if sample.tmux_complete else "unavailable or partial"
+        terminals = str(len(sample.panes)) if sample.tmux_complete else f"{len(sample.panes)} verified; partial"
+        key_values(self.state, [("Sessions", sessions), ("Terminals", terminals),
+                               ("Events this run", str(self._sampler.event_count))])
         self._render_processes()
         self.events.set_text("\n".join(event.text() for event in sample.events[-3:])
                              or "No lifecycle transitions observed")
