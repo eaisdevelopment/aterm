@@ -7,7 +7,7 @@
 | WM-03 D24 copy | Implemented; integrated/native acceptance pending | Local Copy selection, cross-project Paste, bounded staged recursive copy, no-overwrite publication and cancellation/failure checks. |
 | WM-04 D25 indicators | Implemented; integrated/native acceptance pending | Each tab uses its own ActivityStatus color; explicit neutral reset and unchanged attachment text. |
 | WM-05 D26 process sorting | Implemented; integrated/native acceptance pending | Ascending-first/reverse column clicks; stable numeric sorting before display limit; unknown CPU last. |
-| WM-06 D27/28 ordering | Not implemented | Persist choice and enable manual moves/drag |
+| WM-06 D27/28 ordering | Implemented; native gestures and full regression pending | Explicit heading modes, schema-v5 persistence, within-group handle drags and boundary-aware menu moves. |
 | WM-07 D30 recovery | Not implemented | Atomic retained snapshots and startup flow |
 | WM-08 D31 session files | Not implemented | File chooser export/import and ownership |
 | WM-09 D32 event names | Implemented; integrated/native acceptance pending | Structured bounded events, observed labels retained, truthful detection wording and explicit raw-ID diagnostics. |
@@ -150,3 +150,34 @@ Re-run the complete candidate on both displays at the original task limit.
   full release-candidate review remains required. spec010-d6-activation.json.
 - Lint/diff checks pass. D6 is implemented and regression-tested; the full goal
   is still active. No installed app change, merge or public release is claimed.
+
+
+## D27/D28 ordering checkpoint
+
+- Backend: 98 config/model/layout checks pass. Editor/navigator: 31 pass.
+- Heading/menu/drag-handle GTK replay: 68 passed, one skipped because the native
+  clipboard fixture was not enabled. Exact schema/heading expectations were
+  updated to v5 and the explicit mode menu; prior data-preservation assertions
+  remain. Full display runs with the fixture are required.
+- The header offers Alphabetical (A–Z) / Manual order. Handle presses on an
+  inactive project suppress selection and preserve the selected project; label
+  clicks retain their native route. Actual native drag gestures remain NOT
+  VERIFIED. Drops carry stable IDs, accept only a same-widget source and a
+  same-group target, reject stale layout revisions and publish only after the
+  LayoutEditor transaction persists. No source-delete callback is used.
+- Context-menu first/last moves are disabled. Manual mode enables within-group
+  moves; failed writes restore mode, order and selection.
+- Config schema v5 and a 4→5 migration preserve the previous alphabetical view
+  and original-byte rollback copy. Named layouts retain mode and manual arrays.
+  Clarified spec-010's historical introduction of ownership in v4 rather than
+  falsely describing the new ordering field as that original v4 extension.
+- Spec-010 advisory selected 33 claims. Initial moved excerpts produced four
+  abstentions; two oversized replacements were then narrowed to enforcing
+  ranges. Final map validates without truncation warnings: zero DRIFT, 29 review,
+  four ok, zero unverifiable, complete. Read the changed config/serialization/
+  transaction paths and the previously reviewed load/recovery call order; no
+  confirmed ownership change. This is advisory evidence, not native acceptance.
+  Receipt: spec010-ordering.json. Full final-candidate review remains required.
+- Native pointer/keyboard validation, long-list drag scrolling, startup/layout
+  mode round trips and complete X11/Wayland regressions remain open. Existing
+  historical schema checks must replay for v5. No app install or release.
