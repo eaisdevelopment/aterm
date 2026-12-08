@@ -71,3 +71,17 @@ def test_close_while_loading_does_not_apply_to_a_dead_window(tmp_path):
     window.destroy()
     finish()
     assert applied == [] and not control._ready
+
+
+def test_fresh_controls_load_the_last_saved_choice(tmp_path):
+    control, window, applied, finish = fixture(tmp_path)
+    finish()
+    control._items[175].set_active(True)
+    finish()
+    window.destroy()
+    control, window, applied, finish = fixture(tmp_path)
+    try:
+        finish()
+        assert applied == [175] and control._items[175].get_active()
+    finally:
+        window.destroy()

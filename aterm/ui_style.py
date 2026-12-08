@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import weakref
 
-from gi.repository import Gtk
+from gi.repository import Gtk, Pango
 
 
 @dataclass(frozen=True)
@@ -42,6 +42,8 @@ def role(widget: Gtk.Widget, name: str) -> Gtk.Widget:
     if name not in ("heading", "field", "value", "secondary", "tab-name", "list"):
         raise ValueError("Unknown ATerm text role")
     widget.get_style_context().add_class("aterm-" + name)
+    if isinstance(widget, (Gtk.Label, Gtk.Entry, Gtk.TreeView, Gtk.ComboBox)):
+        widget.get_style_context().add_class("aterm-ui-text")
     return widget
 
 
@@ -68,6 +70,7 @@ class ChromeStyle:
 
     def __init__(self, window: Gtk.Window) -> None:
         self.window = window
+        self.text_scale = 100
         window._aterm_chrome_style = self
         self._widgets = weakref.WeakSet()
         self._provider = Gtk.CssProvider()
@@ -76,7 +79,8 @@ class ChromeStyle:
                                                 Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         settings = window.get_settings()
         self._signals = [(settings, settings.connect("notify::" + name, self.reload))
-                         for name in ("gtk-theme-name", "gtk-application-prefer-dark-theme")]
+                         for name in ("gtk-theme-name", "gtk-application-prefer-dark-theme",
+                                      "gtk-font-name", "gtk-xft-dpi")]
         self._closed = False
         window.connect("destroy", self.close)
         self.track(window)
@@ -89,10 +93,15 @@ class ChromeStyle:
         if isinstance(widget, Gtk.TextView) or widget.__gtype__.name.startswith("Vte"):
             return
         self._widgets.add(widget)
+        if isinstance(widget, (Gtk.Label, Gtk.Entry, Gtk.TreeView, Gtk.ComboBox)):
+            widget.get_style_context().add_class("aterm-ui-text")
         if isinstance(widget, Gtk.Label):
             widget.get_style_context().add_class("aterm-label")
         if isinstance(widget, Gtk.Notebook):
             widget.get_style_context().add_class("aterm-tabs")
+            for page in widget.get_children():
+                self._track_tab(widget, page)
+            widget.connect("page-added", lambda book, page, _number: self._track_tab(book, page))
         if isinstance(widget, Gtk.Container):
             for child in widget.get_children():
                 self.track(child)
@@ -102,11 +111,32 @@ class ChromeStyle:
             if submenu is not None:
                 self.track(submenu)
 
+    def _track_tab(self, notebook: Gtk.Notebook, page: Gtk.Widget) -> None:
+        self.track(page)
+        label = notebook.get_tab_label(page)
+        if label is not None:
+            self.track(label)
+
+    def set_text_scale(self, scale: int) -> None:
+        from aterm.interface_preferences import TEXT_SCALES
+        if type(scale) is not int or scale not in TEXT_SCALES:
+            raise ValueError("Unsupported interface text size")
+        self.text_scale = scale
+        self.reload()
+
     def reload(self, *_args) -> None:
         if self._closed:
             return
         colors = palette(self.window)
         css = ".aterm-heading, .aterm-value { font-weight: 600; }\n"
+        if self.text_scale != 100:
+            font = Pango.FontDescription.from_string(
+                self.window.get_settings().get_property("gtk-font-name")
+            )
+            size = (font.get_size() or 10 * Pango.SCALE) / Pango.SCALE
+            unit = "px" if font.get_size_is_absolute() else "pt"
+            # A desktop baseline avoids multiplying nested table/header labels.
+            css += f".aterm-ui-text {{ font-size: {size * self.text_scale / 100:.3f}{unit}; }}\n"
         if colors is not None:
             css += f"""
 label.aterm-label {{ color: {colors.text}; }}

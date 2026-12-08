@@ -11,9 +11,9 @@
 | WM-07 D30 recovery | Not implemented | Atomic retained snapshots and startup flow |
 | WM-08 D31 session files | Not implemented | File chooser export/import and ownership |
 | WM-09 D32 event names | Implemented; integrated/native acceptance pending | Structured bounded events, observed labels retained, truthful detection wording and explicit raw-ID diagnostics. |
-| WM-10 D6 UI text sizing | Not implemented | Respect terminal exclusion |
+| WM-10 D6 UI text sizing | Implemented; native acceptance in progress | View → Interface Text Size, persisted desktop-relative choices, font-aware process columns and scrolling. Preserve VTE/viewer content fonts. |
 | WM-11 D7 Debian distribution | Not implemented | Exact tested artifact and publication decision |
-| UI-01 approved readability | Design approved; app not implemented | Standalone styling task |
+| UI-01 approved readability | Standalone implementation checkpoint a658010 | Draft PR #188; full X11/Wayland suites each 1,651 passed, further acceptance remains open. |
 | Integrated/native/regression acceptance | Not run | Exact candidate on X11 and native Wayland |
 | Release documentation/publication | Not prepared | Final owner decision after complete candidate |
 
@@ -78,3 +78,39 @@ installation). Lint of the first-batch aterm package passed, exit 0.
 
 Next work remains the full listed scope. UI implementation has its own worktree
 and specification 020; it is not part of the 1648-test feature checkpoint.
+
+
+## D6 implementation checkpoint
+
+The text-size branch is stacked on the standalone readability checkpoint, not
+mixed into its source commit. Interface settings are read/written on the existing
+file pool; one in-flight change is disabled until the durable result. Compare-
+before-replace prevents stale writes. 100% removes the font rule and inherits
+the desktop. Explicit sizes derive from the desktop font baseline on tagged
+chrome leaves/lists, so nested headers do not double-scale. Theme/font/DPI
+notifications reload that scoped provider; VTE and TextView remain excluded.
+New notebook pages and tab labels are explicitly tracked, including the viewer's
+Save button. Numeric process columns derive minimum widths from font metrics;
+a vertical resource viewport keeps large readouts reachable at constrained height.
+
+Evidence in /home/dev/temp/aterm-backlog-delivery-2026-12-08/:
+- Preferences/controller: 18 focused checks passed; an initial missing GTK3
+  version declaration caused a collection failure and was corrected explicitly.
+- Initial wired run: 55 passed/one skipped (native clipboard fixture absent).
+- Broad run: 1,669 passed/one failed; the exact menu list correctly flagged the
+  new text-size submenu. Updated that declared UI expectation, preserving all
+  prior entries. Not a final pass.
+- A broad allocation-based discovery attempt caused excess layout work and a
+  native deadline/quit failure. Removed it; notebook page-added tracking covers
+  the observed missing chrome without scanning during every allocation.
+- Final focused replay at that point: 65 passed/one skipped; native dark X11
+  200% at 1100×800 passed with unchanged VTE font, file-content font/bytes and
+  exact pane identity, zero reader input. The viewer Save control is now enlarged;
+  process numbers fit their columns. Full final suites are still required.
+- Settings tests also cover every supported percentage, external stale writes,
+  failed saves, unknown/future data preservation and a fresh control instance
+  restoring the last choice. Final replay after the last test additions pending.
+
+No owner app installation, live server, credential profile or published release
+was changed. D29 full actions, D27/28, D30/31, D7 and integrated acceptance remain
+open; this does not reduce the active goal.

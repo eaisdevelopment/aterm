@@ -35,6 +35,8 @@ from aterm.config import (  # noqa: E402
 from aterm.deps import report_failures, run_checks  # noqa: E402
 from aterm.files import FileTree  # noqa: E402
 from aterm.layout_editor import LayoutEditor  # noqa: E402
+from aterm.interface_controls import InterfaceTextSize  # noqa: E402
+from aterm.interface_preferences import preferences_path  # noqa: E402
 from aterm.layouts_controller import LayoutsController  # noqa: E402
 from aterm.marked import MarksController  # noqa: E402
 from aterm.model import (  # noqa: E402
@@ -105,6 +107,7 @@ class AtermApplication(Gtk.Application):
         self.tmux_path = tmux_path
         self.sessions = SessionService()
         self.work = BackgroundWork(self.sessions.runner)
+        self.interface_text = InterfaceTextSize(preferences_path(self.config_path), self.work.submit_file)
         self._telemetry_publisher: RegistrationPublisher | None = None
         self._telemetry_heartbeat: int | None = None
         self._about_version: Future | None = None
@@ -1316,6 +1319,8 @@ def build_menu_bar(app: AtermApplication) -> Gtk.MenuBar:
     view_menu.append(item("Recover Terminals", app.show_terminal_recovery))
     view_menu.append(item("Marked Terminals", app.marks.show))
     view_menu.append(app.marks.create_jump_item())
+    view_menu.append(Gtk.SeparatorMenuItem())
+    view_menu.append(app.interface_text.menu_item)
     bar.append(view_item)
 
     management_item = Gtk.MenuItem(label="Management")
@@ -1371,6 +1376,7 @@ def build_window(app: AtermApplication) -> Gtk.ApplicationWindow:
     width, _ = navigator_title.get_preferred_width()
     navigator_title.set_size_request(width, -1)
     navigator_title.set_markup(plain_title)
+    navigator_title.set_ellipsize(Pango.EllipsizeMode.END)
 
     def update_navigator_title(view, _property) -> None:
         navigator_title.set_markup(focused_title if view.has_focus() else plain_title)
@@ -1440,7 +1446,10 @@ def build_window(app: AtermApplication) -> Gtk.ApplicationWindow:
     resource_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
     resource_box.pack_start(_section_title("RESOURCES & EVENTS"), False, False, 0)
     resource_box.pack_start(app.resources, True, True, 0)
-    app.right_panel.pack2(resource_box, True, False)
+    resource_scroll = Gtk.ScrolledWindow()
+    resource_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+    resource_scroll.add(resource_box)
+    app.right_panel.pack2(resource_scroll, True, False)
     app.right_panel.set_size_request(340, -1)
     _split_evenly(app.right_panel)
     protect_panel_focus(window, app.right_panel, app.workspace)
@@ -1461,7 +1470,8 @@ def build_window(app: AtermApplication) -> Gtk.ApplicationWindow:
     root.pack_start(outer, True, True, 0)
     window.add(root)
     from aterm.ui_style import ChromeStyle
-    ChromeStyle(window)
+    chrome = ChromeStyle(window)
+    app.interface_text.attach(window, chrome.set_text_scale)
     return window
 
 

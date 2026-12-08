@@ -987,7 +987,9 @@ def test_production_sidebar_is_visible_even_split_and_reversible(tmp_path):
         app.window.show_all()
         assert app.right_panel.get_visible()
         assert app.supervisor in app.right_panel.get_children()
-        assert app.resources.get_parent() in app.right_panel.get_children()
+        # D6 keeps enlarged readouts reachable through a vertical viewport.
+        assert app.resources.is_ancestor(app.right_panel)
+        assert isinstance(app.right_panel.get_child2(), Gtk.ScrolledWindow)
         assert app.right_panel.get_child1() is app.supervisor
         view = next(item for item in app.menu_bar.get_children() if item.get_label() == 'View')
         toggle = next(item for item in view.get_submenu().get_children()

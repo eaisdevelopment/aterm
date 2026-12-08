@@ -12,7 +12,7 @@ def test_desktop_default_and_each_supported_size_round_trip(tmp_path):
     snapshot = settings.load_preferences(path)
     assert snapshot.preferences.text_scale == 100
     assert not path.exists()
-    for scale in (125, 200, 80, 100):
+    for scale in (80, 90, 100, 110, 125, 150, 175, 200):
         snapshot = settings.save_preferences(path, snapshot, settings.InterfacePreferences(scale))
         assert settings.load_preferences(path).preferences.text_scale == scale
         assert path.stat().st_mode & 0o777 == 0o600

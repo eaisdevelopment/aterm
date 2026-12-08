@@ -26,6 +26,7 @@ def main() -> int:
     parser.add_argument("--text-scale", type=int, choices=(100, 150, 200), default=100)
     parser.add_argument("--width", type=int, default=1440)
     parser.add_argument("--height", type=int, default=900)
+    parser.add_argument("--zoom", type=int, choices=(80, 100, 125, 150, 200), default=100)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     report, errors = {}, []
@@ -79,8 +80,9 @@ def main() -> int:
         baseline = None
         observed_at = None
         focused_at = None
+        viewer_font = None
         def observe():
-            nonlocal baseline, observed_at, focused_at
+            nonlocal baseline, observed_at, focused_at, viewer_font
             try:
                 if time.monotonic() > deadline:
                     raise AssertionError("UI rendering deadline")
@@ -88,6 +90,8 @@ def main() -> int:
                     return GLib.SOURCE_CONTINUE
                 tab = app.workspace.tab_for(project.id, terminal.id)
                 if tab is None or not tab._attached or app.resources._sample is None:
+                    return GLib.SOURCE_CONTINUE
+                if not app.interface_text._ready:
                     return GLib.SOURCE_CONTINUE
                 if baseline is None:
                     app.navigator.select_project(project.id)
@@ -99,16 +103,27 @@ def main() -> int:
                 if time.monotonic() - observed_at < .4:
                     return GLib.SOURCE_CONTINUE
                 if focused_at is None:
+                    entries = list(app.workspace.viewer_entries())
+                    if len(entries) != 1:
+                        return GLib.SOURCE_CONTINUE
+                    viewer_font = entries[0][2].text_view.get_style_context().get_font(
+                        Gtk.StateFlags.NORMAL).to_string()
+                    app.interface_text._items[args.zoom].activate()
                     app.navigator.view.grab_focus()
                     focused_at = time.monotonic()
                     return GLib.SOURCE_CONTINUE
                 if time.monotonic() - focused_at < .3:
                     return GLib.SOURCE_CONTINUE
+                if app.interface_text._busy:
+                    return GLib.SOURCE_CONTINUE
+                assert app.window._aterm_chrome_style.text_scale == args.zoom
                 assert tab._vte.get_font().to_string() == baseline
                 assert identity() == original
                 assert trace.read_bytes() == b""
                 assert note.read_bytes() == b"Content stays unchanged.\n"
                 assert len(list(app.workspace.viewer_entries())) == 1
+                assert list(app.workspace.viewer_entries())[0][2].text_view.get_style_context().get_font(
+                    Gtk.StateFlags.NORMAL).to_string() == viewer_font
                 assert app.add_terminal_button.get_label() == "+ in Website"
                 colors = palette(app.window)
                 if colors is None:
@@ -121,7 +136,7 @@ def main() -> int:
                 assert app.window.get_focus() is app.navigator.view
                 width, height = app.window.get_allocated_width(), app.window.get_allocated_height()
                 backend = os.environ.get("GDK_BACKEND")
-                variant = f"{args.theme}-{args.text_scale}-{args.width}"
+                variant = f"{args.theme}-{args.text_scale}-{args.width}-zoom{args.zoom}"
                 image_path = args.output / f"native-{variant}.png"
                 if backend == "x11":
                     image = Gdk.pixbuf_get_from_window(app.window.get_window(), 0, 0, width, height)
@@ -142,6 +157,7 @@ def main() -> int:
                               heading_color=colors.heading if colors else "native HighContrast",
                               text_scale=args.text_scale, requested_width=args.width,
                               scale_factor=app.window.get_scale_factor(),
+                              interface_zoom=args.zoom, viewer_font_unchanged=True,
                               contrast=contrast_samples(app, colors),
                               add_terminal=app.add_terminal_button.get_label())
                 app.on_quit()
@@ -162,7 +178,7 @@ def main() -> int:
             GLib.timeout_add(100, observe)
             Gtk.main()
             report["errors"] = errors
-            variant = f"{args.theme}-{args.text_scale}-{args.width}"
+            variant = f"{args.theme}-{args.text_scale}-{args.width}-zoom{args.zoom}"
             (args.output / f"native-{variant}.json").write_text(json.dumps(report, indent=2))
             if errors:
                 raise AssertionError(errors)
