@@ -574,7 +574,7 @@
       "line": 38,
       "text": "The recovery dialog opens from **View → Recover Terminals**.",
       "code": [
-        "aterm/app.py:1302-1319",
+        "aterm/app.py:1306-1325",
         "aterm/app.py:AtermApplication.show_terminal_recovery",
         "aterm/recovery_controller.py:69-84"
       ],

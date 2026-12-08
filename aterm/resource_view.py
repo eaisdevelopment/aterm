@@ -81,8 +81,12 @@ class ResourceView(Gtk.Box):
                 column.connect("clicked", self._sort_clicked, sort_key)
                 self._sort_columns[sort_key] = column
             self.table.append_column(column)
+        self._column_text_sizes = ()
+        self.table.connect("style-updated", self._size_columns_for_text)
         self._update_sort_indicators()
         scroll = Gtk.ScrolledWindow()
+        self._process_scroll = scroll
+        scroll.set_min_content_height(96)
         scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         scroll.add(self.table)
         self.pack_start(scroll, True, True, 0)
@@ -96,6 +100,20 @@ class ResourceView(Gtk.Box):
         label.set_max_width_chars(55)
         self.pack_start(label, False, False, 0)
         return label
+
+    def _size_columns_for_text(self, table: Gtk.TreeView) -> None:
+        """Keep numeric fields whole when desktop/interface text size increases."""
+        examples = ("4294967295", "Process 000000", "100000.0%", "9999.99 GiB", "Project / terminal")
+        widths = tuple(max(default, table.create_pango_layout(text).get_pixel_size()[0] + 24)
+                       for default, text in zip((65, 120, 65, 95, 180), examples))
+        if widths == self._column_text_sizes:
+            return  # A sample/selection refresh must preserve manual column resizing.
+        self._column_text_sizes = widths
+        for column, width in zip(table.get_columns(), widths):
+            column.set_fixed_width(width)
+        if hasattr(self, "_process_scroll"):
+            height = table.create_pango_layout("Process").get_pixel_size()[1]
+            self._process_scroll.set_min_content_height(max(96, 4 * height + 36))
 
     def start(self) -> None:
         if self._sources or self._closed:

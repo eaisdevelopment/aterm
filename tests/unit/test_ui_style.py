@@ -70,3 +70,48 @@ def test_high_contrast_does_not_override_native_colors():
     finally:
         settings.set_property("gtk-theme-name", original)
         window.destroy()
+
+
+def test_interface_zoom_uses_one_desktop_baseline_and_excludes_content_fonts():
+    from tests.waiting import iterate_gtk, wait_until
+    window = Gtk.Window()
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    window.add(box)
+    label, viewer, terminal = Gtk.Label(label="Host CPU"), Gtk.TextView(), Vte.Terminal()
+    box.add(label)
+    table = Gtk.TreeView(model=Gtk.ListStore(str))
+    role(table, "list")
+    column = Gtk.TreeViewColumn("CPU", Gtk.CellRendererText(), text=0)
+    heading = Gtk.Label(label="CPU")
+    role(heading, "field")
+    column.set_widget(heading)
+    table.append_column(column)
+    box.add(table)
+    notebook = Gtk.Notebook()
+    box.add(notebook)
+    box.add(viewer)
+    box.add(terminal)
+    manager = ChromeStyle(window)
+    window.show_all()
+    def font(widget):
+        return widget.get_style_context().get_font(Gtk.StateFlags.NORMAL).get_size()
+    try:
+        assert wait_until(window.get_mapped, iterate=iterate_gtk)
+        baseline, contents, terminal_font = font(label), font(viewer), terminal.get_font().to_string()
+        manager.set_text_scale(200)
+        assert wait_until(lambda: font(label) == 2 * baseline, iterate=iterate_gtk)
+        assert font(heading) == font(label) == font(table)  # Never double-scale the header.
+        assert font(viewer) == contents
+        assert terminal.get_font().to_string() == terminal_font
+        dynamic = Gtk.Label(label="Attached")
+        page = Gtk.Box()
+        save = Gtk.Button(label="Save")
+        page.pack_start(save, False, False, 0)
+        notebook.append_page(page, dynamic)
+        assert dynamic.get_style_context().has_class("aterm-ui-text")
+        assert save.get_child().get_style_context().has_class("aterm-ui-text")
+        manager.set_text_scale(100)
+        assert wait_until(lambda: font(label) == baseline, iterate=iterate_gtk)
+        assert "font-size" not in manager._provider.to_string()
+    finally:
+        window.destroy()
