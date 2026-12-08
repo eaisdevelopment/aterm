@@ -24,9 +24,17 @@ def release_data(version="1.4.0"):
     ]}
 
 
+@pytest.fixture(autouse=True)
+def installed_package_baseline(monkeypatch):
+    """Synthetic update checks start at 1.3.0 regardless of this checkout's release."""
+    monkeypatch.setattr(updates, "__version__", "1.3.0")
+
+
 @pytest.fixture
 def release_source(tmp_path, monkeypatch):
     """Real installer and desktop template, synthetic release transport only."""
+    # This fixture is also imported by GUI test modules, outside the autouse scope.
+    monkeypatch.setattr(updates, "__version__", "1.3.0")
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     monkeypatch.setattr(updates, "runtime_version", lambda: "v1.3.0")
