@@ -47,7 +47,7 @@ from aterm.model import (  # noqa: E402
     iter_projects,
 )
 from aterm.resource_view import ResourceView  # noqa: E402
-from aterm.supervisor_panel import SupervisorPanel  # noqa: E402
+from aterm.supervisor_panel import SupervisorPanel, protect_panel_focus  # noqa: E402
 from aterm.telemetry_registration import RegistrationPublisher  # noqa: E402
 from aterm.navigator import (  # noqa: E402
     KIND_GROUP,
@@ -1396,6 +1396,7 @@ def build_window(app: AtermApplication) -> Gtk.ApplicationWindow:
     app.right_panel.pack2(resource_box, True, False)
     app.right_panel.set_size_request(340, -1)
     _split_evenly(app.right_panel)
+    protect_panel_focus(window, app.right_panel, app.workspace)
 
     center_and_right = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
     center_and_right.pack1(workspace_pane, True, False)

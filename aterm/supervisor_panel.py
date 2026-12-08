@@ -5,6 +5,7 @@ from __future__ import annotations
 from concurrent.futures import Future
 from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import gi
 
@@ -21,7 +22,28 @@ from aterm.tmux import (  # noqa: E402
     run_metadata, server_presence, systemd_run_available,
 )
 
+if TYPE_CHECKING:
+    from aterm.workspace import Workspace
+
 OPERATION = "opening Supervisor"
+
+
+def protect_panel_focus(window: Gtk.Window, panel: Gtk.Widget, workspace: Workspace) -> None:
+    """Fence older workspace jobs while the user works in either sidebar section."""
+    suspended = False
+
+    def synchronize(_window, focus) -> None:
+        nonlocal suspended
+        external = focus is not None and (focus is panel or focus.is_ancestor(panel))
+        if external and not suspended:
+            suspended = True
+            workspace.suspend_automatic_focus()
+        elif suspended and not external:
+            suspended = False
+            workspace.resume_automatic_focus()
+
+    window.connect("set-focus", synchronize)
+    window.connect("destroy", lambda *_: synchronize(window, None))
 
 
 class SupervisorPanel(Gtk.Box):
