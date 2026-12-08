@@ -24,6 +24,7 @@ from aterm.model import (
 from aterm.recovery import RecoveryDialog, RecoveryRow
 from aterm.sets import SetError, saved_terminal_hints
 from aterm.state import StateStore
+from aterm.supervisor_state import current_supervisor
 from aterm.tmux import Discovery, TmuxError, discover_recovery_sessions, verify_recovery_session
 
 if TYPE_CHECKING:
@@ -159,6 +160,7 @@ class RecoveryController:
         hints = hints or {}
         state = self._store.layout
         rows = []
+        panel_terminal = current_supervisor(state)
         for entry in state.outside_layout:
             terminal = entry.terminal
             identity = discovery.identities.get(terminal.session_name)
@@ -167,7 +169,9 @@ class RecoveryController:
                 terminal.session_name, terminal.name,
                 f"{entry.project_name} · {'Live' if live else 'Unverified'}",
                 identity if live else None, entry.project_id,
-                "" if live else "Refresh to verify that this session is still running.",
+                ("This terminal is already in the Supervisor panel. Use its Reconnect action."
+                 if terminal is panel_terminal else
+                 "" if live else "Refresh to verify that this session is still running."),
             ))
         owned = self._store.owned_session_names()
         for name, identity in sorted(discovery.identities.items()):

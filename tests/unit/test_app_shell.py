@@ -258,7 +258,7 @@ def test_window_layout_is_nested_panes_with_navigator_and_workspace():
     window = build_test_window(app)
 
     assert window.get_title() == "ATerm"
-    assert window.get_default_size() == (1000, 700)
+    assert window.get_default_size() == (1440, 700)
 
     root = window.get_child()
     assert isinstance(root, Gtk.Box)
@@ -278,7 +278,10 @@ def test_window_layout_is_nested_panes_with_navigator_and_workspace():
     assert any(child is app.file_tree for child in file_pane.get_children())
     assert app.refresh_files_button is not None
 
-    workspace_pane = outer.get_child2()
+    center_and_right = outer.get_child2()
+    assert isinstance(center_and_right, Gtk.Paned)
+    assert center_and_right.get_child2() is app.right_panel
+    workspace_pane = center_and_right.get_child1()
     assert isinstance(workspace_pane, Gtk.Box)
     assert app.all_terminals in workspace_pane.get_children()
     assert app.all_terminals.get_visible_child() is app.workspace
@@ -975,3 +978,49 @@ def test_restart_saves_workspace_and_schedules_waiter_before_normal_gui_close(tm
     app.on_restart_updated(Path("/new"))
     assert wait_until(lambda: app.window is None, timeout=3, iterate=iterate_gtk)
     assert targets == [Path("/new")]
+
+def test_production_sidebar_is_visible_even_split_and_reversible(tmp_path):
+    app = create_application()
+    app.config_path = tmp_path / 'config.json'
+    app.window = build_test_window(app)
+    try:
+        app.window.show_all()
+        assert app.right_panel.get_visible()
+        assert app.supervisor in app.right_panel.get_children()
+        assert app.resources.get_parent() in app.right_panel.get_children()
+        assert app.right_panel.get_child1() is app.supervisor
+        view = next(item for item in app.menu_bar.get_children() if item.get_label() == 'View')
+        toggle = next(item for item in view.get_submenu().get_children()
+                      if item.get_label() == 'Supervisor and Resources')
+        toggle.set_active(False)
+        assert not app.right_panel.get_visible()
+        toggle.set_active(True)
+        assert app.right_panel.get_visible()
+    finally:
+        app.window.destroy()
+
+
+def test_supervisor_ownership_cannot_be_recovered_as_a_duplicate_project_tab():
+    from aterm.supervisor_state import register_supervisor
+    from aterm.tmux import Discovery, SessionIdentity
+
+    app = create_application()
+    terminal = register_supervisor(app.state, lambda _: None)
+    identity = SessionIdentity(terminal.session_name, 10, 22, '$1')
+    discovery = Discovery(True, {terminal.session_name: False}, identities={terminal.session_name: identity})
+    rows = []
+
+    class Listing:
+        def show_listing(self, observed, _projects, _message):
+            rows.extend(observed)
+
+        def set_busy(self, _busy):
+            pass
+
+    app.recovery._show_recovery_listing(Listing(), discovery)
+    assert len(rows) == 1
+    assert rows[0].identity == identity
+    assert 'already in the Supervisor panel' in rows[0].unavailable
+    app.resources.close()
+    app.supervisor.close()
+    app.work.close()

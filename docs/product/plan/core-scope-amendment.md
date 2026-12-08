@@ -1,5 +1,9 @@
 # Approved core telemetry scope amendment
 
+**1.4.0 follow-up:** The owner-required Supervisor and resource panels are delivered in 1.4.0 under [specification 018](../../../specs/018-supervisor-resources/spec.md). The earlier scope and evidence below remain historical; automatic resource-warning input and project-folder changes remain deferred.
+
+**Subsequent scope correction — 8 December 2026:** [Owner direction](owner-scope-correction-2026-12-08.md) rejects the claimed deferral of BL-D14/BL-D18; both panels remain required and unimplemented. BL-D19 automatic warnings and BL-D8 folder changes are explicitly deferred. This document retains the historical published release scope and evidence; it is not the current authority to defer the panels.
+
 Authority: the owner approved read-only application telemetry for Supervisor on
 5 December 2026 and, on 7 December, deferred provider/agent balance monitoring
 while setting the remaining core-release goal. The active goal explicitly

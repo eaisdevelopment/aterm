@@ -55,7 +55,7 @@ map to plan physical keyboard and pointer checks and select regressions.
       Record any exception already approved for this release and represented in
       its gate configuration.
 
-For the core telemetry release, also complete
+For the historical 1.3.0 core telemetry release only, also complete
 [A0–A7](product/plan/non-provider-delivery.md) against the same candidate:
 
 - [ ] Record normal launcher mapping separately from alive-only or API-driven
@@ -68,10 +68,28 @@ For the core telemetry release, also complete
       measurement duration and kernel/service resource limits. An initial or
       unavailable metric is not zero; stale observations remain explicit.
 - [ ] Verify no provider UI/backend/credentials/bundles, full Supervisor panel,
-      host resource UI or automatic prompts were added under this release.
+      host resource UI or automatic prompts were added under that release.
 - [ ] Reconcile all 40 backlog IDs and every current open PR head, preserving
       owners, evidence-gated decisions and explicit next actions. A proposed
       closure is not a remote closure.
+
+For the 1.4.0 sidebar release, apply [SR-01–SR-08](../specs/018-supervisor-resources/spec.md):
+
+- [ ] Record the owner's 8 December 2026 direction to deliver Supervisor and
+      resources, and the subsequent publication decision. It supersedes the
+      historical panel exclusions above. Provider balances, automatic resource
+      warning input and in-place project-folder changes remain deferred.
+- [ ] Verify the actual normal app and installer on X11 and native Wayland:
+      visible sidebar, explicit Supervisor start, project changes, GUI
+      quit/reopen, identical original pane/process births and zero foreground input.
+- [ ] Exercise save-before-create, uncertain session state, duplicate recovery
+      prevention, stale/partial readings, bounded retained state, PID reuse,
+      accessible resource descriptions and sidebar focus during older jobs.
+- [ ] Record host/process memory separately, label RSS and attribution limits,
+      and attach the actual bounded collector overhead observation.
+- [ ] Keep release-scoped functional evidence separate from the historical
+      full manual/human catalogue; retain original methods, dates, versions and
+      unperformed rows. Do not relabel historical evidence as fresh execution.
 
 ## Publish and verify
 

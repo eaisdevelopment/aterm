@@ -1,0 +1,201 @@
+"""Present bounded read-only samples without blocking GTK or retaining old results."""
+
+from __future__ import annotations
+
+import os
+import time
+from collections import defaultdict
+from collections.abc import Callable
+from concurrent.futures import Future
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import GLib, Gtk  # noqa: E402
+
+from aterm.resource_monitor import INTERVAL, STALE_SECONDS, ResourceSampler, Sample, project_level  # noqa: E402
+
+
+def size_text(value: int | None) -> str:
+    if value is None:
+        return "unavailable"
+    if value >= 2**30:
+        return f"{value / 2**30:.2f} GiB"
+    return f"{value / 2**20:.1f} MiB"
+
+
+class ResourceView(Gtk.Box):
+    """One in-flight worker, bounded visible rows, explicit unavailable and stale state."""
+
+    def __init__(
+        self, submit: Callable[..., None], tmux_path: Callable[[], str | None],
+        owners: Callable[[], dict[str, tuple[str, str]]],
+        badges: Callable[[dict[str, tuple[str, str, str]]], None],
+    ) -> None:
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+        self.set_border_width(6)
+        self.get_accessible().set_name("System resources and ATerm events")
+        self._submit, self._tmux_path = submit, tmux_path
+        self._owners, self._badges = owners, badges
+        self._sampler = ResourceSampler()
+        self._sample: Sample | None = None
+        self._busy = False
+        self._closed = False
+        self._failed = False
+        self._sources: list[int] = []
+        self._stale_badges = False
+        self._request_owners = None
+        self.freshness = self._label("Resources not sampled yet")
+        self.host = self._label("Host CPU / memory unavailable")
+        self.application = self._label("ATerm / tmux unavailable")
+        self.state = self._label("Sessions / events unavailable")
+        self.set_tooltip_text(
+            "Samples every 5 seconds; stale after 15 seconds. CPU 100% = one logical CPU "
+            "for a process. RAM is RSS: shared pages can appear in several processes. "
+            "Unassigned includes workloads outside the current verified pane ancestry. "
+            "No terminal contents or commands are read."
+        )
+        self.model = Gtk.ListStore(str, str, str, str, str)
+        self.table = Gtk.TreeView(model=self.model)
+        self.table.get_accessible().set_name("Largest resident processes")
+        for index, title in enumerate(("PID", "Process", "CPU", "RAM (RSS)", "Project / terminal")):
+            column = Gtk.TreeViewColumn(title, Gtk.CellRendererText(), text=index)
+            column.set_resizable(True)
+            column.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
+            column.set_fixed_width((65, 120, 65, 95, 180)[index])
+            self.table.append_column(column)
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        scroll.add(self.table)
+        self.pack_start(scroll, True, True, 0)
+        self.events = self._label("No lifecycle observations yet")
+        self.events.set_selectable(True)
+        self.connect("destroy", lambda *_: self.close())
+
+    def _label(self, text: str) -> Gtk.Label:
+        label = Gtk.Label(label=text, xalign=0)
+        label.set_line_wrap(True)
+        label.set_max_width_chars(55)
+        self.pack_start(label, False, False, 0)
+        return label
+
+    def start(self) -> None:
+        if self._sources or self._closed:
+            return
+        self.refresh()
+        self._sources = [GLib.timeout_add_seconds(INTERVAL, self.refresh),
+                         GLib.timeout_add_seconds(1, self._age)]
+
+    def refresh(self) -> bool:
+        if self._closed:
+            return GLib.SOURCE_REMOVE
+        if not self._busy:
+            self._busy = True
+            owners = self._owners()  # Copy GTK-owned layout context before the worker.
+            self._request_owners = owners
+            tmux_path = self._tmux_path()
+            try:
+                self._submit(lambda: self._sampler.sample(tmux_path, owners, os.getpid()), self._finish)
+            except Exception:
+                self._busy = False
+                self._failed = True
+        self._age()
+        return GLib.SOURCE_CONTINUE
+
+    def _finish(self, future: Future[Sample]) -> bool:
+        if self._closed:
+            return GLib.SOURCE_REMOVE
+        self._busy = False
+        if self._request_owners is not None and self._request_owners != self._owners():
+            # A layout load can replace identical project IDs with different
+            # terminals. Never paint its indicators from the previous layout.
+            self._failed = True
+            self._age()
+            self.refresh()
+            return GLib.SOURCE_REMOVE
+        try:
+            self._sample = future.result()
+            self._failed = False
+        except Exception:
+            self._failed = True
+            self._age()
+            return GLib.SOURCE_REMOVE
+        sample = self._sample
+        cpu = f"{sample.host_cpu:.1f}%" if sample.host_cpu is not None else "warming up"
+        ram = "unavailable"
+        if sample.memory_total is not None and sample.memory_available is not None:
+            ram = f"{size_text(sample.memory_total - sample.memory_available)} / {size_text(sample.memory_total)}"
+        swap = "unavailable"
+        if sample.swap_total is not None and sample.swap_free is not None:
+            swap = f"{size_text(sample.swap_total - sample.swap_free)} / {size_text(sample.swap_total)}"
+        load = " / ".join(f"{n:.2f}" for n in sample.load) if sample.load else "unavailable"
+        self.host.set_text(f"Host CPU {cpu} · Load {load}\nRAM {ram}\nSwap {swap}")
+        app = next((p for p in sample.processes if p.pid == os.getpid()), None)
+        servers = {p.server_pid for p in sample.panes}
+        server = [p for p in sample.processes if p.pid in servers]
+        self.application.set_text(
+            f"ATerm {size_text(app.rss if app else None)} · "
+            f"tmux server {size_text(sum(p.rss for p in server) if server else None)}\n"
+            f"Pane history storage {size_text(sum(p.history_bytes for p in sample.panes) if sample.tmux_complete else None)}"
+        )
+        counts = (f"{len({p.session for p in sample.panes})} sessions · {len(sample.panes)} panes"
+                  if sample.tmux_complete else f"Sessions/panes unavailable or partial · {len(sample.panes)} verified")
+        self.state.set_text(
+            counts +
+            f"\n{self._sampler.event_count} observed pane events this run"
+        )
+        self.model.clear()
+        for process in sorted(sample.processes, key=lambda p: p.rss, reverse=True)[:20]:
+            percent = "—" if process.cpu is None else f"{process.cpu:.1f}%"
+            self.model.append((str(process.pid), process.name, percent,
+                               size_text(process.rss), process.owner))
+        self.events.set_text("\n".join(sample.events[-3:]) or "No lifecycle transitions observed")
+        totals = defaultdict(lambda: [0.0, 0, True])
+        for process in sample.processes:
+            if process.project_id:
+                values = totals[process.project_id]
+                values[0] += process.cpu or 0
+                values[1] += process.rss
+                values[2] = values[2] and process.cpu is not None
+        badges = {}
+        projects = {p for p, _ in self._owners().values()}
+        for project in projects:
+            values = totals.get(project)
+            if (values is None or not values[2] or not sample.tmux_complete
+                    or not sample.process_complete):
+                badges[project] = ("Unknown", "#757575", "Resource attribution unavailable or partial")
+                continue
+            level, colour = project_level(values[0], values[1])
+            detail = (f"{level} resources: CPU {values[0]:.1f}% (100% = one CPU); "
+                      f"summed RSS {size_text(values[1])}, shared pages may repeat. "
+                      "Elevated: CPU ≥50% or RSS ≥2 GiB. High: CPU ≥100% or RSS ≥4 GiB. "
+                      "These thresholds describe usage, not a fault.")
+            badges[project] = level, colour, detail
+        self._badges(badges)
+        self._stale_badges = False
+        self._age()
+        return GLib.SOURCE_REMOVE
+
+    def _age(self) -> bool:
+        if self._closed:
+            return GLib.SOURCE_REMOVE
+        age = time.monotonic() - self._sample.captured if self._sample else None
+        stale = self._failed or age is None or age >= STALE_SECONDS
+        if age is None:
+            message = "Resources unavailable" if self._failed else "Sampling resources…"
+        else:
+            message = f"{'Stale' if stale else 'Fresh'} · sampled {int(age)}s ago"
+        if self._sample and self._sample.note:
+            message += " · " + self._sample.note
+        self.freshness.set_text(message)
+        if stale and not self._stale_badges:
+            self._badges({p: ("Unknown", "#757575", "Resource readings stale or unavailable")
+                          for p, _ in self._owners().values()})
+            self._stale_badges = True
+        return GLib.SOURCE_CONTINUE
+
+    def close(self) -> None:
+        self._closed = True
+        for source in self._sources:
+            GLib.source_remove(source)
+        self._sources.clear()

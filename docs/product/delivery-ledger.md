@@ -1,5 +1,7 @@
 # ATerm delivery ledger
 
+**Current scope — 8 December 2026:** [Owner correction](plan/owner-scope-correction-2026-12-08.md) requires the still-missing Supervisor and resource panels (BL-D14/BL-D18). Automatic warnings and project-folder changes (BL-D19/BL-D8) are explicitly deferred. Earlier release closeouts below describe historical delivery, not completion of these panels.
+
 ## ATerm 1.3.0 — core release
 
 Published at **2026-12-07T16:38:17Z**, release ID `472593272`. All six assets

@@ -1,5 +1,7 @@
 # ATerm product backlog: deferred, rejected and parked
 
+**Current scope correction — 8 December 2026:** BL-D14 Supervisor and BL-D18 resource panels are required in the remaining delivery and are not delivered in 1.3.2. BL-D19 automatic warnings and BL-D8 project-folder changes are explicitly deferred by the owner. [Decision and correction](plan/owner-scope-correction-2026-12-08.md) supersedes conflicting historical planning statements below.
+
 **Updated:** 30 November 2026, at `main` `72bb482` (ATerm 0.2.0 released, `v0.2.0` and `stable` at `2691df8`).
 **Companion to:** [`docs/product/plan/product_plan.html`](plan/product_plan.html), the finalised product plan.
 
@@ -13,6 +15,10 @@ ideas are not lost and refused categories are not re-proposed. The decisions bel
 The backlog's decision record is **D-13** in the plan. Entries marked *proposed gate*, *plan reading*
 or *proposed deferral* come from the plan, not from the owner. The owner confirms each one line by
 line under D-13(b), and until then they are planning assumptions.
+
+## Supervisor and resources — 1.4.0
+
+BL-D14 and BL-D18 are delivered in 1.4.0. They were missing from 1.3.2; their earlier deferral is superseded by the owner correction above. [Requirements and acceptance](../../specs/018-supervisor-resources/spec.md) cover the visible sidebar, ownership, resource attribution and read-only sampling. The owner authorized publication on 8 December 2026. BL-D19 and BL-D8 remain deferred.
 
 ## Approved for ATerm 1.1.0
 
@@ -59,12 +65,12 @@ Where the owner stated no gate, the gate shown is the plan's proposal for confir
 | BL-D5 | Image paste to agents | **Closed 2026-11-30 by RSH-01:** Ctrl+Shift+V delivered 0x16 and Claude Code read the clipboard image on X11 and native Wayland (tests/acceptance/rsh01-probes.md). Nothing to build. | None | Claude FEAT-13, Claude FP-12. The Ctrl+Shift+C half stays in the plan as FP-15. |
 | BL-D6 | Font size and zoom (font follows the desktop by default) | *Proposed gate:* an accessibility need or trial evidence. | A D-13 line (touches constitution I's "settings" clause) | Claude FEAT-17; audit UI-04 |
 | BL-D7 | Debian (`.deb`) package | Release-pinned Ubuntu 24.04 pilot completed in [PR #176](https://github.com/eaisdevelopment/aterm/pull/176). | Publication has a separate approval. | Claude REL-06 |
-| BL-D8 | Change a project's folder in place | ATerm requires terminal tabs to be closed before removing a project, and a newly added project gets a new identity. The in-place editing proposal needs a product decision. | A D-13 line | Claude FEAT-19; audit CRIT-11 |
+| BL-D8 | Change a project's folder in place | Owner explicitly deferred in-place folder changes to future releases on 8 December 2026. Current removal still requires terminal tabs to be closed; re-adding creates a new identity. | A D-13 line | Claude FEAT-19; audit CRIT-11 |
 | BL-D9 | Per-session systemd scopes | *Proposed gate:* a startup-cost measurement. The server-level scope (STB-15) stays in the plan. | A D-13 line | Claude FEAT-20; audit CRIT-01 (per-session half) |
 | BL-D10 | Further keyboard chords (the later keymap tranche, such as focus-the-navigator, next and previous tab, grid), F2 and F6 handlers outside the terminal, inline F2 rename of a tab, and a generated shortcuts window | Owner: "further chords wait for evidence". Dated evidence that each chord is missed. The F2/F6 handlers and the shortcuts window wait until at least three chords are claimed. | For each chord: the D-05(2) policy, its own D8 row on X11 and Wayland, and a D-05 decision line | Claude FP-04 (keymap and shortcuts window), Claude FEAT-01 chord list, Claude UXC-10; Claude FP-11 (inline rename half); audit UX-07 (inline or F2 rename) |
 | BL-D11 | Show all terminals across projects on one screen. | Integrated as **View → All Terminals** in [PR #174](https://github.com/eaisdevelopment/aterm/pull/174). | Shipped in 1.2.0. | None |
 | BL-D12 | Wrap long lines to the available width and preserve the original text and line breaks. | Viewer soft wrap is integrated in [PR #168](https://github.com/eaisdevelopment/aterm/pull/168) and shipped in 1.2.0. | Reopen terminal wrapping with a dated case and a design preserving terminal geometry and history. | None |
-| BL-D14 | Add a right panel that spans the same height as the existing left panel. Split it into two equal-height sections, with an embedded terminal named **Supervisor** above and ATerm system state and event statistics below. | Owner moved Supervisor and the resource monitor to a later release on 5 December 2026. No release assigned. | Its own spec and a D-13 decision | None |
+| BL-D14 | Add a right panel that spans the same height as the existing left panel. Split it into two equal-height sections, with an embedded terminal named **Supervisor** above and ATerm system state and event statistics below. | Delivered in 1.4.0; absent from 1.3.2. The owner corrected the claimed deferral on 8 December 2026; see specification 018 and the scope correction above. | Its own spec and a D-13 decision | None |
 
 ## Owner additions on 7 December 2026
 

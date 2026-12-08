@@ -46,6 +46,8 @@ from aterm.model import (  # noqa: E402
     find_terminal,
     iter_projects,
 )
+from aterm.resource_view import ResourceView  # noqa: E402
+from aterm.supervisor_panel import SupervisorPanel, protect_panel_focus  # noqa: E402
 from aterm.telemetry_registration import RegistrationPublisher  # noqa: E402
 from aterm.navigator import (  # noqa: E402
     KIND_GROUP,
@@ -82,7 +84,7 @@ from aterm.workspace_state import (  # noqa: E402
 
 APP_ID = "io.github.aterm.Aterm"
 WINDOW_TITLE = "ATerm"
-DEFAULT_WIDTH = 1000
+DEFAULT_WIDTH = 1440
 DEFAULT_HEIGHT = 700
 CONFIG_RECOVERY_URL = "https://github.com/eaisdevelopment/aterm#recovering-a-damaged-configjson-by-hand"
 
@@ -283,6 +285,27 @@ class AtermApplication(Gtk.Application):
             self.work.submit_file, closing=lambda: self._closing,
             restart=self.on_restart_updated,
         )
+        self.right_panel: Gtk.Paned | None = None
+        self.supervisor = SupervisorPanel(
+            self._store, lambda state: save_config(self.config_path, state),
+            self.work.submit_session, lambda: self.tmux_path, lambda: self._closing,
+            history_submit=self.runner.submit,
+        )
+        self.resources = ResourceView(
+            self.work.submit_file, lambda: self.tmux_path, self._resource_owners,
+            self.navigator.set_resource_badges,
+        )
+
+    def _resource_owners(self) -> dict[str, tuple[str, str]]:
+        """Copy current layout labels for a read-only worker's attribution."""
+        owners = {
+            terminal.session_name: (project.id, f"{project.name} / {terminal.name}")
+            for project in iter_projects(self.state) for terminal in project.terminals
+        }
+        owners.update({entry.terminal.session_name: (
+            entry.project_id, f"{entry.project_name} / {entry.terminal.name}",
+        ) for entry in self.state.outside_layout})
+        return owners
 
     @property
     def runner(self) -> AsyncRunner:
@@ -323,6 +346,8 @@ class AtermApplication(Gtk.Application):
             self.activity.refresh()
             self.reconciliation.start()
             self.window.show_all()
+            GLib.idle_add(self.resources.start)
+            GLib.idle_add(self.supervisor.restore)
             self._start_telemetry_registration()
             self._restore_open_files()
             GLib.idle_add(self.updates.start)
@@ -460,6 +485,8 @@ class AtermApplication(Gtk.Application):
 
     def _on_window_destroyed(self, *_args) -> None:
         self._closing = True
+        self.resources.close()
+        self.supervisor.close()
         self.updates.close()
         if self._telemetry_heartbeat is not None:
             GLib.source_remove(self._telemetry_heartbeat)
@@ -1241,6 +1268,12 @@ def build_menu_bar(app: AtermApplication) -> Gtk.MenuBar:
     view_menu.append(switcher)
     view_menu.append(item("All Terminals", app.all_terminals.show_overview))
     view_menu.append(item("Activity Dashboard", app.activity.show_dashboard))
+    resources_item = Gtk.CheckMenuItem(label="Supervisor and Resources")
+    resources_item.set_active(True)
+    resources_item.connect("toggled", lambda entry: (
+        app.right_panel.set_visible(entry.get_active()) if app.right_panel is not None else None
+    ))
+    view_menu.append(resources_item)
     view_menu.append(item("Recover Terminals", app.show_terminal_recovery))
     view_menu.append(item("Marked Terminals", app.marks.show))
     view_menu.append(app.marks.create_jump_item())
@@ -1355,9 +1388,22 @@ def build_window(app: AtermApplication) -> Gtk.ApplicationWindow:
     workspace_pane.pack_start(toolbar, False, False, 0)
     workspace_pane.pack_start(app.all_terminals, True, True, 0)
 
+    app.right_panel = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL)
+    app.right_panel.pack1(app.supervisor, True, False)
+    resource_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    resource_box.pack_start(_section_title("RESOURCES & EVENTS"), False, False, 0)
+    resource_box.pack_start(app.resources, True, True, 0)
+    app.right_panel.pack2(resource_box, True, False)
+    app.right_panel.set_size_request(340, -1)
+    _split_evenly(app.right_panel)
+    protect_panel_focus(window, app.right_panel, app.workspace)
+
+    center_and_right = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
+    center_and_right.pack1(workspace_pane, True, False)
+    center_and_right.pack2(app.right_panel, False, False)
     outer = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
     outer.pack1(left, False, False)
-    outer.pack2(workspace_pane, True, True)
+    outer.pack2(center_and_right, True, True)
 
     root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
     app.menu_bar = build_menu_bar(app)

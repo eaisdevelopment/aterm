@@ -30,6 +30,24 @@ from aterm.terminal_switcher import TerminalSwitcher
 pytestmark = needs_display
 
 
+def test_sidebar_focus_fences_older_workspace_completions():
+    app = create_application()
+    app.window = build_test_window(app)
+    try:
+        app.window.show_all()
+        epoch = app.workspace.focus_epoch
+        app.supervisor.button.grab_focus()
+        assert app.window.get_focus() is app.supervisor.button
+        assert not app.workspace.allows_automatic_focus(epoch)
+        assert not app.workspace.allows_automatic_focus()
+        app.add_group_button.grab_focus()
+        assert app.workspace.allows_automatic_focus()
+        assert not app.workspace.allows_automatic_focus(epoch)
+        assert app.workspace._focus_suspensions == 0
+    finally:
+        app.window.destroy()
+
+
 class _Tab:
     """A terminal tab stand-in that records whether it was mapped at the call."""
 

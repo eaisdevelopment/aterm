@@ -1,5 +1,7 @@
 # Backlog follow-up ledger
 
+**Scope correction — 8 December 2026:** [Owner direction](plan/owner-scope-correction-2026-12-08.md) requires BL-D14 Supervisor and BL-D18 resource panels in the remaining delivery. Neither shipped in 1.3.2. BL-D19 warnings and BL-D8 folder changes are explicitly deferred to future releases. Earlier release-scope statements below are historical and do not override this direction.
+
 The [execution plan](plan/backlog-followup-plan.md) assigns all 29 entries reviewed after ATerm 1.1.0. The [release ledger](delivery-ledger.md) records the eight entries shipped in 1.1.0. This ledger records integration and publication separately. Each open row is unscheduled until a release is assigned.
 
 The first batch was verified on exact `main` revision `071cd23fc7e1107c0ff093503a75607a36ce3108`. X11 passed 156 checks and native Wayland passed 222 across navigator input, viewer navigation and wrap, save and reload, terminal routing, named layouts, and restart with the same live panes. Both private process scopes were empty afterward. The schema compatibility replay passed eight cases per display on `562942787dc43355da911e61f6288efb7f8ba4cb`, which has the identical repository tree. An earlier Wayland append check timed out. The isolated comparison against published 1.1.0 and the exact merged replay passed.
@@ -20,7 +22,7 @@ The owner assigned the completed feature work to ATerm 1.2.0 on 5 December 2026 
 | BL-D5 | DeepSeek | Closed 30 November 2026 | The [RSH-01 replay](../../tests/acceptance/rsh01-probes.md) verified clipboard-image paste to Claude Code 2.1.333 on X11 and native Wayland. Reopen on a reproducible failure with the agent and version recorded. |
 | BL-D6 | Claude | Evidence needed | [Sizing assessment](plan/backlog-followup-decisions.md#bl-d6--font-size-and-zoom). Reopen on a dated readability case with the affected surface, current display scale, and a usable target size. |
 | BL-D7 | DeepSeek | Pilot source shipped in 1.2.0. Package unpublished. | [PR #176](https://github.com/eaisdevelopment/aterm/pull/176) and the [pilot guide](../debian-package-pilot.md). Disposable Ubuntu 24.04 proved clean apt install, upgrade, downgrade, remove and purge with config and named layouts unchanged and the same live pane. X11 and native Weston proved the installed CLI and GIO desktop-entry launches. Publishing the package requires its own approval. |
-| BL-D8 | Claude | Evidence needed | [Folder-change assessment](plan/backlog-followup-decisions.md#bl-d8--change-a-project-folder). Clarify whether the operator moved the files or is switching to another checkout before proposing how to handle open views. The current removal action refuses projects with terminal tabs. |
+| BL-D8 | Claude | Owner deferred to future releases, 8 December 2026 | [Folder-change assessment](plan/backlog-followup-decisions.md#bl-d8--change-a-project-folder). Clarify whether the operator moved the files or is switching to another checkout before proposing how to handle open views. The current removal action refuses projects with terminal tabs. |
 | BL-D9 | DeepSeek | Parked | [STB-15](delivery-ledger.md) contains the existing server scope. Reopen with a process-attribution benefit and measured startup cost for per-session scopes. Exercise Quit, Detach and verified Close. |
 | BL-D10 | Codex | Parked | [D-05 and D8](delivery-ledger.md#owner-decisions) establish keyboard routing. Reopen on a dated missed action and an actual chord collision check. F2, F6 and the shortcut window have their own gate in the [backlog](backlog.md#deferred-named-by-the-owner). |
 | BL-D11 | Codex | Shipped in 1.2.0. | [PR #174](https://github.com/eaisdevelopment/aterm/pull/174) and the [overview replay](../../tests/acceptance/all_terminals_live.py). The exact PR head passed 23 X11 and 29 native Wayland checks over 24 rows, real keyboard and pointer jumps, retained ownership, state changes, exact pane identity and zero overview input to the foreground program. |
@@ -39,6 +41,16 @@ The owner assigned the completed feature work to ATerm 1.2.0 on 5 December 2026 
 | BL-R5 | Claude | Rejected | [Owner disposition](backlog.md#rejected-refused-categories) retains the viewer's conflict choices in [spec 003](../../specs/003-file-editing/spec.md). |
 | BL-R6 | DeepSeek | Rejected | [D-03](delivery-ledger.md#owner-decisions) chooses **Save Current Layout and Load** as the durable return path. |
 | BL-X1 | Codex | Superseded | [Spec 010](../../specs/010-terminal-ownership/spec.md) and [D-07](delivery-ledger.md#owner-decisions) replace the visible hierarchy while retaining owned live sessions outside the layout. |
+
+## Supervisor and resource panels — 1.4.0
+
+The owner required both visible panels on 8 December 2026 and authorized release after reviewing the implemented/tested candidate.
+
+| ID | Owner | Status | Evidence and next action |
+| --- | --- | --- | --- |
+| BL-D14 | Codex | Delivered in 1.4.0 | Persistent Supervisor terminal in the normal right sidebar; [specification and acceptance](../../specs/018-supervisor-resources/spec.md). |
+| BL-D18 | Codex | Delivered in 1.4.0 | Host/process resources, explicit attribution limits and project indicators; same specification. |
+| BL-D19 | Unassigned | Owner deferred to future releases | Automatic resource-warning input is excluded. |
 
 ## New owner requests after the reviewed release inventory
 

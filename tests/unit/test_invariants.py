@@ -19,7 +19,7 @@ PACKAGE = ROOT / "aterm"
 # The command boundaries, read-only telemetry and update/version workers may import subprocess.
 # Widget code schedules work through those boundaries so GTK stays responsive.
 SUBPROCESS_ALLOWED = {"tmux.py", "files.py", "deps.py", "config.py", "viewer.py", "version.py",
-                      "telemetry_collector.py", "updates.py", "update_restart.py"}
+                      "telemetry_collector.py", "resource_monitor.py", "updates.py", "update_restart.py"}
 
 
 def _sources():
