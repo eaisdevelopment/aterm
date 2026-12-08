@@ -33,3 +33,17 @@ on the final release candidate, under the already approved public-source scope.
 
 Evidence and status live in tasks.md; all rows begin NOT VERIFIED. Track exact
 commits, commands and receipts; never count plans/unit tests as native delivery.
+
+
+D6 implementation grounding (8 December): no knowledge vault is configured;
+reuse unchanged WM-10 and the approved interface-only boundary, atomicfile's
+mode-0600 replacement and BackgroundWork's existing file pool. A separate
+interface.json v1 holds a bounded validated percentage (80/90/100/110/125/150/
+175/200); 100 inherits the desktop default. It contains no terminal setting or
+ownership. Unsupported/corrupt settings are preserved and reported. Immutable
+compare-before-replace snapshots reject a stale writer. The View menu uses
+explicit choices, so no existing terminal keyboard shortcut is intercepted.
+Apply size only to tagged chrome leaves/lists from the desktop baseline to avoid
+compounding on nested table headers. Follow system font/DPI changes; leave VTE
+and TextView content outside this provider. Native scaling images identified
+fixed process-column widths as needing font-aware minimums in this task.
