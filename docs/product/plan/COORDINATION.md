@@ -8,24 +8,21 @@ decision. Keep it current; it is the first file a new session should read.
 
 | Ref | Commit | Contents |
 |---|---|---|
-| `main` | `9e25d4a` | 0.2.0 shipped (`v0.2.0`, `stable`), Phases A–D logged, the inotify cause corrected |
-| `docs/product-plan` | `d26905c` | `docs/product/plan/product_plan.html` (the integrated plan) and `docs/product/backlog.md`; **not yet merged into `main`** |
-| `docs/product-plan-deep` | this commit | `product_plan_deep.html` (the deep pass) and this note; branched from `main` |
+| `main` | `58c8d51` | 0.2.0 shipped (`v0.2.0`, `stable`), Phases A–D logged, the inotify cause corrected, and every plan artefact |
+| `docs/product-plan` | `d26905c` | contains `product_plan.html` and `backlog.md`; fully contained in `main`, kept only until the owner deletes it and closes PR #1 |
+| `docs/product-plan-deep` | `58c8d51` | the same commit as `main` after the merge |
 
-The two plan branches have diverged from `main` in opposite directions and neither includes the
-other's work. Nothing is lost: both are pushed. Resolving it is a two-minute operation, but it is
-the owner's or the plan-owner agent's call, not a unilateral one:
+**What each plan file is.** `docs/product/plan/product_plan.html` is the **final plan**, not the
+integrated draft: it collects the integrated plan (two plans debated on ten topics, then the
+owner's ten decisions), Codex's update and the deep pass. `docs/product/backlog.md` is its
+companion — the rejected categories, deferrals, an approach not adopted and the parked decisions
+the plan does not schedule. `product_plan_codex.html` is Codex's plan as delivered, and
+`product_plan_deep.html` is the deep pass alone, kept so its additions can be traced to their
+author rather than only seen inside the merged document.
 
-```sh
-git checkout docs/product-plan
-git merge main                      # brings in the inotify correction and the release log
-git checkout docs/product-plan-deep # my deep file, based on main + the integrated plan
-git merge docs/product-plan         # brings in the integrated plan and backlog.md
-git push origin docs/product-plan-deep
-```
-
-After that, `docs/product-plan-deep` is the only branch that contains every plan artefact, and
-`main` can take one merge when the plan is approved.
+The branches were merged on 30 November 2026 (`58c8d51`). Under the rule in §3, a merge to `main`
+is the owner's action, so that merge predates the rule and is not a precedent: from now on a
+branch and a pull request, every time.
 
 ## 2. Who owns what
 
@@ -34,8 +31,8 @@ After that, `docs/product-plan-deep` is the only branch that contains every plan
 | `aterm/`, `tests/`, `bin/`, CI | any coding session | test-first, suite green, CI green, one phase at a time (`docs/plan-2026-11-30.md`) |
 | `docs/plan-2026-11-30.md` | the session that runs the phase | append to §7's execution log; never rewrite another phase's rows |
 | `docs/verification-report.md` | the session that produced the evidence | correct a wrong claim in place and say so in the commit, as `9e25d4a` did |
-| `docs/product/plan/product_plan.html` | the plan-owner agent | other agents add a *separate* file rather than edit this one |
-| `docs/product/plan/product_plan_deep.html` | the deep-pass session (this file's author) | same rule in reverse |
+| `docs/product/plan/product_plan.html` (the final plan) and `docs/product/backlog.md` | `aterm-claude`, the plan owner and auditor | other agents add a *separate* file rather than edit these |
+| `docs/product/plan/product_plan_deep.html` | `aterm-deep` (this file's author, the implementer) | same rule in reverse |
 | `docs/product/backlog.md` | the plan-owner agent | the plan's backlog section is generated from it; propose additions there |
 
 Two rules follow, and both were learned the hard way:
@@ -52,8 +49,11 @@ Two rules follow, and both were learned the hard way:
 
 - Commits are authored and committed as `Pavlo Sidelov <pavlo@essentialai.uk>`, **no Co-Authored-By
   trailer**.
-- Work on a branch; `main` takes reviewed merges. (The plan and inotify commits went directly to
-  `main`; that is the exception being coordinated here, not the norm.)
+- **Only the owner merges to `main`.** Every change goes on a branch and through a pull request,
+  docs included. The plan merge `58c8d51` and the inotify fix `9e25d4a` predate this rule.
+- **Delivery pipeline:** `aterm-deep` implements (the main delivery), `aterm-claude` audits each
+  delivery, `acodex` tests it. A change moves forward on the auditor's finding and the tester's
+  result, not on the implementer's own say-so.
 - Every behavioural change starts with a test that fails for the stated reason. `pyflakes aterm`
   and the full suite must be green, and CI must be green on the pushed commit.
 - tmux only ever `-L aterm`; no `kill-server` in application code; sessions outlive the GUI.
