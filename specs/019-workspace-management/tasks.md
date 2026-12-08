@@ -57,3 +57,24 @@ explicit Copy/Paste request.
 The approved readability implementation is deliberately still a separate task.
 D27/D28, D30/D31, D6, D7 and full D29 acceptance remain open. No release, install,
 publication, owner-session change or goal completion is claimed by this batch.
+
+## Frozen first-batch checkpoint
+
+Candidate: **14cdbff2abee782bce265aa5b2d7b96811b514be**.
+Draft PR: https://github.com/eaisdevelopment/aterm/pull/186 .
+Native Wayland replay completed with **1648 passed, zero skipped** (four warnings),
+exit 0. The mapped normal app and nine historical/current configuration-schema
+cases also passed on native Wayland, retaining pane/session identity. The
+existing image was reused with 2 GiB memory/no swap, 256 tasks, two CPUs, a
+600-second deadline and a private compositor; no owner preview was changed.
+The final replay adds the missing gio executable and existing read-only host
+test libraries; earlier environment attempts and their nonzero results remain
+retained as non-passes. Final log:
+/home/dev/temp/aterm-backlog-delivery-2026-12-08/wayland-unit-batch1-gio.log.
+
+Pyflakes 3.2.0 was downloaded as a distribution package and extracted only under
+/home/dev/temp/aterm-backlog-delivery-2026-12-08/test-dependencies (no host package
+installation). Lint of the first-batch aterm package passed, exit 0.
+
+Next work remains the full listed scope. UI implementation has its own worktree
+and specification 020; it is not part of the 1648-test feature checkpoint.
