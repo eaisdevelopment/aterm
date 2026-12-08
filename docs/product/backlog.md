@@ -16,6 +16,10 @@ The backlog's decision record is **D-13** in the plan. Entries marked *proposed 
 or *proposed deferral* come from the plan, not from the owner. The owner confirms each one line by
 line under D-13(b), and until then they are planning assumptions.
 
+## Supervisor and resources candidate — 8 December 2026
+
+BL-D14 and BL-D18 are implemented in the unpublished 1.4.0 candidate. They remain missing from published 1.3.2; their earlier deferral is superseded by the owner correction above. [Requirements and acceptance](../../specs/018-supervisor-resources/spec.md) cover the visible sidebar, ownership, resource attribution and read-only sampling. This does not mark them publicly shipped or change the deferrals of BL-D19 and BL-D8.
+
 ## Approved for ATerm 1.1.0
 
 The owner authorised these eight items for the 1.1.0 release goal.

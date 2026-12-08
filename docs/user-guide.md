@@ -121,6 +121,44 @@ For an explicit reminder, use **Mark terminal** in the tab menu. **View → Mark
 lists these terminals, and **Jump to Next Marked Terminal** cycles through them. Marks persist
 until you choose **Clear mark**.
 
+## Supervisor and resources — 1.4.0 candidate
+
+This sidebar is implemented in the unpublished 1.4.0 candidate; it is
+not part of the published 1.3.2 installation yet.
+
+The right side has **Supervisor** above **Resources & Events**. Drag the dividers
+to resize the sections, or toggle **View → Supervisor and Resources** to hide
+them. Hiding the panel does not end its terminal.
+
+Click **Start Supervisor** for an ordinary shell. You can run your own commands
+there; ATerm does not launch an agent or type instructions automatically. The
+session reconnects after a normal quit/reopen and stays independent of the
+selected project. Type `exit` when you want to end it. **Quit and Close All
+Sessions** still closes the current layout's terminals; Supervisor remains
+outside that layout. Its ownership is retained in **Recover Terminals**, where
+the current Supervisor is labelled as already in the panel rather than offered
+as a duplicate project tab. Older compatible versions can recover its session.
+
+The resource view separates **host RAM**, **ATerm**, **tmux server**, and the
+processes actually using memory. The table's RAM column is **RSS**, so shared
+pages can occur in more than one process; do not add it as unique physical RAM.
+Process CPU 100% means one logical CPU. The first CPU sample needs a second
+reading before it has a percentage.
+
+The project column names the current verified terminal ancestry. **Unassigned**
+is normal for other programs and workloads launched into independent services;
+ATerm does not guess their project. A large Python test can consume far more
+memory than the tmux server that hosts its launching shell.
+
+Project resource symbols are separate from activity badges: green **Low**,
+yellow **Elevated**, red **High**, and `?` **Unknown**. Hover for measured values
+and thresholds. These indicate consumption, not a leak or agent status. Samples
+refresh every five seconds and become **Stale** after 15 seconds. Partial or
+failed observations do not claim that sessions ended. The event list reports
+observed pane changes during this run; it is not a persistent audit log.
+
+Provider balances and automatic resource-warning prompts remain deferred.
+
 ## Browse and edit files
 
 Click a folder in **Files** to open its listing and open a file to read it. **Refresh Files**

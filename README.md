@@ -32,6 +32,15 @@ ATerm is a workspace around your existing shell and tools. It is not a sandbox,
 a process supervisor that restarts jobs after reboot, or a provider account and
 balance dashboard. See [scope and limitations](#known-limitations).
 
+## 1.4.0 candidate: Supervisor and resources
+
+The unpublished 1.4.0 candidate adds the requested right sidebar:
+**Supervisor**, an ordinary persistent terminal, above **Resources & Events**.
+It distinguishes host memory pressure, ATerm, tmux and process workloads, with
+project attribution and explicit unknown/stale states. These panels are not
+in the published 1.3.2 package yet. See the [sidebar guide](docs/user-guide.md#supervisor-and-resources--140-candidate).
+Provider balances and automatic resource-warning input remain deferred.
+
 ## Requirements
 
 Ubuntu 24.04 with a graphical desktop, on X11 or native Wayland. Install the

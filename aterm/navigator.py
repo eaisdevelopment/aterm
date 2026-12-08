@@ -84,6 +84,7 @@ class Navigator(Gtk.ScrolledWindow):
         self._selected_project_id: str | None = None
         self._suppress_selection = False
         self._activity_badges: dict[str, ActivityBadge] = {}
+        self._resource_badges: dict[str, tuple[str, str, str]] = {}
         self._status_summaries: dict[tuple[str, str], str] = {}
 
         self.store = Gtk.TreeStore(str, str, str, str, str, str, str, str, str, str)
@@ -120,6 +121,13 @@ class Navigator(Gtk.ScrolledWindow):
         trailing_column.set_max_width(28)
         self.view.append_column(trailing_column)
         self._grid_column = trailing_column
+
+        resource_renderer = Gtk.CellRendererText()
+        resource_column = Gtk.TreeViewColumn("Resources", resource_renderer)
+        resource_column.set_cell_data_func(resource_renderer, self._render_resources)
+        resource_column.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
+        resource_column.set_fixed_width(26)
+        self.view.append_column(resource_column)
 
         # A pointer press can hand focus only to the project it hit.
         # Keyboard browsing leaves the keyboard in the tree (UI-01).
@@ -203,6 +211,9 @@ class Navigator(Gtk.ScrolledWindow):
         activity = model.get_value(row, COL_ACTIVITY_TOOLTIP)
         if activity:
             parts.append(activity)
+        resource = self._resource_badges.get(model.get_value(row, COL_ID))
+        if resource:
+            parts.append(GLib.markup_escape_text(resource[2]))
         if not parts:
             return False
         tooltip.set_markup("\n".join(parts))
@@ -228,6 +239,19 @@ class Navigator(Gtk.ScrolledWindow):
                 )
         self._activity_badges = badges
         self._describe_activity_badges()
+
+    def set_resource_badges(self, badges: dict[str, tuple[str, str, str]]) -> None:
+        """Keep resource usage distinct from opt-in terminal activity observations."""
+        self._resource_badges = dict(badges)
+        self.view.queue_draw()
+        self._describe_activity_badges()
+
+    def _render_resources(self, _column, renderer, model, row, _data) -> None:
+        badge = self._resource_badges.get(model.get_value(row, COL_ID))
+        symbols = {"Low": "●", "Elevated": "▲", "High": "◆", "Unknown": "?"}
+        renderer.set_property("markup", (
+            f'<span foreground="{badge[1]}">{symbols.get(badge[0], "?")}</span>' if badge else ""
+        ))
 
     def set_terminal_summaries(self, summaries: dict[tuple[str, str], str]) -> None:
         """Refresh terminal counts without disturbing selection or focus."""
@@ -261,7 +285,9 @@ class Navigator(Gtk.ScrolledWindow):
                 cell = accessible.ref_at(row_index, 0)
                 if cell is not None:
                     badge = self._activity_badges.get(project[COL_ID])
-                    details = (project[COL_STATUS_SUMMARY], badge.description if badge else None)
+                    resource = self._resource_badges.get(project[COL_ID])
+                    details = (project[COL_STATUS_SUMMARY], badge.description if badge else None,
+                               resource[2] if resource else None)
                     cell.set_description("\n".join(text for text in details if text))
                 row_index += 1
 

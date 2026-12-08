@@ -24,3 +24,7 @@ Provider balances/account monitoring remain deferred. Other backlog decisions ar
 ## Cause of the omission
 
 Codex treated the recorded panel deferral as settled owner direction, retained it when replacing the provider-first goal, and used backend telemetry acceptance to close the reduced release scope. That delivered a telemetry foundation without the requested panels. The records and completion language did not make this gap clear. The owner's current correction governs the remaining work.
+
+## Implementation checkpoint
+
+The unpublished 1.4.0 candidate implements BL-D14/BL-D18 under [specification 018](../../../specs/018-supervisor-resources/spec.md). It uses the normal application and installer; no separate demo is required. Published 1.3.2 and historical acceptance records are unchanged. BL-D19 and BL-D8 remain deferred.

@@ -6,6 +6,25 @@ All notable changes to ATerm are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.4.0]
+
+### Added
+
+- Add the requested right sidebar: a persistent **Supervisor** terminal above
+  **Resources & Events**, with resizable sections and a reversible View toggle.
+- Show host CPU/load, available RAM and swap; distinguish ATerm, tmux server,
+  pane history and process workloads. Show current verified project/terminal
+  attribution, independent project resource indicators, and explicit unknown,
+  partial and stale readings.
+- Keep bounded pane-event observations and process baselines. Sampling is
+  read-only and runs off the GTK thread; it never types resource warnings.
+- Persist Supervisor ownership before creation, reconnect it across normal GUI
+  restarts, and prevent duplicate recovery into a project tab. Keep the existing
+  schema 4 and current-layout Close All Sessions scope.
+
+Provider balances, automatic resource-warning prompts and in-place project
+folder changes remain deferred.
+
 ## [1.3.2]
 
 ### Improved
