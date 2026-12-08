@@ -1,0 +1,38 @@
+[
+  {
+    "theme": "light",
+    "treatment": "balanced",
+    "checked": 93,
+    "minContrast": 5.028878783454487,
+    "below45": [],
+    "primaryMinimum": 7.739337821326405,
+    "horizontalOverflow": false
+  },
+  {
+    "theme": "light",
+    "treatment": "strong",
+    "checked": 93,
+    "minContrast": 5.028878783454487,
+    "below45": [],
+    "primaryMinimum": 7.739337821326405,
+    "horizontalOverflow": false
+  },
+  {
+    "theme": "dark",
+    "treatment": "balanced",
+    "checked": 93,
+    "minContrast": 5.271170075837875,
+    "below45": [],
+    "primaryMinimum": 7.412927670913047,
+    "horizontalOverflow": false
+  },
+  {
+    "theme": "dark",
+    "treatment": "strong",
+    "checked": 93,
+    "minContrast": 5.271170075837875,
+    "below45": [],
+    "primaryMinimum": 7.412927670913047,
+    "horizontalOverflow": false
+  }
+]

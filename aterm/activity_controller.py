@@ -140,6 +140,8 @@ class ActivityController:
             del self._observations[terminal_id]
         badges: dict[str, ActivityBadge] = {}
         for row in rows:
+            self._workspace.set_terminal_activity(row.project_id, row.terminal_id,
+                                                   row.status.label, row.status.colour)
             if row.project_id not in badges:
                 badges[row.project_id] = ActivityBadge(row.status, row.terminal_name)
         self._navigator.set_activity_badges(badges)
@@ -280,6 +282,8 @@ class ActivityController:
         tab = self._workspace.tab_for(project.id, terminal_id)
         if tab is not None:
             self._set_observer(project.id, terminal_id, tab, enabled)
+        if not enabled:
+            self._workspace.set_terminal_activity(project.id, terminal_id, None)
         self.refresh()
         return True
 

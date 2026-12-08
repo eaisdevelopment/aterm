@@ -368,8 +368,8 @@ def ask_save_path(parent, current_path: str) -> str | None:
     return path
 
 
-def ask_display_name(parent, title: str, initial: str = "") -> str | None:
-    """Prompt for a display name; return the stripped name or ``None``."""
+def ask_display_name(parent, title: str, initial: str = "", *, strip: bool = True) -> str | None:
+    """Prompt for a name; explicit filename callers preserve surrounding spaces."""
     dialog = Gtk.Dialog(
         title=title,
         transient_for=parent,
@@ -404,7 +404,7 @@ def ask_display_name(parent, title: str, initial: str = "") -> str | None:
     entry.connect("changed", update_validation)
     update_validation()
     response = dialog.run()
-    candidate = entry.get_text().strip()
+    candidate = entry.get_text().strip() if strip else entry.get_text()
     dialog.destroy()
     if response == Gtk.ResponseType.OK and validate_display_name(candidate) is None:
         return candidate

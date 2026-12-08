@@ -295,6 +295,36 @@ class AtermApplication(Gtk.Application):
             self.work.submit_file, lambda: self.tmux_path, self._resource_owners,
             self.navigator.set_resource_badges,
         )
+        self.management_window = None
+
+    def show_management(self) -> None:
+        """Open management on demand; startup never enumerates extra sessions."""
+        if self.window is None or self._closing:
+            return
+        if self.management_window is None:
+            from aterm.management_view import ManagementWindow
+            dialog = ManagementWindow(
+                self.window, submit=self.work.submit_session,
+                tmux_path=lambda: self.tmux_path,
+                owners=lambda: {name: label for name, (_, label) in self._resource_owners().items()},
+                generation=lambda: self._store.generation,
+                open_terminal=self._open_managed_terminal,
+                recover=self.show_terminal_recovery,
+                events=lambda: tuple(self.resources._sampler.events),
+            )
+            self.management_window = dialog
+            dialog.connect("destroy", lambda *_: setattr(self, "management_window", None))
+            dialog.show_all()
+        self.management_window.present()
+
+    def _open_managed_terminal(self, session_name: str) -> None:
+        for project in iter_projects(self.state):
+            for terminal in project.terminals:
+                if terminal.session_name == session_name:
+                    self.navigator.select_project(project.id)
+                    self.workspace.show_terminal(project.id, terminal.id)
+                    return
+        self.show_terminal_recovery()
 
     def _resource_owners(self) -> dict[str, tuple[str, str]]:
         """Copy current layout labels for a read-only worker's attribution."""
@@ -1278,6 +1308,12 @@ def build_menu_bar(app: AtermApplication) -> Gtk.MenuBar:
     view_menu.append(item("Marked Terminals", app.marks.show))
     view_menu.append(app.marks.create_jump_item())
     bar.append(view_item)
+
+    management_item = Gtk.MenuItem(label="Management")
+    management_menu = Gtk.Menu()
+    management_item.set_submenu(management_menu)
+    management_menu.append(item("tmux & Sessions…", app.show_management))
+    bar.append(management_item)
 
     help_item = Gtk.MenuItem(label="Help")
     help_menu = Gtk.Menu()

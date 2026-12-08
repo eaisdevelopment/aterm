@@ -13,7 +13,9 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk  # noqa: E402
 
-from aterm.resource_monitor import INTERVAL, STALE_SECONDS, ResourceSampler, Sample, project_level  # noqa: E402
+from aterm.resource_monitor import (  # noqa: E402
+    INTERVAL, STALE_SECONDS, ResourceSampler, Sample, project_level, sorted_processes,
+)
 
 
 def size_text(value: int | None) -> str:
@@ -45,6 +47,10 @@ class ResourceView(Gtk.Box):
         self._sources: list[int] = []
         self._stale_badges = False
         self._request_owners = None
+        self._sort_column = "rss"
+        self._sort_descending = True
+        self._sort_selected = False
+        self._sort_columns: dict[str, Gtk.TreeViewColumn] = {}
         self.freshness = self._label("Resources not sampled yet")
         self.host = self._label("Host CPU / memory unavailable")
         self.application = self._label("ATerm / tmux unavailable")
@@ -57,13 +63,19 @@ class ResourceView(Gtk.Box):
         )
         self.model = Gtk.ListStore(str, str, str, str, str)
         self.table = Gtk.TreeView(model=self.model)
-        self.table.get_accessible().set_name("Largest resident processes")
+        self.table.get_accessible().set_name("Processes sorted by RAM, largest first")
         for index, title in enumerate(("PID", "Process", "CPU", "RAM (RSS)", "Project / terminal")):
             column = Gtk.TreeViewColumn(title, Gtk.CellRendererText(), text=index)
             column.set_resizable(True)
             column.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
             column.set_fixed_width((65, 120, 65, 95, 180)[index])
+            sort_key = {1: "name", 2: "cpu", 3: "rss"}.get(index)
+            if sort_key is not None:
+                column.set_clickable(True)
+                column.connect("clicked", self._sort_clicked, sort_key)
+                self._sort_columns[sort_key] = column
             self.table.append_column(column)
+        self._update_sort_indicators()
         scroll = Gtk.ScrolledWindow()
         scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         scroll.add(self.table)
@@ -142,14 +154,11 @@ class ResourceView(Gtk.Box):
                   if sample.tmux_complete else f"Sessions/panes unavailable or partial · {len(sample.panes)} verified")
         self.state.set_text(
             counts +
-            f"\n{self._sampler.event_count} observed pane events this run"
+            f"\n{self._sampler.event_count} observed terminal events this run"
         )
-        self.model.clear()
-        for process in sorted(sample.processes, key=lambda p: p.rss, reverse=True)[:20]:
-            percent = "—" if process.cpu is None else f"{process.cpu:.1f}%"
-            self.model.append((str(process.pid), process.name, percent,
-                               size_text(process.rss), process.owner))
-        self.events.set_text("\n".join(sample.events[-3:]) or "No lifecycle transitions observed")
+        self._render_processes()
+        self.events.set_text("\n".join(event.text() for event in sample.events[-3:])
+                             or "No lifecycle transitions observed")
         totals = defaultdict(lambda: [0.0, 0, True])
         for process in sample.processes:
             if process.project_id:
@@ -175,6 +184,34 @@ class ResourceView(Gtk.Box):
         self._stale_badges = False
         self._age()
         return GLib.SOURCE_REMOVE
+
+    def _sort_clicked(self, _column: Gtk.TreeViewColumn, key: str) -> None:
+        self._sort_descending = (not self._sort_descending
+                                 if self._sort_selected and self._sort_column == key
+                                 else False)
+        self._sort_column = key
+        self._sort_selected = True
+        self._update_sort_indicators()
+        self._render_processes()
+
+    def _update_sort_indicators(self) -> None:
+        for key, column in self._sort_columns.items():
+            column.set_sort_indicator(key == self._sort_column)
+            column.set_sort_order(Gtk.SortType.DESCENDING if self._sort_descending
+                                  else Gtk.SortType.ASCENDING)
+        heading = {"name": "Process", "cpu": "CPU", "rss": "RAM"}[self._sort_column]
+        direction = "descending" if self._sort_descending else "ascending"
+        self.table.get_accessible().set_name(f"Processes sorted by {heading}, {direction}")
+
+    def _render_processes(self) -> None:
+        if self._sample is None:
+            return
+        self.model.clear()
+        for process in sorted_processes(self._sample.processes, self._sort_column,
+                                         self._sort_descending):
+            percent = "—" if process.cpu is None else f"{process.cpu:.1f}%"
+            self.model.append((str(process.pid), process.name, percent,
+                               size_text(process.rss), process.owner))
 
     def _age(self) -> bool:
         if self._closed:

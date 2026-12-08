@@ -126,6 +126,293 @@ Proposed acceptance checks for implementation:
   handling and unsupported source types before implementation.
 - Verify Copy/Paste menus and cross-project behavior on X11 and native Wayland.
 
+### BL-D25 · Match terminal-tab circles to navigator status colours
+
+**Status:** Backlog; no release assigned. Requested by the owner on 8 December
+2026 after the 1.4.0 release. **Owner:** Unassigned; Codex maintains the record.
+**Next action:** Specify and schedule the existing terminal-tab circle's status
+colouring. The owner reports that the small circles currently appear white.
+This records the owner's observation; no screenshot is attached to this request.
+
+Colour each terminal tab's existing small circle using the same activity/status
+palette and meanings as the left navigator. Derive the colour from that tab's
+own terminal state; a project badge can aggregate several terminals and must
+not make every tab display the same aggregate state. Reuse the existing status
+model, including its blue/green/yellow/red states and neutral cases. Keep the
+separate project resource-use indicators unchanged.
+
+Proposed acceptance checks for implementation:
+
+- Tabs with different terminal statuses show the matching existing navigator
+  colours and update when their statuses change, including inactive tabs.
+- Disabled monitoring, watching, unavailable and ended states retain explicit
+  neutral/unknown treatment; never imply a healthy or active state without data.
+- Preserve a readable status tooltip or accessible label so colour is not the
+  only way to identify the state. Check selected/inactive tabs and light/dark
+  themes for visibility.
+- Project switching and GUI reconnect refresh the correct tab's indicator;
+  changing the circle never changes focus or sends terminal input.
+- Verify status/colour consistency on X11 and native Wayland. This is a display
+  improvement using existing observations, not agent-progress inference.
+
+### BL-D26 · Sort the resource process table by its column headings
+
+**Status:** Backlog; no release assigned. **Owner request:** 8 December 2026.
+**Owner:** Unassigned; Codex maintains the record.
+
+Make **Process**, **CPU** and **RAM** column headings in the lower-right
+Resources & Events panel clickable. The first click sorts ascending (process
+names A–Z, CPU/RAM smallest first); another click on that heading reverses to
+descending (Z–A or largest first). Show the active column and direction. Preserve
+the selected ordering across background refreshes rather than resetting it to
+RAM descending on each sample.
+
+Current-source observation: the 1.4.0 resource view always selects and renders
+the 20 largest RSS processes in `aterm/resource_view.py`. Proposed acceptance:
+
+- Sort CPU and RAM by their underlying numeric values, not formatted strings;
+  distinguish zero from unavailable readings and place unavailable values
+  consistently without presenting them as zero.
+- Apply the selected sort to the available bounded process snapshot before the
+  visible-row limit, so CPU descending can show the largest CPU consumers even
+  if they were outside the previous top-20 RAM rows. Keep existing sample and
+  display bounds.
+- Use a stable tie-breaker, show the direction, and preserve sorting through
+  sample updates, partial/stale results and project switches.
+- Verify pointer/keyboard access and accurate heading descriptions on X11 and
+  native Wayland. Sorting must never send terminal input or steal focus.
+
+### BL-D27 · Offer alphabetical project sorting from the navigator heading
+
+**Status:** Backlog; no release assigned. **Owner request:** 8 December 2026.
+**Owner:** Unassigned; Codex maintains the record.
+
+Provide an explicit alphabetical sorting action for the left project list.
+Working interpretation of the owner's wording “click on project on left panel”:
+click the **Project** column heading to sort project names A–Z within each group;
+clicking a project row continues its existing selection/opening behaviour.
+Confirm the heading placement when implementing; the request does not authorize
+reordering the navigator on every project-selection click.
+
+BL-D15 already supplies always-alphabetical project display in 1.4.0. This new
+request makes sorting an explicit choice compatible with BL-D28's manual order.
+Define the visible alphabetical/manual mode and its persistence together with
+BL-D28. Alphabetical display must not destroy the stored manual order. Recheck
+names with mixed case and equal names, group boundaries, selected-project
+identity and focus on X11 and native Wayland.
+
+### BL-D28 · Allow manual project and group ordering
+
+**Status:** Backlog; no release assigned. **Owner request:** 8 December 2026.
+**Owner:** Unassigned; Codex maintains the record.
+
+Allow projects to be moved within their current group to set a manual order.
+Support drag reordering and **Move Up** / **Move Down** from the clicked
+project's context menu, with corresponding ordering actions for groups.
+Group context-menu actions already exist; retain them and verify their behaviour.
+Project Move Up/Down is currently disabled because the navigator forces
+alphabetical display (`aterm/app.py`); BL-D27 and this entry must define a coherent
+manual/alphabetical ordering choice instead of immediately undoing manual moves.
+
+Proposed acceptance:
+
+- Move the clicked project up/down within its own group, including an inactive
+  project. Disable moves at the first/last position. Keep project identity,
+  directory, terminals, running processes and selection unchanged.
+- Reorder projects within a group by dragging; define the drag target and mode
+  transition clearly. Existing cross-group moves retain their own semantics.
+- Move groups up/down through their context menus without changing their
+  projects' identities or internal manual order.
+- Persist manual order across normal restart and layout save/load. Switching
+  to alphabetical display and back restores the stored manual order.
+- Verify pointer and menu routes on X11 and native Wayland, including failed
+  persistence. No move may send input to or recreate a terminal.
+
+### BL-D17 follow-up · Recheck tab dragging inside a project
+
+**Status:** Owner-requested recheck; no regression reproduced by this request.
+**Requested:** 8 December 2026. **Owner:** Unassigned; Codex maintains the record.
+BL-D17 remains recorded as delivered; this is a follow-up check, not a duplicate
+feature or a claim that tab movement is absent.
+
+Current source makes both terminal and file tabs reorderable and handles GTK's
+`page-reordered` signal in `aterm/workspace.py`. The mixed-tab unit case and
+`tests/acceptance/workspace_continuity_live.py` cover existing reorder behaviour.
+These are source references; no fresh interactive recheck was run for this
+backlog-only update.
+
+Recheck actual drag movement within one project's tab strip on X11 and native
+Wayland: terminal and file tabs, inactive tabs, narrow/scrolling strips, project
+switches, normal restart and layout restoration. Confirm that the order is saved,
+active page/keyboard target is preserved and no process/session is recreated.
+Record the gesture and result if a failure is reproduced.
+
+### BL-D29 · Manage ATerm's tmux server and sessions from the main menu
+
+**Status:** Next feature priority, selected by the owner on 8 December 2026.
+**Release:** Not assigned. **Owner:** Unassigned; Codex maintains the record.
+**Next action:** Draft the management-window specification and acceptance scope.
+The request records future delivery priority; no implementation or live-server
+operation is performed by this backlog update.
+
+Add **Management → tmux & Sessions…** to the main menu. Open a separate window
+on demand; no additional permanent panel is required on the main dashboard.
+Initially target ATerm's dedicated tmux server.
+
+Requested scope:
+
+- **Server overview:** running/unavailable state, PID, uptime, CPU, RAM,
+  sessions/panes, connected clients and reported history storage. Distinguish
+  the tmux server's own usage from programs running in panes; high child-process
+  memory is not attributed to the server or called a leak without evidence.
+- **Sessions table:** known ATerm project and terminal association, current
+  attached/detached state, clients and resource observations where verified.
+  Keep unknown ownership and unavailable/partial metrics explicit.
+- **Session actions:** open/recover a terminal, detach a view, and close a
+  specifically selected owned session using existing ownership/scope rules.
+- **Diagnostics:** bounded refresh and an explicit troubleshooting-report export.
+  Do not include terminal contents, commands, environment or credentials by
+  default; show the report scope before exporting.
+- **Advanced controls:** review history limits and define server stop/restart
+  separately from ordinary GUI quit or attachment changes. Explain that server
+  restart destroys its sessions and may stop their running commands; it cannot
+  preserve running work merely by restoring a layout. List the affected scope
+  and require explicit confirmation before a destructive action.
+
+Additional Management entries for existing saved-layout, configuration-backup
+and application-diagnostic tools can reuse their current functions. Detailed
+placement is part of the specification, not approval to build unrelated new
+management systems or manage arbitrary host processes/other tmux servers.
+
+Proposed acceptance:
+
+- Menu opens the management window without adding dashboard clutter; reads run
+  off the GTK thread, are bounded, and do not start a missing server merely to
+  inspect it. Refresh and stale/partial states remain explicit.
+- Display server RSS separately from attributed process usage and history;
+  preserve existing RSS/shared-page and attribution qualifications.
+- Verify project/terminal identity and the exact server/session target before
+  each action. A stale selection or changed server identity refuses the action;
+  unknown/unowned sessions are inspect-only under the initial scope.
+- Ordinary open/recover/detach and diagnostics preserve running sessions.
+  Cancelled destructive actions change nothing. Stop/restart lists every
+  affected session; define how unknown/unowned sessions block destructive
+  server-wide actions before implementation.
+- Validate history settings and explain whether changes affect existing or
+  future panes. Do not silently clear existing history.
+- Test server absence, restarts during refresh, ownership uncertainty, failed
+  commands and safe report export on X11 and native Wayland using disposable
+  private servers. Never operate the owner's live server for acceptance tests.
+
+### BL-D30 · Automatic workspace recovery history and a fresh-start choice
+
+**Status:** Backlog; no release assigned. Requested by the owner on 8 December
+2026. **Owner:** Unassigned; Codex maintains the record. **Next action:** Specify
+background recovery history, retention and the startup restore/fresh-start flow.
+
+Automatically preserve session/workspace configuration as groups, projects and
+session/tab arrangements change in the app, even when the user never chooses
+Save Layout. On restart, offer to recover the last workspace or start fresh.
+Declining recovery opens a fresh visible workspace while continuing to record
+subsequent changes for recovery. It must not discard the previous recovery
+history or overwrite its only usable snapshot with the new empty workspace.
+
+The app already persists its active configuration automatically and keeps a
+previous-file backup; shipped BL-P2 offers recovery when configuration is
+unreadable. This request adds recoverable history and an explicit startup choice
+for a readable prior workspace. Preserve those existing capabilities and named
+layouts. It does not reopen the closed recent-layout proposal BL-R6.
+
+Proposed acceptance and specification decisions:
+
+- Capture accepted group/project additions, renames, moves, ordering, removals
+  and session/tab configuration changes, without requiring a manual save.
+  Define the complete persistent-state coverage in the specification.
+- Write validated snapshots atomically off the GTK thread; keep ordering so a
+  delayed old write cannot replace newer state. Define bounded retention and
+  interrupted-write recovery before implementation; do not record terminal
+  contents, commands, credentials or process memory.
+- After normal exit or a GUI crash, offer the latest valid recoverable workspace
+  with enough name/time information to identify it. Restore reconnects verified
+  existing sessions; missing sessions are shown honestly and never silently
+  replaced by new shells.
+- Start fresh leaves an empty visible workspace, preserves prior recovery points
+  and ownership of live/unknown sessions, and does not close or kill them.
+  Later changes form a new recovery history without erasing the declined one.
+- Preserve explicit named layouts and unsaved-file protections. Corrupt or
+  missing snapshots and unavailable storage have clear outcomes; define the
+  retry/error policy without silently losing the last recoverable state.
+- Verify restore, decline, continued changes, repeat restarts, crash recovery,
+  failed writes and live-pane identity on X11 and native Wayland. Saved
+  configuration does not restore process memory after reboot or tmux loss.
+
+### BL-D31 · Save a session as a chosen file and load it from disk
+
+**Status:** Backlog; no release assigned. Requested by the owner on 8 December
+2026 as a companion to BL-D30. **Owner:** Unassigned; Codex maintains the record.
+**Next action:** Specify the file-picker flows, exported configuration fields
+and compatible file format, reusing existing layout validation and ownership.
+
+Offer **Save Session As…** to choose a disk directory and filename for the
+current session/workspace configuration, and **Load Session…** to select a
+previously saved file from a chosen disk path. Internal named layouts and
+background recovery remain available; the user is not restricted to ATerm's
+internal saved-layout directory.
+
+Proposed acceptance:
+
+- Save As uses a native file chooser, writes the chosen path atomically, confirms
+  replacement of an existing file, and reports success with its actual location.
+  Cancellation changes nothing; write failure preserves an existing destination.
+- Round-trip the specified groups, project paths, terminal identities/display
+  names, order and supported layout settings. Define the versioned export scope
+  before implementation; exclude credentials, terminal/file contents and process
+  memory. Preserve the distinction between a layout and monitoring settings.
+- Load uses a native file chooser and validates the entire selected file before
+  replacing active state. Missing, malformed, unsupported-version or inaccessible
+  files leave the current workspace intact and produce a useful error.
+- Use the existing unsaved-edit confirmation and persist-before-attach rules.
+  Preserve omitted live-session ownership; a file path or matching session name
+  does not itself grant ownership. Reattach verified owned sessions, require
+  deliberate adoption where applicable, and report missing sessions without
+  launching replacement processes or executing anything from the file.
+- Keep BL-D30 recovery history when a file is loaded. Verify paths containing
+  spaces/Unicode, overwrite cancellation, permissions, missing project folders,
+  and the same live panes on X11 and native Wayland.
+
+### BL-D32 · Show understandable terminal events and keep pane IDs in diagnostics
+
+**Status:** Backlog; no release assigned. Requested by the owner on 8 December
+2026 after reviewing the right-bottom event messages. **Owner:** Unassigned;
+Codex maintains the record. **Next action:** Specify dashboard event wording,
+reliable project/tab attribution and the separate diagnostic presentation.
+
+Replace messages such as `Pane %70 observed` in the Resources & Events panel
+with the project name, terminal-tab name and meaningful observed change.
+Use everyday terminal terminology. Raw tmux pane IDs belong in an explicitly
+opened diagnostics view, coordinated with BL-D29, rather than the dashboard.
+
+Example proposed presentation: **12:26 — Website → Build: terminal no longer
+detected.** This is an observation, not a claimed reason for process termination.
+
+Proposed acceptance:
+
+- A known event identifies the actual project and terminal tab. Resolve names
+  from verified identity/ownership and retain the observed association when a
+  tab is renamed, removed, moved or hidden by a layout change. Do not assign an
+  old event to a replacement terminal or guess an ambiguous association.
+- Distinguish first detection from confirmed creation. A pane missing from a
+  later complete observation does not establish why it disappeared; do not
+  invent an exit code, crash, user action or progress state. Preserve explicit
+  unknown/unassigned wording and the existing partial/stale protections.
+- Keep timestamps and the bounded event buffer/count. The dashboard does not
+  display raw `%` pane identifiers as its normal event labels. Diagnostic
+  detail retains those identifiers for troubleshooting through an explicit view.
+- Verify known and unknown terminals, initial discovery, renames, closure,
+  layout switches, partial observations and bounded history on X11 and native
+  Wayland. Rendering and opening diagnostics send zero terminal input and do
+  not create, terminate or replace any terminal session.
+
 ## Deferred, proposed by the plan
 
 The table records both decided proposals and proposals with open evidence gates under D-13(b).

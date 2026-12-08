@@ -9,6 +9,8 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import selectors
+import time
 import subprocess
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -932,3 +934,38 @@ def history_find_argv(
         tmux_path, "-L", TMUX_SERVER, "if-shell", "-F", "-t", "=" + session_name + ":",
         live, command, "display-message -p stale",
     ]
+
+
+def bounded_metadata(argv: list[str], timeout: float = 3.0, *, max_bytes: int = 128 * 1024) -> CommandResult:
+    """Bound both output streams and total runtime; kill only our metadata client."""
+    started = time.monotonic()
+    child = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE)
+    buffers = {"out": bytearray(), "err": bytearray()}
+    try:
+        with selectors.DefaultSelector() as selector:
+            selector.register(child.stdout, selectors.EVENT_READ, "out")
+            selector.register(child.stderr, selectors.EVENT_READ, "err")
+            while selector.get_map():
+                remaining = timeout - (time.monotonic() - started)
+                if remaining <= 0:
+                    raise TimeoutError("tmux inventory timed out")
+                for key, _ in selector.select(remaining):
+                    data = os.read(key.fileobj.fileno(), 4096)
+                    if not data:
+                        selector.unregister(key.fileobj)
+                        continue
+                    buffers[key.data].extend(data)
+                    if sum(map(len, buffers.values())) > max_bytes:
+                        raise ValueError("tmux inventory exceeds its output limit")
+        code = child.wait(timeout=max(0.01, timeout - (time.monotonic() - started)))
+        return CommandResult(code, buffers["out"].decode("utf-8", "strict"),
+                             buffers["err"].decode("utf-8", "replace"))
+    except subprocess.TimeoutExpired as error:
+        raise TimeoutError("tmux inventory timed out") from error
+    finally:
+        if child.poll() is None:
+            child.kill()
+        child.wait(timeout=0.5)
+        child.stdout.close()
+        child.stderr.close()

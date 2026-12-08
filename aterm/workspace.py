@@ -77,6 +77,7 @@ class _TerminalEntry(_TabEntry):
     mark_label: Gtk.Label
     state: TerminalState | None = None
     activity: str | None = None
+    activity_colour: str = ""
 
 
 class ProjectWorkspace:
@@ -700,7 +701,7 @@ class Workspace(Gtk.Stack):
         if entry is None:
             return
         entry.state = state
-        apply_status(entry.status_label, state)
+        apply_status(entry.status_label, state, entry.activity_colour)
         self._grid.set_cell_state(entry.tab.widget, state)
         self._describe_terminal(workspace, entry)
 
@@ -712,12 +713,18 @@ class Workspace(Gtk.Stack):
             self._describe_terminal(workspace, entry)
 
     def set_terminal_activity(
-        self, project_id: str, terminal_id: str, activity: str | None
+        self, project_id: str, terminal_id: str, activity: str | None,
+        colour: str = "",
     ) -> None:
         workspace = self._projects.get(project_id)
         entry = workspace.tabs.get(terminal_id) if workspace is not None else None
-        if entry is not None and entry.activity != activity:
+        if entry is not None and (entry.activity != activity or entry.activity_colour != colour):
             entry.activity = activity
+            entry.activity_colour = colour
+            apply_status(entry.status_label, entry.state or TerminalState.CONNECTING, colour)
+            if activity:
+                entry.status_label.set_tooltip_text(f"{state_name(entry.state or TerminalState.CONNECTING)} · {activity}")
+                entry.status_label.get_accessible().set_description(activity)
             self._describe_terminal(workspace, entry)
 
     def refresh_project_accessibility(self, project_id: str) -> None:

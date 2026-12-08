@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from html import escape
 
 from aterm.state import TerminalState
 
@@ -31,13 +32,17 @@ def state_name(state: TerminalState) -> str:
     return _STATUS[state][1]
 
 
-def apply_status(label, state: TerminalState) -> None:
+def apply_status(label, state: TerminalState, activity_colour: str = "") -> None:
     glyph, name, detail = _STATUS[state]
     style = label.get_style_context()
     for previous in TerminalState:
         style.remove_class(f"terminal-{previous.name.lower()}")
     style.add_class(f"terminal-{state.name.lower()}")
-    label.set_text(f"{glyph} {name}")
+    if activity_colour and state == TerminalState.ATTACHED:
+        label.set_markup(f'<span foreground="{escape(activity_colour, quote=True)}">'
+                         f'{glyph}</span> {name}')
+    else:
+        label.set_text(f"{glyph} {name}")
     label.set_tooltip_text(detail)
     label.get_accessible().set_name(name)
     label.get_accessible().set_description(detail)

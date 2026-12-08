@@ -50,6 +50,34 @@ class Pane:
 
 
 @dataclass(frozen=True)
+class LifecycleEvent:
+    """Freeze the observed association; later renames cannot relabel old events."""
+
+    timestamp: str
+    label: str
+    message: str
+    pane: str = ""
+    session: str = ""
+
+    def text(self, *, diagnostic: bool = False) -> str:
+        detail = f" [{self.session} {self.pane}]" if diagnostic and self.pane else ""
+        return f"{self.timestamp} — {self.label}: {self.message}{detail}"
+
+
+def sorted_processes(processes: tuple[Process, ...], column: str = "rss",
+                     descending: bool = True, limit: int = 20) -> list[Process]:
+    """Sort numeric observations before limiting; unknown CPU always follows values."""
+    if column not in ("name", "cpu", "rss"):
+        raise ValueError("Unknown process sort column")
+    rows = sorted(processes, key=lambda p: (p.pid, p.start_ticks))
+    known = [p for p in rows if getattr(p, column) is not None]
+    unknown = [p for p in rows if getattr(p, column) is None]
+    known.sort(key=lambda p: p.name.casefold() if column == "name" else getattr(p, column),
+               reverse=descending)
+    return (known + unknown)[:max(0, limit)]
+
+
+@dataclass(frozen=True)
 class Sample:
     captured: float
     host_cpu: float | None
@@ -62,7 +90,7 @@ class Sample:
     panes: tuple[Pane, ...]
     tmux_complete: bool
     process_complete: bool
-    events: tuple[str, ...]
+    events: tuple[LifecycleEvent, ...]
     note: str
 
 
@@ -195,8 +223,9 @@ class ResourceSampler:
         self.previous: dict[int, Process] = {}
         self.previous_time: float | None = None
         self.previous_cpu: tuple[int, int] | None = None
-        self.pane_identities: dict[str, tuple[int, int]] = {}
-        self.events: deque[str] = deque(maxlen=32)
+        self.pane_identities: dict[str, tuple[str, int, int, int]] = {}
+        self.pane_labels: dict[str, tuple[str, str]] = {}
+        self.events: deque[LifecycleEvent] = deque(maxlen=32)
         self.event_count = 0
 
     def sample(self, tmux_path: str | None, owners: dict[str, tuple[str, str]],
@@ -244,13 +273,22 @@ class ResourceSampler:
         if app_pid in rows:
             rows[app_pid] = replace(rows[app_pid], owner="ATerm")
         if tmux_complete:
-            identities = {p.pane: (p.pid, rows[p.pid].start_ticks) for p in verified}
-            for key, identity in identities.items():
-                if self.pane_identities.get(key) != identity:
-                    self._event(f"Pane {key} observed")
-            for key in self.pane_identities.keys() - identities.keys():
-                self._event(f"Pane {key} ended or removed")
+            identities = {p.pane: (p.session, p.server_pid, p.pid, rows[p.pid].start_ticks)
+                          for p in verified}
+            for key in sorted(self.pane_identities):
+                if identities.get(key) != self.pane_identities[key]:
+                    session, label = self.pane_labels[key]
+                    self._event("terminal no longer detected", key, session, label)
+            labels = {}
+            for pane in verified:
+                label = owners.get(pane.session, ("", "Unassigned terminal"))[1]
+                # Names are user metadata, not markup or terminal titles.
+                label = "".join(c if c.isprintable() else " " for c in label)[:512]
+                labels[pane.pane] = pane.session, label
+                if self.pane_identities.get(pane.pane) != identities[pane.pane]:
+                    self._event("terminal detected", pane.pane, pane.session, label)
             self.pane_identities = identities
+            self.pane_labels = labels
         memory = {}
         try:
             for line in (self.proc / "meminfo").read_text().splitlines():
@@ -286,6 +324,8 @@ class ResourceSampler:
                       memory.get("SwapTotal"), memory.get("SwapFree"), tuple(rows.values()),
                       tuple(verified), tmux_complete, complete, tuple(self.events), "; ".join(notes))
 
-    def _event(self, message: str) -> None:
+    def _event(self, message: str, pane: str = "", session: str = "",
+               label: str = "Unassigned terminal") -> None:
         self.event_count += 1
-        self.events.append(time.strftime("%H:%M:%S") + " " + message)
+        self.events.append(LifecycleEvent(time.strftime("%H:%M:%S"), label, message,
+                                          pane, session))

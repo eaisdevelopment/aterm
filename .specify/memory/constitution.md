@@ -4,6 +4,19 @@
 
 ### I. Closed, Agent-Neutral Product Scope
 
+The owner goal of 8 December 2026 approves specification 019: explicit Files
+creation/copy, dedicated-server management, selectable navigator ordering,
+retained workspace recovery, session-file import/export and ATerm UI text
+sizing. The separately approved readability design is an independent task.
+These are narrow exceptions to the project-write/settings exclusions below;
+ordinary navigation and monitoring still never write project data. Management
+uses verified ownership, explicit confirmations and read-only diagnostics;
+ordinary Quit/Detach never terminates sessions. No broader agent integration,
+automatic input, indexing or unrelated parked item is authorized. Public Debian
+distribution retains the exact-candidate publication decision in the runbook.
+The visible Supervisor/resource sidebar is already approved under specification
+018; historical deferral statements do not override those delivered panels.
+
 The owner-approved 7 December 2026 scope includes the optional ATerm application
 telemetry service in `specs/017-application-monitoring/supervisor-telemetry.md`.
 This is a narrow exception to the custom-background-daemon exclusion below:
@@ -304,4 +317,4 @@ integrated desktop session. (§6, §10, §11)
 - **Ratification**: amendments are ratified when merged with an updated version line. The
   current version is the authority for the next Constitution Check.
 
-**Version**: 2.8.0 | **Ratified**: 2026-11-27 | **Last Amended**: 2026-12-07
+**Version**: 2.9.0 | **Ratified**: 2026-11-27 | **Last Amended**: 2026-12-08
