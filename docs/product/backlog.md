@@ -16,9 +16,9 @@ The backlog's decision record is **D-13** in the plan. Entries marked *proposed 
 or *proposed deferral* come from the plan, not from the owner. The owner confirms each one line by
 line under D-13(b), and until then they are planning assumptions.
 
-## Supervisor and resources candidate — 8 December 2026
+## Supervisor and resources — 1.4.0
 
-BL-D14 and BL-D18 are implemented in the unpublished 1.4.0 candidate. They remain missing from published 1.3.2; their earlier deferral is superseded by the owner correction above. [Requirements and acceptance](../../specs/018-supervisor-resources/spec.md) cover the visible sidebar, ownership, resource attribution and read-only sampling. This does not mark them publicly shipped or change the deferrals of BL-D19 and BL-D8.
+BL-D14 and BL-D18 are delivered in 1.4.0. They were missing from 1.3.2; their earlier deferral is superseded by the owner correction above. [Requirements and acceptance](../../specs/018-supervisor-resources/spec.md) cover the visible sidebar, ownership, resource attribution and read-only sampling. The owner authorized publication on 8 December 2026. BL-D19 and BL-D8 remain deferred.
 
 ## Approved for ATerm 1.1.0
 
@@ -70,7 +70,7 @@ Where the owner stated no gate, the gate shown is the plan's proposal for confir
 | BL-D10 | Further keyboard chords (the later keymap tranche, such as focus-the-navigator, next and previous tab, grid), F2 and F6 handlers outside the terminal, inline F2 rename of a tab, and a generated shortcuts window | Owner: "further chords wait for evidence". Dated evidence that each chord is missed. The F2/F6 handlers and the shortcuts window wait until at least three chords are claimed. | For each chord: the D-05(2) policy, its own D8 row on X11 and Wayland, and a D-05 decision line | Claude FP-04 (keymap and shortcuts window), Claude FEAT-01 chord list, Claude UXC-10; Claude FP-11 (inline rename half); audit UX-07 (inline or F2 rename) |
 | BL-D11 | Show all terminals across projects on one screen. | Integrated as **View → All Terminals** in [PR #174](https://github.com/eaisdevelopment/aterm/pull/174). | Shipped in 1.2.0. | None |
 | BL-D12 | Wrap long lines to the available width and preserve the original text and line breaks. | Viewer soft wrap is integrated in [PR #168](https://github.com/eaisdevelopment/aterm/pull/168) and shipped in 1.2.0. | Reopen terminal wrapping with a dated case and a design preserving terminal geometry and history. | None |
-| BL-D14 | Add a right panel that spans the same height as the existing left panel. Split it into two equal-height sections, with an embedded terminal named **Supervisor** above and ATerm system state and event statistics below. | Required in the remaining delivery; not implemented in 1.3.2. The owner explicitly corrected the claimed deferral on 8 December 2026; see the scope correction above. | Its own spec and a D-13 decision | None |
+| BL-D14 | Add a right panel that spans the same height as the existing left panel. Split it into two equal-height sections, with an embedded terminal named **Supervisor** above and ATerm system state and event statistics below. | Delivered in 1.4.0; absent from 1.3.2. The owner corrected the claimed deferral on 8 December 2026; see specification 018 and the scope correction above. | Its own spec and a D-13 decision | None |
 
 ## Owner additions on 7 December 2026
 

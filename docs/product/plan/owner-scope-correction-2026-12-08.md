@@ -28,3 +28,7 @@ Codex treated the recorded panel deferral as settled owner direction, retained i
 ## Implementation checkpoint
 
 The unpublished 1.4.0 candidate implements BL-D14/BL-D18 under [specification 018](../../../specs/018-supervisor-resources/spec.md). It uses the normal application and installer; no separate demo is required. Published 1.3.2 and historical acceptance records are unchanged. BL-D19 and BL-D8 remain deferred.
+
+## Publication direction — 8 December 2026
+
+After the tested 1.4.0 implementation was installed locally and presented with its verification and unpublished status, the owner instructed: “release”. This authorizes publishing 1.4.0 and selecting its official tagged export through the normal desktop installer. It does not authorize stable movement or public Debian distribution.

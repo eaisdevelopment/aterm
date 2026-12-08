@@ -42,6 +42,16 @@ The owner assigned the completed feature work to ATerm 1.2.0 on 5 December 2026 
 | BL-R6 | DeepSeek | Rejected | [D-03](delivery-ledger.md#owner-decisions) chooses **Save Current Layout and Load** as the durable return path. |
 | BL-X1 | Codex | Superseded | [Spec 010](../../specs/010-terminal-ownership/spec.md) and [D-07](delivery-ledger.md#owner-decisions) replace the visible hierarchy while retaining owned live sessions outside the layout. |
 
+## Supervisor and resource panels — 1.4.0
+
+The owner required both visible panels on 8 December 2026 and authorized release after reviewing the implemented/tested candidate.
+
+| ID | Owner | Status | Evidence and next action |
+| --- | --- | --- | --- |
+| BL-D14 | Codex | Delivered in 1.4.0 | Persistent Supervisor terminal in the normal right sidebar; [specification and acceptance](../../specs/018-supervisor-resources/spec.md). |
+| BL-D18 | Codex | Delivered in 1.4.0 | Host/process resources, explicit attribution limits and project indicators; same specification. |
+| BL-D19 | Unassigned | Owner deferred to future releases | Automatic resource-warning input is excluded. |
+
 ## New owner requests after the reviewed release inventory
 
 The historical 40-item release reconciliation remains unchanged. The following

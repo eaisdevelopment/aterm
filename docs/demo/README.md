@@ -4,7 +4,7 @@
 8–10 minutes, followed by questions. **Aim:** show useful working software and
 its boundaries, then collect concrete workflow feedback.
 
-Start with the [one-page brief](brief.md). The current release is ATerm 1.3.2.
+Start with the [one-page brief](brief.md). The current release is ATerm 1.4.0.
 You can demonstrate the normal installed
 application and your usual workspace. The sample-project launcher is optional;
 it is not part of the application update. Record the actual version from

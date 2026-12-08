@@ -1,6 +1,6 @@
 # ATerm user guide
 
-This guide covers the published ATerm 1.3.2 workflows. See the [demo kit](demo/README.md)
+This guide covers ATerm 1.4.0. See the [demo kit](demo/README.md)
 for a repeatable introduction with disposable projects.
 
 ## Start ATerm
@@ -11,13 +11,13 @@ On Ubuntu 24.04 with a desktop session, install the system packages.
 sudo apt install git python3 python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91 tmux
 ```
 
-Clone the repository and install a desktop launcher pinned to the 1.3.2 tag. The installer
+Clone the repository and install a desktop launcher pinned to the 1.4.0 tag. The installer
 reads release tags from the Git checkout.
 
 ```sh
 git clone https://github.com/eaisdevelopment/aterm.git
 cd aterm
-bin/install-desktop --tag v1.3.2
+bin/install-desktop --tag v1.4.0
 ```
 
 If you already have a checkout, run `git fetch --tags` there before installing.
@@ -121,10 +121,9 @@ For an explicit reminder, use **Mark terminal** in the tab menu. **View → Mark
 lists these terminals, and **Jump to Next Marked Terminal** cycles through them. Marks persist
 until you choose **Clear mark**.
 
-## Supervisor and resources — 1.4.0 candidate
+## Supervisor and resources
 
-This sidebar is implemented in the unpublished 1.4.0 candidate; it is
-not part of the published 1.3.2 installation yet.
+The sidebar is included in 1.4.0 and later. Earlier releases do not have it.
 
 The right side has **Supervisor** above **Resources & Events**. Drag the dividers
 to resize the sections, or toggle **View → Supervisor and Resources** to hide
@@ -203,7 +202,7 @@ working while it runs. A completed installation offers **Restart now** or
 unsaved-file choices and preserves running tmux sessions.
 
 Versions before 1.3.1 need one initial upgrade to gain the checker. Install the published
-1.3.2 source archive as described in the [README](../README.md#install-and-start),
+1.4.0 source archive as described in the [README](../README.md#install-and-start),
 quit with sessions running and reopen from the desktop entry. Merely opening an
 already-running old instance does not switch its code.
 

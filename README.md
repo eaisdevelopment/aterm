@@ -9,9 +9,9 @@ folders at once. Group projects, keep a separate set of terminals for each one,
 and browse and edit files beside the running work. Close the window and return
 to the same terminal sessions while their tmux server remains running.
 
-**Current release: [1.3.2](https://github.com/eaisdevelopment/aterm/releases/tag/v1.3.2).**
+**Current release: [1.4.0](https://github.com/eaisdevelopment/aterm/releases/tag/v1.4.0).**
 [User guide](docs/user-guide.md) · [Demo walkthrough](docs/demo/README.md) ·
-[Support and recovery](docs/troubleshooting.md) · [Release notes](docs/releases/v1.3.2.md)
+[Support and recovery](docs/troubleshooting.md) · [Release notes](docs/releases/v1.4.0.md)
 
 ## What you can do
 
@@ -32,13 +32,13 @@ ATerm is a workspace around your existing shell and tools. It is not a sandbox,
 a process supervisor that restarts jobs after reboot, or a provider account and
 balance dashboard. See [scope and limitations](#known-limitations).
 
-## 1.4.0 candidate: Supervisor and resources
+## Supervisor and resources
 
-The unpublished 1.4.0 candidate adds the requested right sidebar:
+ATerm 1.4.0 adds the requested right sidebar:
 **Supervisor**, an ordinary persistent terminal, above **Resources & Events**.
 It distinguishes host memory pressure, ATerm, tmux and process workloads, with
-project attribution and explicit unknown/stale states. These panels are not
-in the published 1.3.2 package yet. See the [sidebar guide](docs/user-guide.md#supervisor-and-resources--140-candidate).
+project attribution and explicit unknown/stale states. Click **Start Supervisor**
+to open its shell. See the [sidebar guide](docs/user-guide.md#supervisor-and-resources).
 Provider balances and automatic resource-warning input remain deferred.
 
 ## Requirements
@@ -56,14 +56,14 @@ by the Ubuntu release checks.
 
 ## Install and start
 
-Download `aterm-1.3.2.tar.gz` and `SHA256SUMS` from the
-[release](https://github.com/eaisdevelopment/aterm/releases/tag/v1.3.2). In the
+Download `aterm-1.4.0.tar.gz` and `SHA256SUMS` from the
+[release](https://github.com/eaisdevelopment/aterm/releases/tag/v1.4.0). In the
 download directory:
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
-tar -xzf aterm-1.3.2.tar.gz
-cd aterm-1.3.2
+tar -xzf aterm-1.4.0.tar.gz
+cd aterm-1.4.0
 ./bin/install-desktop
 ```
 
@@ -75,11 +75,11 @@ From a Git checkout, fetch the release tags and pin the desktop launcher:
 
 ```sh
 git fetch --tags
-./bin/install-desktop --tag v1.3.2
+./bin/install-desktop --tag v1.4.0
 ```
 
-This creates a separate export under `$XDG_DATA_HOME/aterm/v1.3.2`, normally
-`~/.local/share/aterm/v1.3.2`. Later edits in the checkout do not change that
+This creates a separate export under `$XDG_DATA_HOME/aterm/v1.4.0`, normally
+`~/.local/share/aterm/v1.4.0`. Later edits in the checkout do not change that
 pinned installation. See [updates and rollback](docs/user-guide.md#update-aterm).
 
 ## Try a five-minute workflow
@@ -238,8 +238,8 @@ coincide. Removing the project from ATerm does not remove its directory.
 
 ## Tests
 
-The [1.3.2 release evidence](https://github.com/eaisdevelopment/aterm/releases/tag/v1.3.2)
-records 1,587 tests passed on each of X11 and native Wayland, plus launch,
+The [1.4.0 release evidence](https://github.com/eaisdevelopment/aterm/releases/tag/v1.4.0)
+records 1,607 tests passed on each of X11 and native Wayland, plus launch,
 schema compatibility, lint and seven invariant mutations. Those counts apply to
 that pinned release, not every later checkout or a physical usability study.
 

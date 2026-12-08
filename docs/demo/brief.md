@@ -19,12 +19,13 @@ one workspace, and lets you return to the same running terminal sessions.”
 | Named layouts and explicit recovery | Save/load a layout; recover an omitted owned terminal | A layout stores associations, not a checkpoint of process memory. |
 | File browsing and editing | Find, edit, save, file info and path copying | Not a full IDE; some files are read-only for safety or encoding reasons. |
 | User-controlled updates | Startup offer, manual check, separate install and restart choices | Versions before 1.3.1 need an initial upgrade. Internet is needed for release lookup/download, not ordinary terminal work. |
-| Optional local application telemetry | Separate read-only Supervisor contract and service | Not required for the demo; not provider balance monitoring or a full Supervisor dashboard. |
+| Supervisor and resources | Start the right-panel shell; inspect host/process RAM, CPU, project indicators and events | RSS is not unique physical RAM; independent service attribution can be Unassigned. No automatic resource-warning input. |
+| Optional local application telemetry | Separate read-only local consumer/service contract | Optional; provider balance monitoring remains deferred. |
 
 ## Evidence appropriate to cite
 
-The [published 1.3.2 release](https://github.com/eaisdevelopment/aterm/releases/tag/v1.3.2)
-records **1,587 tests passed on each of X11 and native Wayland**, launch and
+The [1.4.0 release](https://github.com/eaisdevelopment/aterm/releases/tag/v1.4.0)
+records **1,607 tests passed on each of X11 and native Wayland**, launch and
 reattachment checks, schema compatibility, lint and all seven documented
 invariant mutations. Its attached report distinguishes native input injection,
 manual observations, historical evidence and test limits.
