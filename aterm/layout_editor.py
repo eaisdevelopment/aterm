@@ -12,11 +12,13 @@ from aterm.config import ConfigError
 from aterm.model import (
     AppState,
     Project,
+    PROJECT_ORDER_MODES,
     add_group as add_group_metadata,
     find_group,
     find_project,
     iter_projects,
     move_project as move_project_metadata,
+    place_project as place_project_metadata,
     new_id,
     remove_project as remove_project_metadata,
     reorder_group as reorder_group_metadata,
@@ -128,10 +130,26 @@ class LayoutEditor:
         return self._commit(restore, self._store.layout.selected_project_id)
 
     def move_project(self, project_id: str, offset: int) -> bool:
+        if self._store.layout.project_order != "manual":
+            return False
         restore = self._store.checkpoint()
         if not reorder_project_metadata(self._store.layout, project_id, offset):
             return False
-        return self._commit(restore, project_id)
+        return self._commit(restore, self._store.layout.selected_project_id)
+
+    def set_project_order(self, mode: str) -> bool:
+        if mode not in PROJECT_ORDER_MODES:
+            return False
+        if mode == self._store.layout.project_order:
+            return True
+        return self.mutate_and_save(setattr, self._store.layout.selected_project_id,
+                                    self._store.layout, "project_order", mode)
+
+    def place_project(self, project_id: str, target_id: str, *, before: bool) -> bool:
+        restore = self._store.checkpoint()
+        if not place_project_metadata(self._store.layout, project_id, target_id, before=before):
+            return False
+        return self._commit(restore, self._store.layout.selected_project_id)
 
     def move_project_to_group(self, project_id: str, group_id: str) -> bool:
         restore = self._store.checkpoint()

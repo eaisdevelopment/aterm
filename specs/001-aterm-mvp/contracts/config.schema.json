@@ -2,15 +2,40 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://aterm.local/schemas/config.schema.json",
   "title": "ATerm configuration",
-  "description": "Persisted hierarchy and terminal associations. Runtime liveness is deliberately absent: it is derived from tmux at startup. Array order is display order.",
+  "description": "Current persisted hierarchy, manual order, presentation mode and retained terminal ownership. Runtime liveness is derived from tmux and is not persisted.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["groups"],
+  "required": [
+    "groups"
+  ],
   "properties": {
-    "version": { "type": "integer", "minimum": 1, "maximum": 3 },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5
+    },
     "groups": {
       "type": "array",
-      "items": { "$ref": "#/$defs/group" }
+      "items": {
+        "$ref": "#/$defs/group"
+      }
+    },
+    "project_order": {
+      "type": "string",
+      "enum": [
+        "alphabetical",
+        "manual"
+      ],
+      "default": "alphabetical",
+      "description": "Alphabetical display never rewrites the stored project array order."
+    },
+    "outside_layout": {
+      "type": "array",
+      "maxItems": 256,
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/outsideTerminal"
+      }
     }
   },
   "$defs": {
@@ -44,48 +69,163 @@
     "group": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "name", "projects"],
+      "required": [
+        "id",
+        "name",
+        "projects"
+      ],
       "properties": {
-        "id": { "$ref": "#/$defs/identifier" },
-        "name": { "$ref": "#/$defs/displayName" },
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "name": {
+          "$ref": "#/$defs/displayName"
+        },
         "projects": {
           "type": "array",
-          "items": { "$ref": "#/$defs/project" }
+          "items": {
+            "$ref": "#/$defs/project"
+          }
         }
       }
     },
     "project": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "name", "path", "terminals"],
+      "required": [
+        "id",
+        "name",
+        "path",
+        "terminals"
+      ],
       "properties": {
-        "id": { "$ref": "#/$defs/identifier" },
-        "name": { "$ref": "#/$defs/displayName" },
-        "path": { "$ref": "#/$defs/absolutePath" },
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "name": {
+          "$ref": "#/$defs/displayName"
+        },
+        "path": {
+          "$ref": "#/$defs/absolutePath"
+        },
         "terminals": {
           "type": "array",
-          "items": { "$ref": "#/$defs/terminal" }
+          "items": {
+            "$ref": "#/$defs/terminal"
+          }
         }
       }
     },
     "terminal": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "name", "session_name"],
+      "required": [
+        "id",
+        "name",
+        "session_name"
+      ],
       "properties": {
-        "id": { "$ref": "#/$defs/identifier" },
-        "name": { "$ref": "#/$defs/displayName" },
-        "session_name": { "$ref": "#/$defs/sessionName" },
-        "monitor_activity": { "type": "boolean", "default": false },
-        "slave_driver": { "type": "boolean", "default": false }
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "name": {
+          "$ref": "#/$defs/displayName"
+        },
+        "session_name": {
+          "$ref": "#/$defs/sessionName"
+        },
+        "monitor_activity": {
+          "type": "boolean",
+          "default": false
+        },
+        "slave_driver": {
+          "type": "boolean",
+          "default": false
+        },
+        "marked": {
+          "type": "boolean",
+          "default": false
+        }
       },
       "if": {
-        "required": ["slave_driver"],
-        "properties": { "slave_driver": { "const": true } }
+        "required": [
+          "slave_driver"
+        ],
+        "properties": {
+          "slave_driver": {
+            "const": true
+          }
+        }
       },
       "then": {
-        "required": ["monitor_activity"],
-        "properties": { "monitor_activity": { "const": true } }
+        "required": [
+          "monitor_activity"
+        ],
+        "properties": {
+          "monitor_activity": {
+            "const": true
+          }
+        }
+      }
+    },
+    "outsideTerminal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "session_name",
+        "project_id",
+        "project_name"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "name": {
+          "$ref": "#/$defs/displayName"
+        },
+        "session_name": {
+          "$ref": "#/$defs/sessionName"
+        },
+        "monitor_activity": {
+          "type": "boolean",
+          "default": false
+        },
+        "slave_driver": {
+          "type": "boolean",
+          "default": false
+        },
+        "marked": {
+          "type": "boolean",
+          "default": false
+        },
+        "project_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "project_name": {
+          "$ref": "#/$defs/displayName"
+        }
+      },
+      "if": {
+        "required": [
+          "slave_driver"
+        ],
+        "properties": {
+          "slave_driver": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "monitor_activity"
+        ],
+        "properties": {
+          "monitor_activity": {
+            "const": true
+          }
+        }
       }
     }
   }

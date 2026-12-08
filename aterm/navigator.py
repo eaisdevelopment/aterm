@@ -154,7 +154,7 @@ class Navigator(Gtk.ScrolledWindow):
         self.show_all()
 
     def load(self, state: AppState, preserve_selection: bool = True) -> None:
-        """Rebuild groups and show each group's projects alphabetically.
+        """Rebuild groups using the explicit alphabetical/manual display mode.
 
         ``state.selected_project_id`` wins. When it is absent, the current
         selection is preserved only if ``preserve_selection`` is true.
@@ -171,7 +171,7 @@ class Navigator(Gtk.ScrolledWindow):
                     [KIND_GROUP, group.id, group.name, GRID_ICON, "", None, None,
                      group_status, None, None],
                 )
-                for project in projects_in_display_order(group):
+                for project in projects_in_display_order(group, state.project_order):
                     badge = self._activity_badges.get(project.id)
                     status = self._status_summaries.get((KIND_PROJECT, project.id))
                     label = project.name

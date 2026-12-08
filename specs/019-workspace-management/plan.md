@@ -47,3 +47,36 @@ Apply size only to tagged chrome leaves/lists from the desktop baseline to avoid
 compounding on nested table headers. Follow system font/DPI changes; leave VTE
 and TextView content outside this provider. Native scaling images identified
 fixed process-column widths as needing font-aware minimums in this task.
+
+
+D27/D28 grounding: reuse the model's stored group.projects order, StateStore's
+checkpoint/persist-before-publish transaction and existing LayoutEditor moves.
+Full saved-sets and ownership specifications read; no configured knowledge vault.
+Use config schema v5 for project_order (alphabetical/manual), defaulting v4
+migration to the previous alphabetical view. Preserve the original v4 bytes for
+rollback through the existing migration path. Keep manual order in arrays;
+alphabetical view sorts a copy. Named layouts persist the mode and stored order.
+Header actions select the mode, row selection remains selection; DND uses stable
+IDs and only within-group before/after targets. Boundary moves stay disabled.
+Unknown/outdated data and failed writes must leave prior state/selection intact.
+
+Ordering backend checkpoint: 98 config/model/saved-layout checks passed, and
+31 editor/navigator checks passed. New cases verify alphabetical presentation
+without mutating manual arrays; same-group stable-ID placement; config/layout
+round trips; exact original-byte v4 rollback copy; preservation on failed writes;
+and unchanged selected-project identity. Existing exact schema assertions were
+updated for v5/project_order without removing privacy, ownership or failure
+assertions. Config contract now reflects the already-present ownership/marks as
+well as the new mode. Header/menu/drag UI and native acceptance remain unfinished.
+
+GTK DND API gap researched in primary GTK3 documentation:
+https://docs.gtk.org/gtk3/method.Widget.drag_begin_with_coordinates.html
+https://docs.gtk.org/gtk3/method.TreeView.get_dest_row_at_pos.html
+https://docs.gtk.org/gtk3/signal.Widget.drag-data-received.html
+The source event must be real; hit-test drop coordinates in widget space; finish
+only a committed drop, not a hover query. Use an explicit handle in manual mode
+so dragging an inactive project cannot select it on button press. Preserve native
+project-label click/double-click behavior. Do not use automatic TreeStore row
+reordering: persistence must succeed before the navigator is rebuilt. Keep
+within-group validation in the model/controller, with Move Up/Down as keyboard
+alternatives. Header mode choices and boundary sensitivity remain to implement.

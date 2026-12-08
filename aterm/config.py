@@ -36,7 +36,7 @@ CONFIG_FILE_NAME = "config.json"
 # newer write and resurrect a closed terminal or drop a new project.
 _SAVE_LOCK = threading.Lock()
 
-CONFIG_VERSION = 4
+CONFIG_VERSION = 5
 
 
 def config_version_of(data: object) -> int:
@@ -64,10 +64,15 @@ def _migrate_3_to_4(data: dict) -> dict:
     return {"outside_layout": [], **data, "version": 4}
 
 
+def _migrate_4_to_5(data: dict) -> dict:
+    """Preserve stored project order and retain the previous alphabetical view."""
+    return {"project_order": "alphabetical", **data, "version": 5}
+
+
 # from_version -> the step that produces from_version + 1. Every version below
 # CONFIG_VERSION must have one, or a file from that version is refused rather
 # than half-read.
-MIGRATIONS = {1: _migrate_1_to_2, 2: _migrate_2_to_3, 3: _migrate_3_to_4}
+MIGRATIONS = {1: _migrate_1_to_2, 2: _migrate_2_to_3, 3: _migrate_3_to_4, 4: _migrate_4_to_5}
 
 
 def migrate_config_data(data: dict, target_version: int = CONFIG_VERSION) -> tuple[dict, list[int]]:
@@ -89,7 +94,7 @@ def migrate_config_data(data: dict, target_version: int = CONFIG_VERSION) -> tup
     return data, crossed
 
 
-_ALLOWED_ROOT = {"version", "groups", "outside_layout"}
+_ALLOWED_ROOT = {"version", "groups", "outside_layout", "project_order"}
 _ALLOWED_GROUP = {"id", "name", "projects"}
 _ALLOWED_PROJECT = {"id", "name", "path", "terminals"}
 _ALLOWED_TERMINAL = {"id", "name", "session_name", "monitor_activity", "slave_driver"}
@@ -257,7 +262,8 @@ def validate_config_data(
         outside_layout.append(OutsideTerminal(
             read_terminal(record, where), record["project_id"], record["project_name"]
         ))
-    return AppState(groups=groups, outside_layout=outside_layout)
+    return AppState(groups=groups, outside_layout=outside_layout,
+                    project_order=root.get("project_order", "alphabetical"))
 
 
 def _serialize_terminal(terminal: Terminal, *, include_mark: bool = True) -> dict:
@@ -300,6 +306,7 @@ def serialize_config(state: AppState) -> dict:
     """Return the persisted layout and ownership records."""
     return {
         "version": CONFIG_VERSION,
+        "project_order": state.project_order,
         "groups": serialize_groups(state),
         "outside_layout": [
             {

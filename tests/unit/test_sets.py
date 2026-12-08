@@ -67,7 +67,7 @@ def test_a_named_layout_snapshots_only_the_visible_hierarchy(tmp_path):
     saved = save_set(config, "Work", state)
     _, restored = load_set(config, saved.id)
 
-    assert set(json.loads(saved.path.read_text())) == {"name", "groups"}
+    assert set(json.loads(saved.path.read_text())) == {"name", "groups", "project_order"}
     assert restored.groups == state.groups
     assert restored.outside_layout == []
 

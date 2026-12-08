@@ -96,8 +96,8 @@ def test_save_writes_private_file_with_no_temp_leftovers(tmp_path):
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert sorted(p.name for p in path.parent.iterdir()) == ["config.json"]
     raw = json.loads(path.read_text(encoding="utf-8"))
-    assert set(raw) == {"version", "groups", "outside_layout"}
-    assert raw["version"] == 4
+    assert set(raw) == {"version", "groups", "outside_layout", "project_order"}
+    assert raw["version"] == 5
     assert raw["outside_layout"] == []
 
 
@@ -294,7 +294,7 @@ def test_a_versionless_config_is_copied_once_before_it_is_rewritten(tmp_path):
     copy = path.with_name("config.json.pre-v2")
 
     assert copy.read_bytes() == original, "the copy must be byte-identical"
-    assert json.loads(path.read_text())["version"] == 4
+    assert json.loads(path.read_text())["version"] == 5
 
     # Later saves and .bak rotation must not touch it.
     state.groups[0].name = "Renamed"

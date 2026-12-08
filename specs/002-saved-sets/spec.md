@@ -55,7 +55,7 @@ files are untouched, and loading metadata performs no destructive tmux action.
 $XDG_CONFIG_HOME/aterm/
 ├── config.json
 └── sets/
-    └── set_<16 hex>.json    # {"name": "...", "groups": [...]}
+    └── set_<16 hex>.json    # {"name": "...", "groups": [...], "project_order": "alphabetical"}
 ```
 
 The group schema is identical to `config.json` and is validated by the same
@@ -82,3 +82,9 @@ Evidence: `tests/acceptance/evidence/saved-sets-*.png`.
 - Saving running processes or restoring their memory.
 - Storing commands, agent prompts, or launch templates.
 - Automatic set switching, cloud sync, or a background watcher.
+
+
+WM-06 / D27-D28 extension (8 December 2026): layouts also persist the explicit
+alphabetical/manual project display mode. Their project arrays retain manual
+order in both modes. Older layouts without the field retain alphabetical display.
+This metadata does not change ownership, liveness or the load transaction.
