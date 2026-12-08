@@ -72,6 +72,11 @@ class ManagementWindow(Gtk.Window):
         self.connect("destroy", self._destroyed)
         self._source = GLib.timeout_add_seconds(5, self.refresh)
         self._age_source = GLib.timeout_add_seconds(1, self._age)
+        from aterm.ui_style import role, style_dialog
+        role(self.summary, "heading")
+        role(self.table, "list")
+        role(self.status, "secondary")
+        style_dialog(self)
         self._selection_changed()
         self.refresh()
 

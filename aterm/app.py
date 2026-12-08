@@ -594,6 +594,8 @@ class AtermApplication(Gtk.Application):
         button.set_sensitive(True)
         button.set_label(f"+ in {project.name}")
         if isinstance(label := button.get_child(), Gtk.Label):
+            from aterm.ui_style import role
+            role(label, "value")
             label.set_ellipsize(Pango.EllipsizeMode.END)
         self._set_add_terminal_tooltip(f"New terminal in {project.name}")
 
@@ -676,6 +678,8 @@ class AtermApplication(Gtk.Application):
         )
         menu.append(slave_driver)
         menu.append(self.marks.create_mark_item(terminal_id, live[1].marked))
+        from aterm.ui_style import style_menu
+        style_menu(menu, self.window)
         menu.show_all()
         menu.popup_at_pointer(event)
 
@@ -1025,6 +1029,8 @@ class AtermApplication(Gtk.Application):
 
         menu.attach_to_widget(self.navigator.view, None)
         menu.connect("selection-done", lambda widget: widget.destroy())
+        from aterm.ui_style import style_menu
+        style_menu(menu, self.window)
         menu.show_all()
         if row is None:
             menu.popup_at_pointer(event)
@@ -1094,7 +1100,8 @@ class AtermApplication(Gtk.Application):
             lambda completed: GLib.idle_add(show_version, completed)
         )
         try:
-            dialog.run()
+            from aterm.ui_style import run_dialog
+            run_dialog(dialog)
         finally:
             dialog_open = False
             dialog.destroy()
@@ -1193,6 +1200,8 @@ def _section_title(text: str) -> Gtk.Label:
     label.set_margin_start(8)
     label.set_margin_top(6)
     label.set_margin_bottom(2)
+    from aterm.ui_style import role
+    role(label, "heading")
     return label
 
 
@@ -1412,6 +1421,8 @@ def build_window(app: AtermApplication) -> Gtk.ApplicationWindow:
     app.workspace_pane = workspace_pane
     toolbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
     app.add_terminal_button = Gtk.Button(label="+")
+    from aterm.ui_style import role
+    role(app.add_terminal_button.get_child(), "value")
     app.add_terminal_button.set_sensitive(False)
     app.add_terminal_button.connect("clicked", lambda *_: app.on_add_terminal())
     # A tooltip on an insensitive GtkButton is not shown in GTK 3, and the
@@ -1449,6 +1460,8 @@ def build_window(app: AtermApplication) -> Gtk.ApplicationWindow:
     root.pack_start(update_area, False, False, 0)
     root.pack_start(outer, True, True, 0)
     window.add(root)
+    from aterm.ui_style import ChromeStyle
+    ChromeStyle(window)
     return window
 
 

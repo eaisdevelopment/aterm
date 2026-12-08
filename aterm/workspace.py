@@ -826,6 +826,8 @@ class Workspace(Gtk.Stack):
     ) -> tuple[Gtk.Box, Gtk.Label, Gtk.Button]:
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         label = _TerminalName() if terminal_name else Gtk.Label()
+        from aterm.ui_style import role
+        role(label, "tab-name")
         label.set_ellipsize(Pango.EllipsizeMode.END)
         label.set_max_width_chars(TAB_LABEL_MAX_WIDTH_CHARS)
         # Reserve space for a short name while letting long names yield to

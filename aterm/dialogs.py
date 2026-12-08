@@ -14,6 +14,8 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk  # noqa: E402
 
+from aterm.ui_style import run_dialog  # noqa: E402
+
 MAX_DISPLAY_NAME = 200
 
 
@@ -97,7 +99,7 @@ def confirm_close(
     dialog.add_button("_Cancel", Gtk.ResponseType.CANCEL)
     _add_destructive_button(dialog, "Close _Terminal", Gtk.ResponseType.OK)
     dialog.set_default_response(Gtk.ResponseType.CANCEL)
-    response = dialog.run()
+    response = run_dialog(dialog)
     dialog.destroy()
     return response == Gtk.ResponseType.OK
 
@@ -121,7 +123,7 @@ def show_error(
         link.set_halign(Gtk.Align.START)
         dialog.get_message_area().pack_start(link, False, False, 0)
         link.show()
-    dialog.run()
+    run_dialog(dialog)
     dialog.destroy()
 
 
@@ -167,7 +169,7 @@ def ask_load_layout(
     else:
         dialog.add_button(f"_{plain_label}", Gtk.ResponseType.OK)
         dialog.set_default_response(Gtk.ResponseType.OK)
-    response = dialog.run()
+    response = run_dialog(dialog)
     dialog.destroy()
     if response == save_response:
         return "save"
@@ -190,7 +192,7 @@ def confirm(parent, title: str, detail: str, ok_label: str = "_OK") -> bool:
     dialog.add_button("_Cancel", Gtk.ResponseType.CANCEL)
     _add_destructive_button(dialog, ok_label, Gtk.ResponseType.OK)
     dialog.set_default_response(Gtk.ResponseType.CANCEL)
-    response = dialog.run()
+    response = run_dialog(dialog)
     dialog.destroy()
     return response == Gtk.ResponseType.OK
 
@@ -253,7 +255,7 @@ def ask_save_changes(parent, file_name: str) -> str:
     _add_destructive_button(dialog, "_Discard", Gtk.ResponseType.REJECT)
     dialog.add_button("_Cancel", Gtk.ResponseType.CANCEL)
     dialog.set_default_response(Gtk.ResponseType.OK)
-    response = dialog.run()
+    response = run_dialog(dialog)
     dialog.destroy()
     return save_changes_choice(response)
 
@@ -274,7 +276,7 @@ def ask_conflict(parent, path: str) -> str:
     _add_destructive_button(dialog, "_Reload from Disk", Gtk.ResponseType.REJECT)
     _add_destructive_button(dialog, "_Overwrite File", Gtk.ResponseType.OK)
     dialog.set_default_response(Gtk.ResponseType.CANCEL)
-    response = dialog.run()
+    response = run_dialog(dialog)
     dialog.destroy()
     return conflict_choice(response)
 
@@ -342,7 +344,7 @@ def show_info(parent, title: str, detail: str) -> None:
         text=title,
         secondary_text=detail,
     )
-    dialog.run()
+    run_dialog(dialog)
     dialog.destroy()
 
 
@@ -362,7 +364,7 @@ def ask_save_path(parent, current_path: str) -> str | None:
     if folder and os.path.isdir(folder):
         dialog.set_current_folder(folder)
     dialog.set_default_response(Gtk.ResponseType.OK)
-    response = dialog.run()
+    response = run_dialog(dialog)
     path = dialog.get_filename() if response == Gtk.ResponseType.OK else None
     dialog.destroy()
     return path
@@ -403,7 +405,7 @@ def ask_display_name(parent, title: str, initial: str = "", *, strip: bool = Tru
 
     entry.connect("changed", update_validation)
     update_validation()
-    response = dialog.run()
+    response = run_dialog(dialog)
     candidate = entry.get_text().strip() if strip else entry.get_text()
     dialog.destroy()
     if response == Gtk.ResponseType.OK and validate_display_name(candidate) is None:

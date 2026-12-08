@@ -21,6 +21,7 @@ from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 from aterm import clipboard, dialogs, tabmenu  # noqa: E402
 from aterm.file_operations import copy_into, create_child  # noqa: E402
+from aterm.ui_style import palette, role  # noqa: E402
 
 COL_NAME = 0
 COL_PATH = 1
@@ -135,9 +136,12 @@ class FileTree(Gtk.ScrolledWindow):
 
         self.store = Gtk.TreeStore(str, str, str, int)
         self.view = Gtk.TreeView(model=self.store)
+        role(self.view, "list")
         self.view.set_headers_visible(False)
         renderer = Gtk.CellRendererText()
-        self.view.append_column(Gtk.TreeViewColumn("Files", renderer, text=COL_NAME))
+        column = Gtk.TreeViewColumn("Files", renderer, text=COL_NAME)
+        column.set_cell_data_func(renderer, self._render_name)
+        self.view.append_column(column)
         self.view.get_selection().set_mode(Gtk.SelectionMode.SINGLE)
         self.view.connect("row-expanded", self._on_row_expanded)
         self.view.connect("row-collapsed", self._on_row_collapsed)
@@ -153,6 +157,15 @@ class FileTree(Gtk.ScrolledWindow):
         self.add(self.view)
         self.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         self.show_all()
+
+    def _render_name(self, _column, renderer, model, row, _data) -> None:
+        colors = palette(self.view)
+        selected = self.view.get_selection().iter_is_selected(row)
+        folder = model.get_value(row, COL_KIND) == KIND_DIR
+        renderer.set_property("weight", 600 if folder else 400)
+        renderer.set_property("foreground-set", bool(colors and folder and not selected))
+        if colors and folder and not selected:
+            renderer.set_property("foreground", colors.heading)
 
     def set_root(self, path: str | None, project_id: str | None = None) -> None:
         """Rebuild the tree, retaining view state for the previous project."""
@@ -479,6 +492,8 @@ class FileTree(Gtk.ScrolledWindow):
             item = Gtk.MenuItem(label=action.label)
             item.connect("activate", copy_path, action.id)
             menu.append(item)
+        from aterm.ui_style import style_menu
+        style_menu(menu, self.view)
         menu.show_all()
         menu.popup_at_pointer(event)
 

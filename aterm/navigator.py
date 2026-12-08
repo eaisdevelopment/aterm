@@ -15,6 +15,7 @@ from gi.repository import GLib, Gtk, Pango  # noqa: E402
 
 from aterm.activity import ActivityBadge  # noqa: E402
 from aterm.model import AppState, project_path_context, projects_in_display_order  # noqa: E402
+from aterm.ui_style import palette, role  # noqa: E402
 
 COL_KIND = 0
 COL_ID = 1
@@ -47,6 +48,13 @@ def _show_cell(_column, renderer, model, row, field) -> None:
 
 def _render_name(_column, renderer, model, row, _data) -> None:
     name = GLib.markup_escape_text(model.get_value(row, COL_NAME))
+    view = _column.get_tree_view()
+    selected = view.get_selection().iter_is_selected(row)
+    colors = palette(view)
+    if model.get_value(row, COL_KIND) == KIND_GROUP:
+        name = f'<span weight="semibold">{name}</span>'
+        if colors is not None and not selected:
+            name = f'<span foreground="{colors.heading}">{name}</span>'
     status = model.get_value(row, COL_STATUS_SUMMARY)
     if status:
         name += f"\n<small>{GLib.markup_escape_text(status)}</small>"
@@ -89,6 +97,7 @@ class Navigator(Gtk.ScrolledWindow):
 
         self.store = Gtk.TreeStore(str, str, str, str, str, str, str, str, str, str)
         self.view = Gtk.TreeView(model=self.store)
+        role(self.view, "list")
         self.view.set_headers_visible(False)
         # Search project names without matching group names or path suffixes.
         self.view.set_search_column(COL_SEARCH_NAME)
