@@ -18,10 +18,14 @@ branch=$(git -C "$wt" branch --show-current)
 [[ "$branch" == integrate/* || "$branch" == release/* ]] ||
     die "target branch must start with integrate/ or release/"
 [ -z "$(git -C "$wt" status --porcelain)" ] || die "target has uncommitted changes"
+refspecs=()
 for source_branch in "$@"; do
     git check-ref-format --branch "$source_branch" >/dev/null || die "invalid source branch"
+    refspecs+=("+refs/heads/$source_branch:refs/remotes/origin/$source_branch")
 done
-git -C "$OPS_ROOT" fetch -q origin --prune
+# A release checkout may track only main or a few selected branches. Fetch
+# the requested heads explicitly without changing its configured refspecs.
+git -C "$OPS_ROOT" fetch -q origin "${refspecs[@]}"
 for source_branch in "$@"; do
     git -C "$wt" rev-parse --verify "refs/remotes/origin/$source_branch^{commit}" >/dev/null ||
         die "source branch not found: $source_branch"
