@@ -37,7 +37,7 @@ def main() -> None:
         from aterm.app import create_application
         from aterm.config import resolve_config_path, save_config
         from aterm.management import read_inventory
-        from aterm.model import AppState, Group, OutsideTerminal, Project, Terminal
+        from aterm.model import AppState, Group, OutsideTerminal, Project, Terminal, iter_projects
         from aterm.supervisor_state import SUPERVISOR_PROJECT
         from aterm.tmux_preferences import load_tmux_preferences
         from tests.waiting import iterate_gtk, wait_until
@@ -66,7 +66,7 @@ def main() -> None:
         def observe_vtes():
             if app is None:
                 return
-            for project in app.state.groups[0].projects:
+            for project in iter_projects(app.state):
                 for terminal in project.terminals:
                     tab = app.workspace.tab_for(project.id, terminal.id)
                     vte = getattr(tab, '_vte', None)
