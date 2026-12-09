@@ -89,10 +89,15 @@ def test_late_notice_uses_interface_zoom_and_native_message_foreground(notice, d
                     == anchor.get_style_context().get_font(Gtk.StateFlags.NORMAL).get_size())
 
         assert wait_until(same_size, iterate=iterate_gtk)
-        actual = label.get_style_context().get_color(Gtk.StateFlags.NORMAL)
-        expected = bar.get_style_context().get_color(Gtk.StateFlags.NORMAL)
-        assert all(abs(getattr(actual, channel) - getattr(expected, channel)) < 0.001
-                   for channel in ('red', 'green', 'blue', 'alpha'))
+        def native_foreground():
+            actual = label.get_style_context().get_color(Gtk.StateFlags.NORMAL)
+            expected = bar.get_style_context().get_color(Gtk.StateFlags.NORMAL)
+            return all(abs(getattr(actual, channel) - getattr(expected, channel)) < 0.001
+                       for channel in ('red', 'green', 'blue', 'alpha'))
+
+        # A Wayland map can complete while the native InfoBar is still
+        # transitioning its backdrop foreground. Compare the rendered state.
+        assert wait_until(native_foreground, iterate=iterate_gtk)
     finally:
         window.destroy()
         settings.set_property('gtk-theme-name', theme)
