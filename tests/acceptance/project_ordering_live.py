@@ -121,6 +121,10 @@ def main() -> int:
                 area = view.get_cell_area(path, column)
                 x, y = view.convert_bin_window_to_widget_coords(area.x + area.width // 2,
                                                                 area.y + int(area.height * fraction))
+                visible_x, visible_y = view.translate_coordinates(nav, x, y)
+                check('pointer target inside visible navigator',
+                      0 <= visible_x < nav.get_allocated_width()
+                      and 0 <= visible_y < nav.get_allocated_height())
                 return view.translate_coordinates(window, x, y)
             def order():
                 return [row[COL_ID] for row in nav.store[0].iterchildren()]
