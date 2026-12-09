@@ -59,7 +59,7 @@ class SessionFilesController:
         canonical = target.resolve(strict=False)
         config = self._config_path().resolve(strict=False)
         reserved = {config, *(config.with_name(name) for name in
-                              ("workspace.json", "interface.json", "window.json"))}
+                              ("workspace.json", "interface.json", "window.json", "tmux.json"))}
         if (canonical in reserved or any(root == canonical or root in canonical.parents
                                         for root in (config.parent / "recovery", config.parent / "sets"))):
             raise WorkspaceDocumentError("Choose a session file outside ATerm's managed settings and backup files")

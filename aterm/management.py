@@ -17,6 +17,15 @@ MAX_ROWS = 2048
 
 
 @dataclass(frozen=True)
+class ManagedPane:
+    """Current history allocation metadata, never pane contents."""
+    id: str
+    history_bytes: int
+    history_lines: int
+    history_limit: int
+
+
+@dataclass(frozen=True)
 class ManagedSession:
     identity: SessionIdentity
     attached: int
@@ -25,6 +34,7 @@ class ManagedSession:
     history_bytes: int
     label: str
     owned: bool
+    pane_details: tuple[ManagedPane, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -36,6 +46,7 @@ class Inventory:
     uptime: float | None
     sessions: tuple[ManagedSession, ...]
     note: str = ""
+    server_started: int | None = None
 
     def session(self, name: str) -> ManagedSession | None:
         return next((row for row in self.sessions if row.identity.name == name), None)
@@ -43,11 +54,13 @@ class Inventory:
 
 def inventory_argv(tmux_path: str) -> list[str]:
     """-N refuses to start a missing server; format strings never read commands."""
-    return [tmux_path, "-N", "-L", "aterm", "list-sessions", "-F",
-            "S\t#{session_id}\t#{session_name}\t#{session_created}\t#{pid}\t#{session_attached}",
-            ";", "list-panes", "-a", "-F",
-            "P\t#{session_id}\t#{pane_id}\t#{history_bytes}",
-            ";", "list-clients", "-F", "C\t#{session_id}\t#{client_pid}"]
+    # One format expansion also works for an intentionally empty server and
+    # avoids crossing three independent session/pane/client observations.
+    projection = ("R\t#{pid}\t#{start_time}\n"
+                  "#{S:S\t#{session_id}\t#{session_name}\t#{session_created}\t#{pid}\t#{session_attached}\n"
+                  "#{W:#{P:P\t#{session_id}\t#{pane_id}\t#{history_bytes}\t#{history_size}\t#{history_limit}\n}}}"
+                  "#{L:#{?client_session,C\t#{client_session}\t#{client_pid}\n,}}E")
+    return [tmux_path, "-N", "-L", "aterm", "display-message", "-p", projection]
 
 
 def parse_inventory(text: str, owners: Mapping[str, str],
@@ -55,17 +68,38 @@ def parse_inventory(text: str, owners: Mapping[str, str],
                     boot_seconds: float | None = None) -> Inventory:
     """Partial, malformed and unknown rows cannot authorize management actions."""
     sessions: dict[str, tuple[SessionIdentity, int]] = {}
-    panes: dict[str, list[tuple[str, int]]] = {}
+    panes: dict[str, list[ManagedPane]] = {}
     clients: dict[str, set[int]] = {}
     seen_panes: set[str] = set()
     complete = True
+    server_identity = None
+    finished = False
     lines = text.splitlines()
     if len(lines) > MAX_ROWS:
         complete = False
     for line in lines[:MAX_ROWS]:
+        if line == 'E' and not finished:
+            finished = True
+            continue
+        if finished:
+            complete = False
+            continue
         fields = line.split("\t")
         try:
             kind, sid = fields[:2]
+            if kind == "R" and len(fields) == 3:
+                if server_identity is not None or min(int(sid), int(fields[2])) <= 0:
+                    raise ValueError("invalid server row")
+                server_identity = int(sid), int(fields[2])
+                continue
+            if kind == "C" and len(fields) == 3 and int(fields[2]) > 0:
+                if not sid or not sid.isprintable() or len(sid) > 256:
+                    raise ValueError("invalid client session")
+                current = clients.setdefault(sid, set())
+                if int(fields[2]) in current:
+                    raise ValueError("duplicate client")
+                current.add(int(fields[2]))
+                continue
             if not re.fullmatch(r"\$[0-9]{1,12}", sid):
                 raise ValueError("invalid session ID")
             if kind == "S" and len(fields) == 6:
@@ -74,43 +108,40 @@ def parse_inventory(text: str, owners: Mapping[str, str],
                         or min(int(created), int(pid)) < 1 or int(attached) < 0):
                     raise ValueError("invalid session row")
                 sessions[sid] = SessionIdentity(name, int(created), int(pid), sid), int(attached)
-            elif kind == "P" and len(fields) == 4:
-                _, _, pane, history = fields
+            elif kind == "P" and len(fields) == 6:
+                _, _, pane, history, history_lines, history_limit = fields
                 if (not re.fullmatch(r"%[0-9]{1,12}", pane) or pane in seen_panes
-                        or int(history) < 0):
+                        or min(int(history), int(history_lines), int(history_limit)) < 0):
                     raise ValueError("invalid pane row")
                 seen_panes.add(pane)
-                panes.setdefault(sid, []).append((pane, int(history)))
-            elif kind == "C" and len(fields) == 3 and int(fields[2]) > 0:
-                current = clients.setdefault(sid, set())
-                if int(fields[2]) in current:
-                    raise ValueError("duplicate client")
-                current.add(int(fields[2]))
+                panes.setdefault(sid, []).append(ManagedPane(pane, int(history), int(history_lines), int(history_limit)))
             else:
                 raise ValueError("unexpected inventory row")
         except (ValueError, IndexError):
             complete = False
     pids = {identity.server_pid for identity, _ in sessions.values()}
-    server = server_read(next(iter(pids))) if len(pids) == 1 else None
-    if (not sessions or server is None or len(pids) != 1
-            or (panes.keys() | clients.keys()) - sessions.keys()):
+    server = server_read(server_identity[0]) if server_identity is not None else None
+    if (not finished or server is None or server_identity is None or (pids and pids != {server_identity[0]})
+            or panes.keys() - sessions.keys()
+            or clients.keys() - {identity.name for identity, _ in sessions.values()}):
         complete = False
     rows = []
     names = set()
     for sid, (identity, attached) in sessions.items():
-        if not panes.get(sid) or identity.name in names or attached != len(clients.get(sid, ())):
+        if not panes.get(sid) or identity.name in names or attached != len(clients.get(identity.name, ())):
             complete = False
         names.add(identity.name)
         rows.append(ManagedSession(identity, attached, len(panes.get(sid, ())),
-                                   len(clients.get(sid, ())),
-                                   sum(size for _, size in panes.get(sid, ())),
+                                   len(clients.get(identity.name, ())),
+                                   sum(pane.history_bytes for pane in panes.get(sid, ())),
                                    owners.get(identity.name, "Unknown ownership"),
-                                   identity.name in owners))
+                                   identity.name in owners, tuple(panes.get(sid, ()))))
     uptime = (max(0.0, boot_seconds - server.start_ticks / TICKS)
               if server is not None and boot_seconds is not None else None)
     return Inventory(time.monotonic(), True, complete, server, uptime,
                      tuple(sorted(rows, key=lambda row: row.identity.session_id)),
-                     "" if complete else "Partial or unverified inventory; refresh before actions")
+                     "" if complete else "Partial or unverified inventory; refresh before actions",
+                     server_identity[1] if server_identity else None)
 
 
 def read_inventory(tmux_path: str | None, owners: Mapping[str, str]) -> Inventory:
@@ -139,7 +170,8 @@ def read_inventory(tmux_path: str | None, owners: Mapping[str, str]) -> Inventor
         inventory = parse_inventory(answer.stdout, owners, server_read, boot)
         if answer.stderr.strip():
             return Inventory(inventory.captured, inventory.present, False, inventory.server,
-                             inventory.uptime, inventory.sessions, "Partial inventory; tmux reported an error")
+                             inventory.uptime, inventory.sessions, "Partial inventory; tmux reported an error",
+                             inventory.server_started)
         return inventory
     except (OSError, ValueError, TimeoutError):
         return Inventory(time.monotonic(), None, False, None, None, (), "Inventory unavailable or bounded read failed")

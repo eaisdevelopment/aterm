@@ -258,9 +258,9 @@
       "text": "I return to the same session and pane.",
       "code": [
         "aterm/recovery_controller.py:226-236",
-        "aterm/tmux.py:792-809",
+        "aterm/tmux.py:799-816",
         "aterm/recovery_controller.py:269-278",
-        "aterm/tmux.py:392-404"
+        "aterm/tmux.py:399-411"
       ],
       "status": "reviewed",
       "spec_text": "i created a terminal after saving a layout. i can load that layout, restart aterm, and find the terminal under outside this layout. show here adds it to its original project if that project exists in the layout. if the project is missing, i choose an existing destination project. i return to the same session and pane."
@@ -568,7 +568,7 @@
       "code": [
         "aterm/recovery_controller.py:102-114",
         "aterm/recovery_controller.py:126-130",
-        "aterm/tmux.py:763-770",
+        "aterm/tmux.py:770-777",
         "aterm/state.py:90-96",
         "aterm/model.py:SESSION_PATTERN",
         "aterm/tmux.py:TMUX_SERVER"
@@ -594,7 +594,7 @@
       "line": 38,
       "text": "The recovery dialog opens from **View → Recover Terminals**.",
       "code": [
-        "aterm/app.py:1390-1409",
+        "aterm/app.py:1412-1431",
         "aterm/app.py:AtermApplication.show_terminal_recovery",
         "aterm/recovery_controller.py:72-87"
       ],
@@ -668,7 +668,7 @@
         "aterm/recovery.py:122-146",
         "aterm/recovery_controller.py:246-250",
         "aterm/recovery_controller.py:262-267",
-        "aterm/tmux.py:792-809"
+        "aterm/tmux.py:799-816"
       ],
       "status": "reviewed",
       "spec_text": "fr-006 adopt requires an explicitly chosen existing project, a compatible derived terminal identity and a fresh check of the live session and its creation timestamp. matching a saved layout or a session-name pattern provides a hint. an otherwise eligible session whose name cannot yield a valid terminal id stays visible with an explanation of the unavailable action. successful adoption persists ownership before attach. failed persistence keeps the session unverified. if attach fails after persistence, the normal terminal reconciliation rules apply. for either recovery action, an empty layout prompts the operator to add a destination using the existing add project flow."
@@ -725,9 +725,9 @@
       "text": "If attach fails after persistence, the normal terminal reconciliation rules apply.",
       "code": [
         "aterm/recovery_controller.py:272-278",
-        "aterm/app.py:244-246",
-        "aterm/terminal_attachment.py:121-131",
-        "aterm/terminal_attachment.py:164-193"
+        "aterm/app.py:247-249",
+        "aterm/terminal_attachment.py:136-146",
+        "aterm/terminal_attachment.py:179-208"
       ],
       "status": "reviewed",
       "spec_text": "fr-006 adopt requires an explicitly chosen existing project, a compatible derived terminal identity and a fresh check of the live session and its creation timestamp. matching a saved layout or a session-name pattern provides a hint. an otherwise eligible session whose name cannot yield a valid terminal id stays visible with an explanation of the unavailable action. successful adoption persists ownership before attach. failed persistence keeps the session unverified. if attach fails after persistence, the normal terminal reconciliation rules apply. for either recovery action, an empty layout prompts the operator to add a destination using the existing add project flow."
@@ -740,7 +740,7 @@
         "aterm/recovery.py:76-82",
         "aterm/recovery.py:130-139",
         "aterm/recovery_controller.py:98-100",
-        "aterm/app.py:236-249"
+        "aterm/app.py:239-252"
       ],
       "status": "reviewed",
       "spec_text": "fr-006 adopt requires an explicitly chosen existing project, a compatible derived terminal identity and a fresh check of the live session and its creation timestamp. matching a saved layout or a session-name pattern provides a hint. an otherwise eligible session whose name cannot yield a valid terminal id stays visible with an explanation of the unavailable action. successful adoption persists ownership before attach. failed persistence keeps the session unverified. if attach fails after persistence, the normal terminal reconciliation rules apply. for either recovery action, an empty layout prompts the operator to add a destination using the existing add project flow."
@@ -750,12 +750,12 @@
       "line": 41,
       "text": "FR-007** Recovery and adoption use read-only discovery and attachment to existing sessions.",
       "code": [
-        "aterm/tmux.py:763-770",
-        "aterm/tmux.py:792-809",
+        "aterm/tmux.py:770-777",
+        "aterm/tmux.py:799-816",
         "aterm/recovery_controller.py:269-278",
         "aterm/terminal.py:TerminalTab.attach",
         "aterm/terminal.py:build_spawn_arguments",
-        "aterm/tmux.py:392-404"
+        "aterm/tmux.py:399-411"
       ],
       "status": "reviewed",
       "spec_text": "fr-007 recovery and adoption use read-only discovery and attachment to existing sessions. the two sections expose only their recovery actions and retry when appropriate. the confirmed bulk-close target set comes from the current visible layout. an outside-layout or unverified session is excluded from that set."
@@ -802,7 +802,7 @@
       "code": [
         "aterm/recovery_controller.py:RecoveryController._refresh_terminal_recovery",
         "aterm/recovery_controller.py:RecoveryController._begin_recovery",
-        "aterm/app.py:236-249",
+        "aterm/app.py:239-252",
         "aterm/background_work.py:BackgroundWork.submit_session"
       ],
       "status": "reviewed",

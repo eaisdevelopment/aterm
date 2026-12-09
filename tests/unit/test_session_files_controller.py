@@ -138,10 +138,11 @@ def test_native_chooser_defaults_home_then_remembers_chosen_folder(tmp_path, mon
                        {'save': True, 'folder': str(tmp_path)}]
 
 
-def test_active_settings_cannot_be_selected_as_a_session_file(tmp_path, monkeypatch):
+@pytest.mark.parametrize('filename', ['config.json', 'tmux.json'])
+def test_active_settings_cannot_be_selected_as_a_session_file(tmp_path, monkeypatch, filename):
     controller, store, _path, config, trace, _notices, errors, _window = fixture_controller(tmp_path, monkeypatch)
     before = config.read_bytes()
-    monkeypatch.setattr(module.dialogs, 'ask_session_path', lambda *_args, **_kwargs: str(config))
+    monkeypatch.setattr(module.dialogs, 'ask_session_path', lambda *_args, **_kwargs: str(config.with_name(filename)))
     assert not controller.request_save() and not controller.request_load()
     assert config.read_bytes() == before and not trace and len(errors) == 2
     assert store.operation is None
