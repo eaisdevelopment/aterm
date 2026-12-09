@@ -121,19 +121,22 @@ def exercise(app, project, terminal, files, record, ready, send, with_wrap, evid
                 rows += 1
             return rows
 
-        split = app.workspace_pane.get_parent()
-        # The workspace is now the first child of the center/resources split.
-        # Moving that divider left consumes viewer width; the old +210 moved
-        # the former navigator/workspace divider and has the opposite effect.
+        center = app.workspace_pane.get_parent()
+        split = center.get_parent()
+        # The right panel is capped at15% of the window. Widen the navigator
+        # instead: this consumes viewer width without asking the sidebar to
+        # violate that owner rule or sampling its transient pre-clamp width.
         check("viewer.wrap-split-target", isinstance(split, Gtk.Paned)
-              and split.get_child1() is app.workspace_pane)
+              and split.get_child2() is center)
         wide = view.get_allocated_width()
         check("viewer.wrap-first-line", until(lambda: display_rows() > 1))
         wide_rows = display_rows()
-        split.set_position(split.get_position() - 210)
+        split.set_position(split.get_position() + 210)
         check("viewer.wrap-reflow", until(lambda: view.get_allocated_width() < wide
               and display_rows() > wide_rows), wide=wide, wide_rows=wide_rows,
               narrow=view.get_allocated_width(), narrow_rows=display_rows())
+        check("viewer.wrap-sidebar-cap", until(lambda: app.right_panel.get_allocated_width()
+              <= window.get_allocated_width() * 15 // 100))
         check("viewer.wrap-logical-position", nav.position() == (2, 1)
               and buffer.get_line_count() == 4)
         viewer.set_show_line_numbers(True)
