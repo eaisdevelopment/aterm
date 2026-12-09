@@ -28,7 +28,6 @@ from aterm.app import create_application
 from aterm.config import ConfigError, load_config, save_config
 from aterm.model import AppState, Group, OutsideTerminal, Project, Terminal
 from aterm.recovery import RecoveryDialog
-from aterm import recovery_controller
 from aterm.sets import SetError
 from aterm.tmux import CommandResult, Discovery, SessionIdentity
 
@@ -235,7 +234,9 @@ def test_failed_ownership_cleanup_can_retry(tmp_path, monkeypatch):
             raise ConfigError(path, "Cannot write")
         save_config(path, proposed)
 
-    monkeypatch.setattr(recovery_controller, "save_config", fail_first)
+    # The app now supplies the accepted-write hook used for automatic backups.
+    # Inject the same disk failure at its actual configuration writer.
+    monkeypatch.setattr("aterm.app.save_config", fail_first)
     app.reconciliation.start()
     assert len(app.state.outside_layout) == 1
     assert app.config_path.read_bytes() == original

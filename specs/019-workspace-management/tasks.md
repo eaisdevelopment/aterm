@@ -8,7 +8,7 @@
 | WM-04 D25 indicators | Implemented; integrated/native acceptance pending | Each tab uses its own ActivityStatus color; explicit neutral reset and unchanged attachment text. |
 | WM-05 D26 process sorting | Implemented; integrated/native acceptance pending | Ascending-first/reverse column clicks; stable numeric sorting before display limit; unknown CPU last. |
 | WM-06 D27/28 ordering | Implemented; native gestures and full regression pending | Explicit heading modes, schema-v5 persistence, within-group handle drags and boundary-aware menu moves. |
-| WM-07 D30 recovery | Storage checkpoint; automatic capture/startup UI unfinished | Bounded versioned snapshots, thirty-point retention and stale-write protection. Not wired into app activation. |
+| WM-07 D30 recovery | Implemented; native milestone verified, final integrated release acceptance open | Accepted configuration/tab capture, serialized bounded snapshots, startup Restore/Fresh/Cancel and preservation of newer canonical configuration. |
 | WM-08 D31 session files | Metadata reader implemented; Save/Load UI unfinished | Strict bounded document format. Choosers, atomic chosen-path writes and ownership transaction remain. |
 | WM-09 D32 event names | Implemented; integrated/native acceptance pending | Structured bounded events, observed labels retained, truthful detection wording and explicit raw-ID diagnostics. |
 | WM-10 D6 UI text sizing | Implemented; native acceptance in progress | View → Interface Text Size, persisted desktop-relative choices, font-aware process columns and scrolling. Preserve VTE/viewer content fonts. |
@@ -252,3 +252,56 @@ choice, Save/Load choosers, dirty-buffer/ownership transactions and real native
 acceptance remain unfinished. Full integrated regression remains required.
 This storage checkpoint is not delivery of D30 or D31 and does not complete the
 full owner goal.
+
+## Automatic capture and startup recovery milestone (9 December)
+
+- App activation inspects backups before reconciliation/attachment. First startup
+  preserves legacy open-file references. Successful metadata writes and accepted
+  file-tab changes trigger immutable snapshots. Failed configuration writes
+  produce no accepted backup. The existing file pool drains one history write
+  at a time with a bounded pending queue. Normal Quit waits for accepted writes;
+  abrupt destruction leaves the last complete recovery point.
+- Restore Latest / Start Fresh / Cancel are real startup choices. Fresh retains
+  all live/unverified ownership and prior history, refuses the 256-record capacity
+  overflow, and continues tracking the new workspace. An explicitly offered
+  Keep Saved Workspace preserves canonical metadata that differs from the last
+  completed backup. Late results after window destruction cannot persist or
+  install a workspace. Snapshot records do not authorize adoption of live sessions.
+- Component replay: 129 passed/one skipped because the native keyboard fixture
+  was absent. The initial timeout was a restart test waiting for the new modal;
+  tests now explicitly choose recovery. A test importing a seventh whole app
+  module triggered the existing six-module invariant; moved its wiring scenario
+  into the established app-shell module rather than weakening the invariant.
+- The initial full display suites each passed 1,731 and failed one ownership
+  cleanup test. Its disk-failure injection still addressed the old local writer;
+  the app now supplies the shared accepted-write hook. Retargeted the injection
+  to the actual app writer, preserving every record/byte/retry assertion. Focused
+  failure replay: 37 passed; final late-callback/failure replay: 25 passed.
+- Final full source replays: **1,733 passed, zero skips on X11 and native Wayland**,
+  exit 0. Native Wayland also passes all nine historical/current schema cases.
+  Existing pinned image only, original finite memory/task/CPU bounds, no build,
+  pull, owner-container or live-profile changes. Receipts under
+  /home/dev/temp/aterm-backlog-delivery-2026-12-08/:
+  x11-recovery-final.log/xml and wayland-recovery-final.log.
+- Real native input on both displays covers five separate GUI lifetimes:
+  automatic capture without manual Save, abrupt GUI teardown, Restore Latest,
+  Keep Saved Workspace when canonical metadata is newer, Start Fresh with
+  continued capture, and Cancel without changing config/history. All three
+  private reader panes keep exact identity and receive zero bytes throughout.
+  No attachment clients exist before a startup choice. The absent fourth
+  terminal stays Ended and is never recreated. Each display passes 58 assertions.
+  Receipts: recovery-native-x11-guarded.log, recovery-native-wayland-guarded.log
+  and recovery-native/*.json in that directory. GTK response helpers in the
+  schema/component tests are not represented as native input evidence.
+- Spec-010 map: retained all 58 entries and 26 exclusions, updating moved numeric
+  excerpts. An attachment-failure abstention exposed a fragment missing the full
+  final reconciliation branch. Narrowed wiring and paired the complete finish
+  method; no spec requirement was removed. Final affected scope: 45 checked,
+  zero DRIFT, 38 review, seven ok, zero unverifiable, complete. Reviewed all 18
+  higher-risk groups/20 claims, skimmed remaining review claims and spot-checked
+  two ok claims against load/persist/reset/reconcile/ownership/generation paths.
+  No confirmed ownership divergence. Receipt: spec010-recovery-wiring-final.json.
+- Production package/new controller and native probes pass pyflakes; whitespace
+  check passes. D31 choosers/writes/load installation, complete D29 controls,
+  D7 artifacts and the other goal's final integrated release gates remain open.
+  No main merge, installation or publication is claimed by this milestone.

@@ -111,3 +111,35 @@ must resolve dirty buffers and filter unverified ownership through the existing
 load transaction before durable replacement, reset and reconciliation. Native
 Save/Load choosers, explicit overwrite decisions and truthful paths remain part
 of WM-08. No startup flow or chooser is implemented by the storage checkpoint.
+
+WM-07 activation wiring: construction remains inert. Activation inspects history
+on the file pool, offers recovery before any terminal reconciliation, and only
+then enables accepted-state capture. Successful configuration writes and
+workspace tab changes freeze allowlisted metadata immediately on GTK. A single
+in-flight worker drains at most thirty pending distinct states; ordinary Quit
+flushes accepted work before destroying the window. Failed backup writes show
+a retryable notice without rolling back an already accepted configuration write.
+Window destruction invalidates late completions; closing during startup discovery
+cannot install or persist a late candidate.
+
+Restore Latest and Start Fresh use the existing ownership filter/retention rules;
+outside ownership supplied by a snapshot never grants ownership. Fresh refuses
+capacity overflow and preserves the current configuration on failure. Cancel
+leaves configuration/history unchanged. A canonical configuration may be newer
+than its completed backup after a crash. If their metadata differs, also offer
+Keep Saved Workspace, defaulting to that preservation choice. It retains the
+canonical configuration and only matching saved tab references. Restore Latest
+remains an explicit choice. No date comparison is used as ownership or ordering
+authority. This addition prevents recovery from silently replacing newer saved
+groups/projects with an older snapshot.
+
+WM-08 next integration reuses this document/ownership path. Native Save Session
+As / Load Session choosers start in the home folder, then may retain the chosen
+folder for the app lifetime. Freeze metadata before export work; require explicit
+replacement confirmation and revalidate the destination before atomic publication.
+New-file publication must refuse a racing collision. A loaded external document
+must never enable automatic terminal input: carry currently owned terminals'
+activity/driver choices and default new/unverified entries to disabled. Keep the
+dirty-viewer and generation/lifecycle checks before replacing visible state;
+persist before reset/attach and continue automatic backup capture. Existing app
+configuration/ownership remains the authority, not session-file names or records.

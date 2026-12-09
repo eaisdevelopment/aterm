@@ -12,6 +12,7 @@ import pytest
 from gi.repository import Gdk, Gio, GLib, Gtk
 
 from gui_helpers import build_test_window, wait_for_listed_file
+from tests.acceptance.workspace_recovery_choice import respond_to_workspace_recovery
 from display_marker import needs_display
 from test_updates import release_source  # noqa: F401 - synthetic release fixture
 
@@ -765,7 +766,8 @@ def test_normal_quit_restores_file_tabs_by_project(tmp_path, monkeypatch):
     def launch(config_path):
         app = create_application()
         app.config_path = config_path
-        app.do_activate()
+        with respond_to_workspace_recovery(Gtk.ResponseType.YES):
+            app.do_activate()
         return app
 
     config_path = tmp_path / "config.json"
@@ -809,7 +811,7 @@ def test_normal_quit_restores_file_tabs_by_project(tmp_path, monkeypatch):
                              for project in projects}
 
         assert wait_until(reopened_at_right_projects, timeout=3, iterate=iterate_gtk)
-        assert reopened.state.selected_project_id is None
+        assert reopened.state.selected_project_id == projects[-1].id
         remaining = reopened.workspace.tab_for_viewer(*expected[-1])
         assert remaining.text() == "note 1\n"
     finally:
@@ -916,7 +918,9 @@ def test_native_update_choices_preserve_focus_input_and_the_same_live_pane(
         monkeypatch.setenv("ATERM_DISABLE_UPDATE_CHECK", "1")
         again = create_application(live_server.tmux)
         again.config_path = config
-        again.do_activate()
+        with respond_to_workspace_recovery(Gtk.ResponseType.YES) as recovery_choices:
+            again.do_activate()
+        assert len(recovery_choices) == 1
         again.navigator.select_project(project.id)
         assert until(lambda: again.workspace.tab_for(project.id, terminal.id) is not None)
         new_tab = again.workspace.tab_for(project.id, terminal.id)
@@ -1029,3 +1033,54 @@ def test_supervisor_ownership_cannot_be_recovered_as_a_duplicate_project_tab():
     app.resources.close()
     app.supervisor.close()
     app.work.close()
+
+
+def test_accepted_metadata_and_file_tabs_are_backed_up_without_manual_save(tmp_path, monkeypatch):
+    from aterm import app as application
+    from aterm.config import ConfigError
+    from aterm.workspace_backups import WorkspaceHistory
+    from aterm.workspace_document import decode_workspace
+    window_type = Gtk.ApplicationWindow
+    monkeypatch.setattr(Gtk, 'ApplicationWindow', lambda *, application, **kw: window_type(**kw))
+    project = Project('p_one', 'Project', str(tmp_path))
+    config = tmp_path / 'config.json'
+    save_config(config, AppState([Group('g_one', 'Work', [project])]))
+    file = tmp_path / 'note.txt'
+    file.write_text('private contents are not workspace metadata')
+    app = application.create_application()
+    app.config_path = config
+    app.do_activate()
+    history = WorkspaceHistory(config)
+    def latest():
+        raw = history.inspect().latest
+        return decode_workspace(raw) if raw is not None else None
+    def until(predicate):
+        return wait_until(predicate, timeout=5, iterate=iterate_gtk)
+    try:
+        assert until(lambda: latest() is not None)
+        assert app.layout_editor.add_group('Added without Save')
+        assert until(lambda: len(latest().layout.groups) == 2)
+        assert app.navigator.select_project(project.id)
+        app.viewers.open_file(str(file))
+        assert until(lambda: ('file', str(file)) in latest().tabs.get(project.id, ()))
+        assert b'private contents' not in history.inspect().latest
+        previous = history.inspect().latest
+        errors = []
+        original_save = application.save_config
+        def fail_save(*_args):
+            raise ConfigError(config, 'injected configuration failure')
+        monkeypatch.setattr(application, 'save_config', fail_save)
+        monkeypatch.setattr(application.dialogs, 'show_error', lambda *args: errors.append(args))
+        assert not app.layout_editor.add_group('Failed change')
+        assert [group.name for group in app.state.groups] == ['Work', 'Added without Save']
+        assert history.inspect().latest == previous and len(errors) == 1
+        monkeypatch.setattr(application, 'save_config', original_save)
+        app.on_quit()
+        assert until(lambda: app.window is None)
+        document = latest()
+        assert document.layout.selected_project_id == project.id
+        assert ('file', str(file)) in document.tabs[project.id]
+        assert file.read_text() == 'private contents are not workspace metadata'
+    finally:
+        if app.window is not None:
+            app.window.destroy()

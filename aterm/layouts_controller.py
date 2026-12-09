@@ -49,6 +49,7 @@ class LayoutsController:
         submit: Callable[..., None],
         tmux_path: Callable[[], str | None],
         install_layout: Callable[[AppState], None],
+        persist: Callable[[AppState], None] | None = None,
     ) -> None:
         self._store = store
         self.workspace = workspace
@@ -62,6 +63,7 @@ class LayoutsController:
         self._submit = submit
         self._tmux_path = tmux_path
         self._install_layout = install_layout
+        self._persist = persist or (lambda state: save_config(self._config_path(), state))
 
     def list_saved(self) -> list[SavedSet]:
         """Return the saved layout entries used to build the File menu."""
@@ -106,7 +108,7 @@ class LayoutsController:
         self._store.preserve_marks_for_load(state)
         state.outside_layout = self._store.outside_after_load(state, discovery)
         try:
-            save_config(self._config_path(), state)
+            self._persist(state)
         except ConfigError as exc:
             dialogs.show_error(self._window(), "Cannot load layout", str(exc))
             self._end_lifecycle("loading a layout")
