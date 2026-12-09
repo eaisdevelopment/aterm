@@ -1551,13 +1551,14 @@ def build_window(app: AtermApplication) -> Gtk.ApplicationWindow:
     resource_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
     resource_scroll.add(resource_box)
     app.right_panel.pack2(resource_scroll, True, False)
-    app.right_panel.set_size_request(340, -1)
-    _split_evenly(app.right_panel)
+    app.right_panel.set_size_request(240, -1)
     protect_panel_focus(window, app.right_panel, app.workspace)
 
     center_and_right = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
     center_and_right.pack1(workspace_pane, True, False)
     center_and_right.pack2(app.right_panel, False, False)
+    from aterm.panel_layout import ResponsiveSidebar
+    app._sidebar_layout = ResponsiveSidebar(center_and_right, app.right_panel, resource_box, app.resources)
     outer = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
     outer.pack1(left, False, False)
     outer.pack2(center_and_right, True, True)

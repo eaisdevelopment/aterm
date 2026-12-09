@@ -11,7 +11,7 @@ from concurrent.futures import Future
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import GLib, Gtk  # noqa: E402
+from gi.repository import GLib, Gtk, Pango  # noqa: E402
 
 from aterm.resource_monitor import (  # noqa: E402
     INTERVAL, STALE_SECONDS, ResourceSampler, Sample, project_level, sorted_processes,
@@ -67,7 +67,10 @@ class ResourceView(Gtk.Box):
         role(self.table, "list")
         self.table.get_accessible().set_name("Processes sorted by RAM, largest first")
         for index, title in enumerate(("PID", "Process", "CPU", "RAM (RSS)", "Project / terminal")):
-            column = Gtk.TreeViewColumn(title, Gtk.CellRendererText(), text=index)
+            renderer = Gtk.CellRendererText()
+            if index in (1, 4):
+                renderer.set_property("ellipsize", Pango.EllipsizeMode.END)
+            column = Gtk.TreeViewColumn(title, renderer, text=index)
             heading = Gtk.Label(label=title)
             role(heading, "field")
             column.set_widget(heading)
@@ -82,7 +85,10 @@ class ResourceView(Gtk.Box):
                 self._sort_columns[sort_key] = column
             self.table.append_column(column)
         self._column_text_sizes = ()
+        self._fitted_column_sizes = ()
         self.table.connect("style-updated", self._size_columns_for_text)
+        self.table.set_has_tooltip(True)
+        self.table.connect("query-tooltip", self._process_tooltip)
         self._update_sort_indicators()
         scroll = Gtk.ScrolledWindow()
         self._process_scroll = scroll
@@ -109,11 +115,39 @@ class ResourceView(Gtk.Box):
         if widths == self._column_text_sizes:
             return  # A sample/selection refresh must preserve manual column resizing.
         self._column_text_sizes = widths
+        self._fitted_column_sizes = ()
         for column, width in zip(table.get_columns(), widths):
             column.set_fixed_width(width)
         if hasattr(self, "_process_scroll"):
             height = table.create_pango_layout("Process").get_pixel_size()[1]
             self._process_scroll.set_min_content_height(max(96, 4 * height + 36))
+
+    def preferred_column_widths(self) -> tuple[int, ...]:
+        """Natural column widths reflect actual desktop and interface text size."""
+        self._size_columns_for_text(self.table)
+        return self._column_text_sizes
+
+    def fit_columns(self, width: int) -> None:
+        """Keep numeric columns whole; flexible names retain their full tooltip."""
+        widths = list(self.preferred_column_widths())
+        if sum(widths) > width:
+            remaining = max(48, width - sum(widths[i] for i in (0, 2, 3)))
+            widths[1] = max(24, round(remaining * .4))
+            widths[4] = max(24, remaining - widths[1])
+        sizes = tuple(widths)
+        if sizes != self._fitted_column_sizes:
+            self._fitted_column_sizes = sizes
+            for column, size in zip(self.table.get_columns(), sizes):
+                column.set_fixed_width(size)
+
+    def _process_tooltip(self, table, x, y, keyboard, tooltip) -> bool:
+        found, _x, _y, model, path, row = table.get_tooltip_context(x, y, keyboard)
+        if not found:
+            return False
+        tooltip.set_text("\n".join(f"{name}: {model[row][index]}" for index, name in enumerate(
+            ("PID", "Process", "CPU", "RAM (RSS)", "Project / terminal"))))
+        table.set_tooltip_row(tooltip, path)
+        return True
 
     def start(self) -> None:
         if self._sources or self._closed:

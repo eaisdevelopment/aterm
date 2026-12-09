@@ -27,6 +27,16 @@ docs/product/plan/ui-readability-research.md and docs/ui-readability-preview.htm
 D6 interface text-size controls are a separate requirement (WM-10), not a reason
 to style terminal ancestors. The styling module must support that boundary.
 
+- **UI-006 (owner trial, 9 December 2026):** Size the right panel from available
+  window space and measured interface text, replacing the fixed narrow default.
+  Fit process headings/numeric columns and the bounded resource summary/event
+  area without horizontal or outer-panel scrolling at representative desktop
+  sizes. Adapt after resize and text-scale changes; preserve a usable terminal
+  area, keyboard focus and manual divider changes between geometry changes.
+  Long process/ownership names retain their full text in accessible row data
+  and tooltips. Bounded process lists can scroll vertically; constrained screens
+  retain overflow access rather than forcing the window beyond its display.
+
 Plan: reuse GTK3 CSS on explicitly tagged chrome and existing renderers. The
 constitution check passes under the owner-approved UI-only scope; no new data
 store, network service, provider or terminal setting is added by this task.

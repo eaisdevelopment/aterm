@@ -39,6 +39,9 @@ All notable changes to ATerm are recorded here. The format follows
 
 ### Fixed
 
+- Size the right sidebar from the window and interface text. Keep resource
+  columns and the bounded summary visible, retain usable terminal space and
+  expose full shortened process/ownership names in row tooltips.
 - Preserve workspace backups when the configuration directory is a symbolic link.
 - Remove privately staged copies after a publication failure even when copied
   directories were read-only, preserving source bytes and permissions.
