@@ -38,6 +38,7 @@ from aterm.layout_editor import LayoutEditor  # noqa: E402
 from aterm.interface_controls import InterfaceTextSize  # noqa: E402
 from aterm.interface_preferences import preferences_path  # noqa: E402
 from aterm.layouts_controller import LayoutsController  # noqa: E402
+from aterm.session_files_controller import SessionFilesController  # noqa: E402
 from aterm.marked import MarksController  # noqa: E402
 from aterm.model import (  # noqa: E402
     AppState,
@@ -311,6 +312,14 @@ class AtermApplication(Gtk.Application):
             state_tabs=self._snapshot_workspace_tabs, window=lambda: self.window,
             submit_file=self.work.submit_file, submit_session=self.work.submit_session,
             tmux_path=lambda: self.tmux_path, notice=self._workspace_backup_notice,
+        )
+        self.session_files = SessionFilesController(
+            self._store, self.workspace, self.viewers,
+            config_path=lambda: self.config_path, window=lambda: self.window,
+            closing=lambda: self._closing, begin=self._begin_lifecycle,
+            submit_file=self.work.submit_file, inspect_sessions=self.workspace_recovery.inspect_sessions,
+            state_tabs=self._snapshot_workspace_tabs, persist=self._persist_configuration,
+            install=self._install_session_document, notice=self.show_info_bar,
         )
 
     def _persist_configuration(self, state: AppState) -> None:
@@ -738,18 +747,24 @@ class AtermApplication(Gtk.Application):
         menu.show_all()
         menu.popup_at_pointer(event)
 
-    def _install_saved_layout(self, state: AppState) -> None:
+    def _install_saved_layout(self, state: AppState, *, selected_project_id: str | None = None) -> None:
         """Apply the saved state and reconcile its existing tmux sessions."""
         self.all_terminals.close(restore_focus=False)
         self.activity.reset_layout()
         self.state = state
-        self.state.selected_project_id = None
+        self.state.selected_project_id = selected_project_id
         self.navigator.load(self.state, preserve_selection=False)
         self.activity.refresh()
-        self.on_project_selected(None)
+        self.on_project_selected(selected_project_id)
         # Reconciliation attaches live sessions and marks missing ones ended.
         # It never creates a replacement session.
         self.reconciliation.start()
+
+    def _install_session_document(self, document) -> None:
+        """Install only a validated, durably persisted document after the dirty guard."""
+        self._install_saved_layout(document.layout, selected_project_id=document.layout.selected_project_id)
+        self._restore_open_files(document.tabs)
+        self.workspace_recovery.capture()
 
     def _bump_generation(self) -> None:
         """Invalidate every completion that belongs to the previous world."""
@@ -1299,6 +1314,10 @@ def build_menu_bar(app: AtermApplication) -> Gtk.MenuBar:
     file_item = Gtk.MenuItem(label="File")
     file_menu = Gtk.Menu()
     file_item.set_submenu(file_menu)
+
+    file_menu.append(item("Save Session As…", app.session_files.request_save))
+    file_menu.append(item("Load Session…", app.session_files.request_load))
+    file_menu.append(Gtk.SeparatorMenuItem())
 
     save_item = item("Save Layout As…", app.layouts.request_save)
     file_menu.append(save_item)

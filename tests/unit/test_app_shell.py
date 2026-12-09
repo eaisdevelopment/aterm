@@ -34,6 +34,60 @@ pytestmark = needs_display
 
 
 
+def test_session_file_menu_round_trip_guards_dirty_viewers_and_restores_file_tabs(tmp_path, monkeypatch):
+    from aterm.workspace_document import decode_workspace
+    from aterm.workspace_backups import WorkspaceHistory
+    window_type = Gtk.ApplicationWindow
+    monkeypatch.setattr(Gtk, "ApplicationWindow", lambda *, application, **props: window_type(**props))
+    app = create_application()
+    app.config_path = tmp_path / 'settings' / 'config.json'
+    project = Project('p_session', 'Session project', str(tmp_path), [Terminal('t_session', 'Session')])
+    save_config(app.config_path, AppState([Group('g_session', 'Session group', [project])]))
+    path, exported = tmp_path / 'note.txt', tmp_path / 'chosen-workspace.json'
+    path.write_text('original\n')
+    app.do_activate()
+    try:
+        app.navigator.select_project(project.id)
+        app.viewers.open_file(str(path))
+        assert wait_until(lambda: app.workspace.tab_for_viewer(project.id, str(path)) is not None,
+                          iterate=iterate_gtk)
+        tab = app.workspace.tab_for_viewer(project.id, str(path))
+        tab.text_view.get_buffer().insert_at_cursor('unsaved\n')
+        assert tab.is_dirty()
+        menu = {item.get_label(): item for item in app.menu_bar.get_children()[0].get_submenu().get_children()}
+        assert {'Save Session As…', 'Load Session…'} <= menu.keys()
+        monkeypatch.setattr(dialogs, 'ask_session_path', lambda *_args, **_kwargs: str(exported))
+        monkeypatch.setattr(dialogs, 'confirm', lambda *_args: True)
+        menu['Save Session As…'].activate()
+        saved = decode_workspace(exported.read_bytes())
+        assert saved.layout.selected_project_id == project.id
+        assert ('file', str(path)) in saved.tabs[project.id]
+        assert b'unsaved' not in exported.read_bytes() and path.read_text() == 'original\n'
+        assert app.layout_editor.add_group('Later')
+        before = app.config_path.read_bytes()
+        monkeypatch.setattr(dialogs, 'ask_save_changes', lambda *_args: 'cancel')
+        menu['Load Session…'].activate()
+        assert app.config_path.read_bytes() == before and tab.is_dirty()
+        assert app.workspace.tab_for_viewer(project.id, str(path)) is tab
+        monkeypatch.setattr(dialogs, 'ask_save_changes', lambda *_args: 'discard')
+        menu['Load Session…'].activate()
+        assert [group.name for group in app.state.groups] == ['Session group']
+        assert app.state.selected_project_id == project.id and app.workspace.visible_project_id() == project.id
+        assert wait_until(lambda: (restored := app.workspace.tab_for_viewer(project.id, str(path))) is not None
+                          and restored is not tab, iterate=iterate_gtk)
+        assert app.workspace.tab_for_viewer(project.id, str(path)).text() == 'original\n'
+        assert path.read_text() == 'original\n'
+        history = WorkspaceHistory(app.config_path)
+        assert wait_until(lambda: history.inspect().latest is not None and
+                          len(decode_workspace(history.inspect().latest).layout.groups) == 1,
+                          iterate=iterate_gtk)
+        app.on_quit()
+        assert wait_until(lambda: app.window is None, iterate=iterate_gtk)
+    finally:
+        if app.window is not None:
+            app.window.destroy()
+
+
 def test_context_menu_renames_the_clicked_inactive_terminal(tmp_path, monkeypatch):
     app = create_application()
     app.config_path = tmp_path / "config.json"

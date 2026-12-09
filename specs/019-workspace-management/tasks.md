@@ -9,7 +9,7 @@
 | WM-05 D26 process sorting | Implemented; integrated/native acceptance pending | Ascending-first/reverse column clicks; stable numeric sorting before display limit; unknown CPU last. |
 | WM-06 D27/28 ordering | Implemented; native gestures and full regression pending | Explicit heading modes, schema-v5 persistence, within-group handle drags and boundary-aware menu moves. |
 | WM-07 D30 recovery | Implemented; native milestone verified, final integrated release acceptance open | Accepted configuration/tab capture, serialized bounded snapshots, startup Restore/Fresh/Cancel and preservation of newer canonical configuration. |
-| WM-08 D31 session files | Metadata reader implemented; Save/Load UI unfinished | Strict bounded document format. Choosers, atomic chosen-path writes and ownership transaction remain. |
+| WM-08 D31 session files | Implemented; native milestone verified, final release acceptance open | Native chosen-path Save/Load, mode-0600 atomic exports, overwrite/revision guards, dirty-viewer and ownership transaction. |
 | WM-09 D32 event names | Implemented; integrated/native acceptance pending | Structured bounded events, observed labels retained, truthful detection wording and explicit raw-ID diagnostics. |
 | WM-10 D6 UI text sizing | Implemented; native acceptance in progress | View → Interface Text Size, persisted desktop-relative choices, font-aware process columns and scrolling. Preserve VTE/viewer content fonts. |
 | WM-11 D7 Debian distribution | Not implemented | Exact tested artifact and publication decision |
@@ -329,3 +329,69 @@ skips, exit 0, recovery-legacy-pytest.log. This distro package was downloaded
 and extracted into the private evidence directory, not installed on the host.
 Pyflakes and diff checks pass for the follow-up. Hosted checks remain open
 until the new exact head completes.
+
+
+## D31 chosen-path session files
+
+Implemented on the dedicated session-files branch, based on the D30 CI follow-up
+d10ab965fd01c84567f99b5d1d70ae14e7ed41f6. That base now has successful hosted
+test, launch and native-Wayland checks. No owner checkout, installed app, live
+server, credentials or preview container was changed.
+
+Save Session As / Load Session are separate File-menu controls alongside named
+layouts. Native choosers begin at Home, retain the chosen folder during this app
+instance and report the complete saved/loaded path. Exports freeze allowlisted
+metadata before file-worker work. New files use atomic no-replacement publication;
+existing supported documents require a distinct confirmation and revision checks.
+Directory identity is pinned; failed/changed/unknown destinations are preserved.
+
+External load validates before dirty decisions and prepares retained ownership
+using current configuration only. Imported records cannot enable activity/driver
+input: existing preferences follow current ownership; other entries default off.
+Persist precedes reset, pending-file invalidation and reconciliation. Selection,
+file references and automatic backups continue; missing sessions never restart.
+
+Verification receipts are under
+/home/dev/temp/aterm-backlog-delivery-2026-12-08/:
+- Initial storage/controller/atomic/invariant checks: 40 passed, zero skips.
+- Wired checks: 82 passed/one skip (native clipboard fixture absent), not full
+  acceptance; session-files-wired.log. Integrated app round trip: one passed,
+  session-files-app-roundtrip.log; real dirty Cancel/Discard and file-tab restore.
+- Initial broad display suites: 1,758 passed/one failure each. The older D-02
+  vocabulary guard forbade the owner-requested Save Session and Load Session
+  labels. Kept every forbidden phrase and added a narrow exception for the two
+  exact WM-08 labels only. Named layouts and internal names remain unchanged.
+- Native final input: 98 assertions and 28 interactions on each display, through
+  real File-menu pointer/keyboard input, native choosers and actual decisions.
+  Covers Home/remembered folder, path entry, chooser cancel, new save, overwrite
+  cancel/confirm, load cancel, dirty Save/Discard/Cancel, invalid-file refusal,
+  file-tab/selection restore, ongoing backups and Quit. The same three private
+  session/pane/process identities survive, with zero bytes in all raw readers.
+  X11 uses XTEST; native Wayland uses XTEST into Weston's x11-backend native seat,
+  not XWayland for the app. Logs: session-files-native-x11-menu-final.log and
+  session-files-native-wayland-menu-final.log; JSON in session-files-native/.
+- Earlier native probe failures are retained: initial mapping focus needed an X
+  synchronization; xdotool type consumed a following command; GTK filename
+  selection preserved a suffix without Ctrl+A; --sync mouse motion at the same
+  position waited indefinitely. Corrected the harness's input sequence, not
+  product behavior or native test assertions. No failed attempt is acceptance.
+- Full final X11 suite: 1,759 passed, zero skips, exit 0;
+  session-files-x11-final.log/xml. Full final native-Wayland: 1,759 passed,
+  zero skips, exit 0, plus mapped app and all nine schema cases;
+  session-files-wayland-final.log. Existing container image only, 2 GiB/no
+  swap, 256 tasks, two CPUs and a 600-second deadline; no build or pull.
+- Package/new-test/probe pyflakes and diff checks pass. A broader optional lint
+  of the existing app-shell test module also reported its pre-existing fixture
+  import/unused Path warnings; no package lint warning is hidden.
+- Spec-010 advisory: map remains 58 requirements/26 exclusions; four shifted
+  numeric app references repaired, new load enforcement paired without deleting
+  requirements. Selected 19 claims: complete, zero DRIFT/zero ??, 17 review/two ok.
+  Read all eight higher-risk groups/nine claims, skimmed the other eight review
+  claims and spot-checked both ok claims. Capacity is refused by save_config
+  validation before reset; failed writes preserve active layout/attachments;
+  complete absence alone permits pruning; stale/closing checks prevent late load
+  installation. No confirmed spec mismatch. Receipt: spec010-session-files.json.
+
+This is an implementation/native milestone, not the completed full owner goal.
+Complete D29 controls, D7 artifacts, combined-candidate acceptance and final
+review/publication decisions remain open.

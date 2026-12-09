@@ -370,6 +370,35 @@ def ask_save_path(parent, current_path: str) -> str | None:
     return path
 
 
+def ask_session_path(parent, *, save: bool, folder: str) -> str | None:
+    """Choose an explicit session metadata path, starting at Home or the last choice."""
+    dialog = Gtk.FileChooserNative(
+        title="Save Session As…" if save else "Load Session…",
+        transient_for=parent, modal=True,
+        action=Gtk.FileChooserAction.SAVE if save else Gtk.FileChooserAction.OPEN,
+        accept_label="_Save" if save else "_Open", cancel_label="_Cancel",
+    )
+    dialog.set_current_folder(folder)
+    dialog.set_local_only(True)
+    if save:
+        dialog.set_current_name("workspace.aterm.json")
+        # The controller inspects and snapshots the target before its explicit
+        # overwrite prompt, then checks that revision again on publication.
+        dialog.set_do_overwrite_confirmation(False)
+    types = Gtk.FileFilter()
+    types.set_name("ATerm session files (*.json)")
+    types.add_pattern("*.json")
+    dialog.add_filter(types)
+    all_files = Gtk.FileFilter()
+    all_files.set_name("All files")
+    all_files.add_pattern("*")
+    dialog.add_filter(all_files)
+    try:
+        return dialog.get_filename() if dialog.run() == Gtk.ResponseType.ACCEPT else None
+    finally:
+        dialog.destroy()
+
+
 def ask_display_name(parent, title: str, initial: str = "", *, strip: bool = True) -> str | None:
     """Prompt for a name; explicit filename callers preserve surrounding spaces."""
     dialog = Gtk.Dialog(

@@ -185,6 +185,22 @@ one changes what is visible; it does not stop omitted live sessions. Use
 **View → Recover Terminals** to bring an owned session into the current layout.
 Deleting a layout removes its snapshot, not its project directories.
 
+**File → Save Session As…** exports workspace metadata to a file you choose.
+**File → Load Session…** loads such a file after confirmation and any unsaved-file
+decisions. The chooser starts in Home and remembers your chosen folder for this
+window. Saves show their full location and ask before replacing a readable
+session file. These files contain project/terminal identities and open-file
+references; they do not contain file contents, terminal output or running
+process memory. Loading reconnects surviving sessions; it never restarts ended
+ones. Omitted owned terminals remain available in **Recover Terminals**.
+
+ATerm also keeps the latest thirty distinct automatic workspace backups beside
+the profile, in its `recovery` folder. On startup, **Restore Latest** recovers the
+last completed backup, while **Start Fresh** opens an empty workspace and keeps
+tracking changes. If the saved configuration differs from its last backup,
+**Keep Saved Workspace** preserves the current configuration. Running sessions
+continue in each case.
+
 ## Recovering your configuration
 
 ATerm stores its profile under `$XDG_CONFIG_HOME/aterm`, normally
