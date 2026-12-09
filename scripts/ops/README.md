@@ -16,7 +16,7 @@ its own PR), then use it.
 | `watch-remote.sh [MIN]` | Wait until a branch or the PR list changes on origin |
 | `new-worktree.sh BRANCH [BASE]` | Start a branch in its own worktree from origin/main; refuses a branch that already exists on origin |
 | `open-worktree.sh BRANCH` | Check out an existing remote branch in its own worktree (for rebases and fix-ups) |
-| `ship-branch.sh WT SUBJECT [BODY]` | Commit a worktree, push, and open the PR if none is open; refuses main |
+| `ship-branch.sh WT SUBJECT [BODY]` | Commit a worktree, push, and open the PR if none is open; refuses main. `OPS_PR_DRAFT=1` opens a draft; `OPS_PR_BASE` chooses a stack base. |
 | `wait-main-ci.sh [MIN]` | Wait for the CI run on origin/main's commit; exit 0 only on success |
 | `rebase-branch.sh WT [ONTO]` | Rebase a worktree's branch onto origin/main and push with lease; aborts and lists files on conflict |
 | `close-pr.sh N REASON` | Close a PR with a comment and delete its branch |
