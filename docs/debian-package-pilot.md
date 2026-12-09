@@ -20,6 +20,25 @@ report the release version. `/usr/lib/aterm/_version.txt` records the release
 version and full commit. The package also includes the tag and commit in
 `/usr/share/doc/aterm/source-revision`.
 
+The launcher, application, desktop entry and icons come from the pinned source,
+including when those files have local edits in the checkout running the builder.
+Package directories have system-readable permissions independently of the
+builder's `umask`; the caller's private output directory is left private.
+
+### Prepare a package before the release decision
+
+Use `./packaging/build-deb --candidate TAG FULL_COMMIT OUTPUT_DIRECTORY` to
+prepare a local review candidate without creating or requiring a release tag.
+The intended version must still match the pinned source's declared version.
+If the tag already exists, it must point to that exact commit. This option does
+not push, tag, install or publish anything.
+
+The candidate's package bytes match the normal build after that same commit is
+tagged. Keep its full source pin and SHA-256 with the source archive and test
+receipts. Test the actual package on disposable Ubuntu before seeking the
+separate exact-candidate publication decision. A successful build or extraction
+does not establish install, upgrade, downgrade, removal or GUI acceptance.
+
 ## Install and select the launcher
 
 On Ubuntu 24.04, run the following from the directory containing the local
@@ -75,3 +94,21 @@ entry, icons and documentation. `sudo apt purge aterm` also removes any
 remaining package registration. The pinned user desktop entry, if enabled,
 remains visible. Both launchers use the same user configuration, so check
 the release's schema compatibility before downgrading to an older version.
+
+## Disposable lifecycle gate
+
+`tests/acceptance/debian_lifecycle.py` exercises actual apt install, upgrade,
+installed downgrade, remove, reinstall and purge. It requires root in a fresh
+Docker container with `--network none`, `ATERM_DEBIAN_DISPOSABLE=1`, a private
+D-Bus, and explicit package files mounted read-only under `/packages`. Supply
+both package paths and the independent full `--baseline-sha` / `--candidate-sha`
+from the build receipts. Keep finite memory/task/CPU/runtime limits around the
+container; run no package operation on the development host.
+
+The gate compares actual CLI/dpkg versions and installed source markers,
+configuration and named-layout bytes, the original private raw-reader identities
+and zero input. It requires removal of installed code, launcher, desktop entry,
+icons and docs. Slim-image documentation exclusions are overridden only for
+ATerm's docs so those assertions still execute. This backend gate explicitly
+does not cover GUI mapping, native input, reattachment or pinned-source
+coexistence; those remain separate installed-app checks on both displays.
