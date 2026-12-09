@@ -430,7 +430,8 @@ def _load_config_bytes(
 def _prepare_rewrite(path: Path) -> None:
     """Check the current contents before making rollback copies."""
     try:
-        raw = path.read_bytes()
+        with _open_regular_config(path) as source:
+            raw = source.read()
     except FileNotFoundError:
         return
     try:
