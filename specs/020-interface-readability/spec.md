@@ -27,15 +27,15 @@ docs/product/plan/ui-readability-research.md and docs/ui-readability-preview.htm
 D6 interface text-size controls are a separate requirement (WM-10), not a reason
 to style terminal ancestors. The styling module must support that boundary.
 
-- **UI-006 (owner trial, 9 December 2026):** Size the right panel from available
-  window space and measured interface text, replacing the fixed narrow default.
-  Fit process headings/numeric columns and the bounded resource summary/event
-  area without horizontal or outer-panel scrolling at representative desktop
-  sizes. Adapt after resize and text-scale changes; preserve a usable terminal
-  area, keyboard focus and manual divider changes between geometry changes.
-  Long process/ownership names retain their full text in accessible row data
-  and tooltips. Bounded process lists can scroll vertically; constrained screens
-  retain overflow access rather than forcing the window beyond its display.
+- **UI-006 (owner trial correction, 9 December 2026):** The owner rejected a
+  content-wide sidebar and explicitly capped it at **15% of ATerm's total
+  available window width**, including after resize, text scaling and manual
+  divider movement. Preserve terminal space. Reflow sidebar controls/labels
+  within that cap; show process details as wrapped vertical rows with visible
+  Process/CPU/RAM sort controls when the full table cannot fit. Retain every
+  field, sorting semantics, accessible text and focus. Avoid horizontal scrolling;
+  vertical overflow remains accessible within the narrow panel. A manual
+  narrower divider is allowed. Do not enlarge the panel to fit wider content.
 
 Plan: reuse GTK3 CSS on explicitly tagged chrome and existing renderers. The
 constitution check passes under the owner-approved UI-only scope; no new data

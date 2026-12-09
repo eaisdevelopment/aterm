@@ -226,7 +226,10 @@ def main() -> None:
             focus(app.window)
             sequence(['mousemove', str(origin[-2] + x), str(origin[-1] + y)], ['mousedown', '1'],
                      ['mousemove', str(origin[-2] + x - 480), str(origin[-1] + y)], ['mouseup', '1'])
-            check('native sidebar resize exposes headings', until(lambda: drained() and app.right_panel.get_allocated_width() >= 700))
+            check('native sidebar resize obeys fifteen percent cap', until(lambda: drained()
+                  and app.right_panel.get_allocated_width() <= app.window.get_allocated_width() * 15 // 100))
+            check('compact process controls are visible', app.resources._process_stack.get_visible_child_name() == 'compact'
+                  and all(button.get_mapped() for button in app.resources._compact_sort.values()))
             check('complete process sample exceeds display limit', until(lambda: app.resources._sample is not None
                   and len(app.resources._sample.processes) > 20 and any(p.cpu is not None for p in app.resources._sample.processes)))
             late = subprocess.Popen([sys.executable, str(load), '24', str(root / 'worker-24.ready')])
@@ -251,18 +254,19 @@ def main() -> None:
             for column in ('name', 'cpu', 'rss'):
                 heading = app.resources._sort_columns[column]
                 for reverse in (False, True):
-                    point(heading.get_button())
+                    point(app.resources._compact_sort[column])
                     check('native sort ' + column + (' descending' if reverse else ' ascending'), until(
                         lambda: app.resources._sort_column == column and app.resources._sort_descending == reverse
                         and sorted_as_expected(column, reverse)))
                     check('visible sort arrow ' + column, heading.get_sort_indicator() and heading.get_sort_order() ==
-                          (Gtk.SortType.DESCENDING if reverse else Gtk.SortType.ASCENDING))
+                          (Gtk.SortType.DESCENDING if reverse else Gtk.SortType.ASCENDING)
+                          and ('↓' if reverse else '↑') in app.resources._compact_sort[column].get_label())
                     check('sort sends no input', quiet())
             captured = app.resources._sample.captured
             check('sort survives a real refresh', until(lambda: app.resources._sample.captured > captured, timeout=12)
                   and app.resources._sort_column == 'rss' and app.resources._sort_descending and sorted_as_expected('rss', True))
 
-            point(app.resources.table, at=(30, 40))
+            point(app.resources.compact_table, at=(30, 40))
             held_focus = app.window.get_focus()
             for seconds, status in [(61, ActivityStatus.QUIET), (301, ActivityStatus.QUIET_5M), (601, ActivityStatus.QUIET_10M)]:
                 offset[0] = seconds

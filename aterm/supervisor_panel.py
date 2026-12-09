@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import GLib, Gtk  # noqa: E402
+from gi.repository import GLib, Gtk, Pango  # noqa: E402
 
 from aterm.model import AppState, Project  # noqa: E402
 from aterm.sessions import create_named_session  # noqa: E402
@@ -76,8 +76,12 @@ class SupervisorPanel(Gtk.Box):
         from aterm.ui_style import role
         role(self.status, "heading")
         self.status.set_line_wrap(True)
+        self.status.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
         header.add(self.status)
         self.button = Gtk.Button(label="Start Supervisor")
+        self.button.get_child().set_line_wrap(True)
+        self.button.get_child().set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        self.button.get_child().set_max_width_chars(14)
         self.button.connect("clicked", lambda *_: self.start())
         self.button.set_tooltip_text("Open or reconnect the Supervisor shell. Nothing is typed automatically.")
         self.status.set_tooltip_text(
@@ -92,6 +96,7 @@ class SupervisorPanel(Gtk.Box):
             "Its session stays running when ATerm closes."
         ))
         self.placeholder.set_line_wrap(True)
+        self.placeholder.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
         self.placeholder.set_max_width_chars(42)
         role(self.placeholder, "secondary")
         self.content.pack_start(self.placeholder, True, True, 0)

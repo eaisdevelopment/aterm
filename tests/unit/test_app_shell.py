@@ -1162,18 +1162,24 @@ def mapped_window(width=1440, height=960, scale=100):
 
 @pytest.mark.parametrize('width,height,scale', [(1440, 960, 100), (1600, 1000, 125),
                                                (1920, 1200, 200)])
-def test_sidebar_fits_all_process_columns_without_horizontal_scrolling(width, height, scale):
+def test_sidebar_caps_width_and_stacks_complete_process_details(width, height, scale):
     app, window = mapped_window(width, height, scale)
     try:
         scroll = app.resources._process_scroll
         assert wait_until(lambda: scroll.get_hadjustment().get_upper()
                           <= scroll.get_hadjustment().get_page_size() + 1, iterate=iterate_gtk), (
-            'Process, CPU, RAM and ownership columns need the available sidebar width')
+            'Compact process details must fit without horizontal scrolling')
         assert app.workspace_pane.get_allocated_width() >= 320
-        resource_scroll = app.right_panel.get_child2()
-        assert wait_until(lambda: resource_scroll.get_vadjustment().get_upper()
-                          <= resource_scroll.get_vadjustment().get_page_size() + 1, iterate=iterate_gtk), (
-            'Bounded resource labels and process viewport must fit without outer scrolling')
+        assert wait_until(lambda: app.right_panel.get_allocated_width()
+                          <= window.get_allocated_width() * 15 // 100, iterate=iterate_gtk)
+        assert app.resources._process_stack.get_visible_child_name() == 'compact'
+        view = app.resources
+        row = view.model.get_iter_first()
+        view._compact_column.cell_set_cell_data(view.model, row, False, False)
+        details = view._compact_cell.get_property('text')
+        assert all(str(value) in details for value in view.model[row])
+        assert wait_until(lambda: all(button.get_mapped() for button in view._compact_sort.values()),
+                          iterate=iterate_gtk)
         if window.get_display().__gtype__.name == 'GdkX11Display':
             assert window.get_size() == (width, height)
     finally:
@@ -1184,11 +1190,13 @@ def test_sidebar_adapts_to_resize_and_text_size_without_moving_focus():
     app, window = mapped_window()
     try:
         app.add_group_button.grab_focus()
-        initial_width = app.right_panel.get_allocated_width()
+        initial_text = app.resources.preferred_column_widths()
         window.resize(1800, 1100)
         window._aterm_chrome_style.set_text_scale(175)
-        assert wait_until(lambda: app.right_panel.get_allocated_width() > initial_width,
-                          iterate=iterate_gtk), 'Larger text must increase sidebar allocation'
+        assert wait_until(lambda: app.resources.preferred_column_widths() != initial_text,
+                          iterate=iterate_gtk), 'Text-size changes must update the compact layout'
+        assert wait_until(lambda: app.right_panel.get_allocated_width()
+                          <= window.get_allocated_width() * 15 // 100, iterate=iterate_gtk)
         assert window.get_focus() is app.add_group_button
         scroll = app.resources._process_scroll
         assert wait_until(lambda: scroll.get_hadjustment().get_upper()
@@ -1202,9 +1210,12 @@ def test_manual_divider_width_survives_a_resource_refresh():
     app, window = mapped_window()
     try:
         split = app.right_panel.get_parent()
-        assert wait_until(lambda: app.right_panel.get_allocated_width() > 500, iterate=iterate_gtk)
-        split.set_position(split.get_position() - 60)
-        assert wait_until(lambda: app.right_panel.get_allocated_width() > 650, iterate=iterate_gtk)
+        cap = window.get_allocated_width() * 15 // 100
+        assert wait_until(lambda: app.right_panel.get_allocated_width() <= cap, iterate=iterate_gtk)
+        split.set_position(split.get_position() - 120)  # Attempt to exceed the owner cap.
+        assert wait_until(lambda: app.right_panel.get_allocated_width() <= cap, iterate=iterate_gtk)
+        split.set_position(split.get_position() + 30)  # A narrower manual choice is retained.
+        assert wait_until(lambda: app.right_panel.get_allocated_width() <= cap - 25, iterate=iterate_gtk)
         position = split.get_position()
         app.resources._age()
         window.queue_resize()
