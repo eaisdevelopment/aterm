@@ -1475,7 +1475,9 @@ def build_window(app: AtermApplication) -> Gtk.ApplicationWindow:
     window.connect("key-press-event", _route_terminal_f10)
 
     navigator_pane = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-    navigator_pane.set_size_request(-1, 220)
+    # Wrapped toolbar buttons must not collapse the tree below its status and
+    # reorder columns; otherwise the drag handle lands outside the viewport.
+    navigator_pane.set_size_request(240, 220)
     navigator_pane.pack_start(app.navigator.ordering.heading, False, False, 0)
     navigator_toolbar = Gtk.FlowBox()
     navigator_toolbar.set_selection_mode(Gtk.SelectionMode.NONE)
