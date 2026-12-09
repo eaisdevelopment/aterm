@@ -78,3 +78,27 @@ installation). Lint of the first-batch aterm package passed, exit 0.
 
 Next work remains the full listed scope. UI implementation has its own worktree
 and specification 020; it is not part of the 1648-test feature checkpoint.
+
+## File-copy cleanup follow-up (9 December)
+
+WM-03 failure probe reproduced a defect: after copying read-only directories,
+an injected publication failure left staging behind and masked the original
+error with a PermissionError. The regression failed before the production fix;
+the failing receipt is retained as file-copy-readonly-red.log under
+/home/dev/temp/aterm-backlog-delivery-2026-12-08/.
+
+Cleanup now pins staged directories with O_PATH/O_NOFOLLOW, restores owner
+access through the pinned inode and removes entries relative to directory
+descriptors. Links are unlinked without chmod/traversal; a changed directory
+identity refuses cleanup. The source and published destination are never
+chmodded or removed by cleanup. This uses the existing Linux-only copy contract.
+
+Final focused X11 Files/copy/invariant run: 45 passed, zero skips, exit 0.
+Coverage includes nested read-only trees after failed publication, an
+inaccessible staged directory, external symlink targets retaining contents and
+permissions, collisions and cancellation. Log: file-copy-cleanup-x11-final.log
+in the same evidence directory. Source lint and whitespace checks pass.
+No configured knowledge vault; unchanged WM-02/03 and existing file-operation
+worker/configuration boundaries provide the task grounding. No credentials or
+live profiles are read. Integrated D23/D24 acceptance and final-candidate full
+regressions remain required; this is not a release or goal completion.

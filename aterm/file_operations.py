@@ -8,7 +8,6 @@ from dataclasses import dataclass
 import errno
 import os
 from pathlib import Path
-import shutil
 import stat
 import tempfile
 import threading
@@ -126,6 +125,41 @@ def _publish(parent: int, staged: str, name: str) -> None:
         raise OSError(error, os.strerror(error), name)
 
 
+def _remove_staging(parent: int, name: str) -> None:
+    """Remove our staged entries through pinned directory inodes, never links.
+
+    Source modes may have made a finished directory read-only before a later
+    copy/publication failure. Pin it without requiring read access, then restore
+    owner access on that inode alone. A raced link is unlinked, never followed.
+    """
+    try:
+        pinned = os.open(name, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                         dir_fd=parent)
+    except OSError as exc:
+        if exc.errno not in (errno.ENOTDIR, errno.ELOOP):
+            raise
+        os.unlink(name, dir_fd=parent)
+        return
+    try:
+        info = os.fstat(pinned)
+        if info.st_uid != os.getuid():
+            raise PermissionError("The staging directory owner changed; cleanup refused")
+        os.chmod(f"/proc/self/fd/{pinned}", stat.S_IMODE(info.st_mode) | 0o700)
+        directory = os.open(".", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC, dir_fd=pinned)
+        try:
+            with os.scandir(directory) as entries:
+                for entry in entries:
+                    _remove_staging(directory, entry.name)
+        finally:
+            os.close(directory)
+        current = os.stat(name, dir_fd=parent, follow_symlinks=False)
+        if (current.st_dev, current.st_ino) != (info.st_dev, info.st_ino):
+            raise OSError("The staging directory changed; cleanup refused")
+        os.rmdir(name, dir_fd=parent)
+    finally:
+        os.close(pinned)
+
+
 def copy_into(source: str, directory: str, cancel: threading.Event | None = None) -> str:
     """Copy on request through a private staging directory; source is always read-only."""
     source_path = Path(os.path.abspath(source))
@@ -159,5 +193,5 @@ def copy_into(source: str, directory: str, cancel: threading.Event | None = None
             os.fsync(parent)
         finally:
             # Only our private staging directory is removed, never source or target.
-            shutil.rmtree(stage)
+            _remove_staging(parent, stage.name)
     return os.path.join(directory, name)
