@@ -32,7 +32,10 @@ def state_name(state: TerminalState) -> str:
     return _STATUS[state][1]
 
 
-def apply_status(label, state: TerminalState, activity_colour: str = "") -> None:
+def apply_status(
+    label, state: TerminalState, activity_colour: str = "",
+    activity: str | None = None,
+) -> None:
     glyph, name, detail = _STATUS[state]
     style = label.get_style_context()
     for previous in TerminalState:
@@ -43,7 +46,7 @@ def apply_status(label, state: TerminalState, activity_colour: str = "") -> None
                          f'{glyph}</span> {name}')
     else:
         label.set_text(f"{glyph} {name}")
-    label.set_tooltip_text(detail)
+    label.set_tooltip_text(f"{name} · {activity}" if activity else detail)
     label.get_accessible().set_name(name)
-    label.get_accessible().set_description(detail)
+    label.get_accessible().set_description(activity or detail)
     label.show()

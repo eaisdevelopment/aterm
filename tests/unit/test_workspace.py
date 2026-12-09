@@ -140,6 +140,34 @@ def test_terminal_describes_state_mark_and_activity_without_colour():
     assert accessible.get_description() == "Detached. /tmp/p_1"
 
 
+def test_terminal_status_keeps_activity_details_after_state_refresh():
+    workspace = Workspace()
+    project, terminal = _project(), _terminal()
+    tab = FakeTab()
+    workspace.add_terminal(project, terminal, tab, on_close=lambda *_: None)
+    workspace.set_terminal_state(project.id, terminal.id, TerminalState.ATTACHED)
+    workspace.set_terminal_activity(project.id, terminal.id, "Quiet 10m+", "#e5a50a")
+    status = workspace._projects[project.id].tabs[terminal.id].status_label
+    try:
+        for state in (TerminalState.DETACHED, TerminalState.ATTACHED,
+                      TerminalState.ATTACHED):
+            workspace.set_terminal_state(project.id, terminal.id, state)
+            # The observer need not send a changed activity value after reconnect.
+            workspace.set_terminal_activity(project.id, terminal.id, "Quiet 10m+", "#e5a50a")
+            name = "Detached" if state == TerminalState.DETACHED else "Attached"
+            assert status.get_tooltip_text() == f"{name} · Quiet 10m+"
+            assert status.get_accessible().get_name() == name
+            assert status.get_accessible().get_description() == "Quiet 10m+"
+            assert ('foreground=' in status.get_label()) == (state == TerminalState.ATTACHED)
+
+        workspace.set_terminal_activity(project.id, terminal.id, None)
+        assert status.get_tooltip_text() == "This tab is connected to the session."
+        assert status.get_accessible().get_description() == "This tab is connected to the session."
+        assert 'foreground=' not in status.get_label()
+    finally:
+        workspace.destroy()
+
+
 def test_page_tab_announces_the_terminal_state_after_rename_and_removal():
     workspace = Workspace()
     project = _project()
