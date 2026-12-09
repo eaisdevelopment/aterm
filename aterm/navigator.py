@@ -15,7 +15,7 @@ from gi.repository import GLib, Gtk, Pango  # noqa: E402
 
 from aterm.activity import ActivityBadge  # noqa: E402
 from aterm.model import AppState, project_path_context, projects_in_display_order  # noqa: E402
-from aterm.ui_style import palette, role  # noqa: E402
+from aterm.ui_style import palette, role, semantic_markup  # noqa: E402
 
 COL_KIND = 0
 COL_ID = 1
@@ -44,6 +44,9 @@ def _activity_cell_values(badge: ActivityBadge | None) -> tuple[str, str | None,
 
 def _show_cell(_column, renderer, model, row, field) -> None:
     renderer.set_visible(bool(model.get_value(row, field)))
+    if field == COL_ACTIVITY:
+        renderer.set_property("markup", semantic_markup(
+            _column.get_tree_view(), model.get_value(row, field) or ""))
 
 
 def _render_name(_column, renderer, model, row, _data) -> None:
@@ -266,9 +269,9 @@ class Navigator(Gtk.ScrolledWindow):
     def _render_resources(self, _column, renderer, model, row, _data) -> None:
         badge = self._resource_badges.get(model.get_value(row, COL_ID))
         symbols = {"Low": "●", "Elevated": "▲", "High": "◆", "Unknown": "?"}
-        renderer.set_property("markup", (
+        renderer.set_property("markup", semantic_markup(self.view, (
             f'<span foreground="{badge[1]}">{symbols.get(badge[0], "?")}</span>' if badge else ""
-        ))
+        )))
 
     def set_terminal_summaries(self, summaries: dict[tuple[str, str], str]) -> None:
         """Refresh terminal counts without disturbing selection or focus."""

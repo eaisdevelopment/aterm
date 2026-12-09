@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from html import escape
 import weakref
 
 from gi.repository import Gtk, Pango
@@ -35,6 +36,13 @@ def palette(widget: Gtk.Widget) -> Palette | None:
         dark = (0.2126 * background.red + 0.7152 * background.green
                 + 0.0722 * background.blue) < 0.5
     return DARK if dark else LIGHT
+
+
+def semantic_markup(widget: Gtk.Widget, markup: str) -> str:
+    """Use native HighContrast foregrounds for semantic chrome indicators."""
+    if palette(widget) is None:
+        return escape(Pango.parse_markup(markup, -1, "_")[2])
+    return markup
 
 
 def role(widget: Gtk.Widget, name: str) -> Gtk.Widget:
