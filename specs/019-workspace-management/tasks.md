@@ -3,8 +3,8 @@
 | Task | Status | Evidence / next action |
 | --- | --- | --- |
 | WM-01 D29 management | Implemented; native milestone verified with an unresolved earlier probe failure; final integrated review open | Dedicated-server inventory, verified detach/open/confirmed close, future-pane history, allowlisted export and complete-scope confirmed stop/restart-empty. See the D29 checkpoint below. |
-| WM-02 D23 creation | Implemented; integrated/native acceptance pending | Exclusive folder/empty-file creation and folder/root context menus. Logic and GTK component checks pass. |
-| WM-03 D24 copy | Implemented; integrated/native acceptance pending | Local Copy selection, cross-project Paste, bounded staged recursive copy, no-overwrite publication and cancellation/failure checks. |
+| WM-02 D23 creation | Implemented; native milestone verified, final release acceptance open | Real root/folder menu creation, both Cancel choices, literal spaces, collision/invalid-name refusal on X11 and native Wayland. |
+| WM-03 D24 copy | Implemented; native milestone verified, final release acceptance open | Cross-project native Copy/Paste, binary/empty recursive copies, clicked folder, collisions, inaccessible destination, symlink refusal, unchanged clipboard and readers; cleanup repair integrated. |
 | WM-04 D25 indicators | Implemented; integrated/native acceptance pending | Each tab uses its own ActivityStatus color; explicit neutral reset and unchanged attachment text. |
 | WM-05 D26 process sorting | Implemented; integrated/native acceptance pending | Ascending-first/reverse column clicks; stable numeric sorting before display limit; unknown CPU last. |
 | WM-06 D27/28 ordering | Implemented; native milestone verified, final integrated release acceptance open | Explicit heading modes, schema-v5 persistence, within-group handle drags and boundary-aware menu moves. Both display native results are recorded below. |
@@ -12,10 +12,10 @@
 | WM-08 D31 session files | Implemented; native milestone verified, final release acceptance open | Native chosen-path Save/Load, mode-0600 atomic exports, overwrite/revision guards, dirty-viewer and ownership transaction. |
 | WM-09 D32 event names | Implemented; integrated/native acceptance pending | Structured bounded events, observed labels retained, truthful detection wording and explicit raw-ID diagnostics. |
 | WM-10 D6 UI text sizing | Implemented; native acceptance in progress | View → Interface Text Size, persisted desktop-relative choices, font-aware process columns and scrolling. Preserve VTE/viewer content fonts. |
-| WM-11 D7 Debian distribution | Preparation in progress; actual package delivery unverified | Pinned-launcher/permissions repairs and untagged candidate preparation verified in package fixtures. Final artifacts, disposable install/upgrade/downgrade/remove/purge/coexistence and publication decision remain open. |
+| WM-11 D7 Debian distribution | Candidate prepared; package backend verified, installed GUI/coexistence open | Unpublished 1.5.0 source/deb/checksums at bda3395; actual 1.4→1.5→1.4 install/upgrade/downgrade/remove/reinstall/purge preserves raw readers and metadata. Final candidate replay and publication decision remain open. |
 | UI-01 approved readability | Standalone implementation checkpoint a658010 | Draft PR #188; full X11/Wayland suites each 1,651 passed, further acceptance remains open. |
-| Integrated/native/regression acceptance | Not run | Exact candidate on X11 and native Wayland |
-| Release documentation/publication | Not prepared | Final owner decision after complete candidate |
+| Integrated/native/regression acceptance | In progress | bda3395 full suites: 1,795 passed/zero skips each; Files native 208 assertions each. Remaining WM/UI/installed-app gates open. |
+| Release documentation/publication | Unpublished 1.5.0 review candidate prepared | Changelog, draft notes and local source/deb/checksums; final owner decision after complete candidate |
 
 ## Batch 1 verification
 
@@ -601,3 +601,77 @@ before mutation. A real merge then preserved this document conflict for repair.
 Guarded combined Files/copy/invariant replay passed 37 tests, zero skips, exit
 0 with cleanup verified; integration-file-copy.log in the existing evidence
 directory. This is a focused integration check, not full candidate acceptance.
+
+## 1.5.0 candidate and native Files milestone (9 December)
+
+Runtime candidate: bda3395d04b9a859c95e4d950c723bb1b4d31844, draft PR196,
+stacked on PR195. Includes the feature stack and separate copy-cleanup repair;
+the working release version is 1.5.0. No tag, main/source-PR merge, host install,
+publication or stable movement occurred. The new native probe/evidence commit
+does not change application files; later source exports must record their own
+full source pin rather than relabel these artifacts.
+
+The source archive, Debian package, combined SHA256SUMS, draft notes and full
+pin provenance are under /home/dev/aterm-candidates/1.5.0-bda3395d04b9/.
+The exporter correctly refused the group-writable /home/dev/temp ancestor
+(mode 0775); its rules and that folder's permissions were left unchanged.
+The private direct-Home destination satisfies the exporter and is accessible
+without navigating system temp. Receipts remain under
+/home/dev/temp/aterm-backlog-delivery-2026-12-08/.
+
+- Actual source/deb preparation: guarded exit 0 and cleanup verified;
+  combined-candidate-build-home.log. The refused first attempt is retained as
+  combined-candidate-build.log. Both artifacts derive from committed bda3395,
+  with version 1.5.0 and recorded SHA-256, not dirty working-tree files.
+- Actual candidate .deb lifecycle: six apt phases passed, exit 0:
+  1.4.0 clean install → 1.5.0 upgrade → installed 1.4.0 downgrade → remove →
+  1.5.0 reinstall → purge. Exact source markers/versions, both valid metadata
+  files, server/session/pane/process births, zero raw input and installed-file
+  removal were checked; debian-candidate-lifecycle-bda3395.log. This backend
+  gate does not exercise GUI migration/reattachment or source-install coexistence.
+- Correctly mounted combined suites: **1,795 passed, zero skips on X11 and
+  native Wayland**, exit 0. Native Wayland also maps the app and passes all nine
+  schema cases, whose receipts name bda3395. Logs:
+  combined-x11-bda3395-pinned.log/xml and combined-wayland-bda3395-pinned.log.
+  Existing bounded image only, 2 GiB/no swap, 256 tasks, two CPUs, 600 seconds.
+  The first two logs without the -pinned suffix used the earlier management
+  mount and passed 1,788; they are NOT combined-candidate acceptance. The mount
+  was corrected explicitly and source revision/version checked before replay.
+- Hosted test/launch/native-Wayland checks at bda3395 are successful. The full
+  spec-010 map remains 58 requirements/26 exclusions. Full check completed all
+  58: zero DRIFT/zero ??, 49 review/nine ok. Reviewed all 23 higher-risk groups/
+  26 claims, skimmed the other 23 review claims and spot-checked the ok ownership,
+  hints, capacity and menu claims. Verified unchanged prior enforcing files by
+  diff against 46d5f6; read the current additional configuration, saved-layout,
+  editor and recovery paths. The checker warned of one truncated generation
+  pairing; the complete final callbacks and reset invalidation were inspected
+  manually. No confirmed mismatch. Raw receipt: spec010-combined-bda3395.json.
+- Native Files acceptance: **208 assertions / twelve dialogs on each display**,
+  exits 0; files-native-x11-births.log and files-native-wayland-births.log,
+  with files-native/x11.json and wayland.json. Actual GdkX11Display and
+  GdkWaylandDisplay are asserted. Native Wayland input enters Weston's native
+  seat through its X11 backend; the app has no DISPLAY and is not XWayland.
+  Actions use physical pointer/key events, not direct callback activation.
+- Covers root folder creation, file creation in the clicked folder with literal
+  surrounding spaces, both cancellation choices, invalid path/name and file
+  collision refusal, file Copy/Paste across real project switches, clicked
+  destination targeting, recursive binary/empty-file copy, no-merge collision,
+  inaccessible-target refusal, symlink-source refusal, preserved source bytes,
+  no residual staging and unchanged terminal clipboard. Both original raw
+  readers retain exact native identity and server/reader start ticks, with zero
+  unintended bytes. Shutdown uses the app cleanup path, not a claimed native
+  Quit gesture. Directory expansion is fixture setup; project selection and
+  every Files action/decision are native input.
+- Earlier Files harness failures are retained. The initial project click targeted
+  an unexpanded row; exposing the fixture rows before native selection corrected
+  that precondition. The next probe read a row before the post-write async scan
+  published it; it now awaits the actual row and scan completion. No production
+  behavior or assertion was weakened. Intermediate narrower 184- and 207-check
+  passes remain logs, not substitutes for the final display/birth assertions.
+- Final package/probe lint and whitespace checks pass. D25/D26/D32 native
+  monitoring controls, final UI/D6 scaling/backdrop, actual installed X11/Wayland
+  GUI and coexistence, final-candidate package replay, independent review and
+  exact-candidate publication remain open. The original unexplained Wayland
+  management probe failure remains disclosed; Files passes do not diagnose it.
+
+This milestone advances the complete owner goal; it does not complete it.

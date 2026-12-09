@@ -277,3 +277,20 @@ oracle, using the documented ordered filters rather than skipping that check:
 https://manpages.debian.org/bookworm/dpkg/dpkg.1.en.html
 Docker --network none remains the network boundary; apt --no-download also
 prevents local-file acquisition and is not used as a substitute for isolation.
+
+Combined acceptance grounding: no configured knowledge vault. Reused unchanged
+full 019/020/010 and runbook, and inspected current FileTree/menu/write/scan,
+name dialogs, project selection, copy cleanup and native input probes. Private
+XDG/tmux/runtime fixtures are explicit; no credentials or live profiles are read.
+The draft 1.5.0 candidate combines the cleanup branch without merging any source
+PR. Prepare assets from a committed full pin before owner review. Preserve the
+exporter's secure-ancestor check: /home/dev/temp is group-writable, so publish
+local review bytes only under the new private /home/dev/aterm-candidates parent.
+
+Native Files acceptance keeps native menu and dialog input separate from read-
+only widget queries and fixture setup. Await painted, expanded fixture rows and
+the completed post-write directory scan before calculating pointer positions.
+Use original server/reader start ticks as well as session/pane IDs, and a raw
+reader plus private clipboard sentinel for every action. Do not treat a passing
+unit suite, API activation or wrong-mounted older worktree as native acceptance.
+The final source/runtime and remaining independent gates are recorded in tasks.
