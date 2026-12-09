@@ -202,7 +202,10 @@ Re-run the complete candidate on both displays at the original task limit.
 - Full bounded container runs pass **1,686 tests, zero skips on each display**.
   Native Wayland also passes all nine schema upgrade/restart/rollback cases for
   schema v5. Logs: x11-ordering-container.log and wayland-ordering-final.log under
-  the same evidence directory. X11 schema replay remains pending.
+  the same evidence directory. X11 schema replay also passed all nine cases
+  (eight historical upgrade/rollback cases and current-schema reopening), exit
+  0: x11-ordering-schema-final.log. Its first launcher omitted PYTHONPATH and
+  failed before exercising the app; that failure is retained separately.
 - The earlier host X11 full run passed 1,685 tests and failed one existing
   close-process uncertainty assertion. It is not a pass. A focused diagnostic
   replay kept all four close assertions unchanged and passed; it did not
