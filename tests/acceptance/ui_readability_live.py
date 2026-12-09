@@ -33,7 +33,11 @@ def main() -> int:
     parser.add_argument("--expected-scale", type=int, choices=(1, 2))
     parser.add_argument("--backdrop", action="store_true")
     parser.add_argument("--trace-events", action="store_true", help="Record bounded native menu/focus diagnostics")
+    parser.add_argument("--resource-scroll", action="store_true",
+                        help="Verify native vertical access to process rows and events at large text sizes")
     args = parser.parse_args()
+    if args.resource_scroll and not args.native_input:
+        parser.error("--resource-scroll requires --native-input")
     args.output.mkdir(parents=True, exist_ok=True)
     report, errors = {}, []
     with tempfile.TemporaryDirectory(prefix="aterm-ui-native-") as directory:
@@ -108,6 +112,11 @@ def main() -> int:
         paint_requests = {}
         inactive_window = None
         active_contrast = None
+        resource_scroll_phase = 0
+        resource_target = 0
+        resource_steps = 0
+        resource_access = []
+        resource_scroller = None
         environment = os.environ.copy()
         backend = os.environ.get("GDK_BACKEND")
         if args.native_input and backend == "x11":
@@ -196,6 +205,7 @@ def main() -> int:
 
         def observe():
             nonlocal baseline, baseline_colors, observed_at, focused_at, viewer_font, native_phase, native_target, selection_steps, inactive_window, active_contrast, held_menu_key
+            nonlocal resource_scroll_phase, resource_target, resource_steps, resource_scroller
             try:
                 if time.monotonic() > deadline:
                     raise AssertionError("UI rendering deadline")
@@ -362,6 +372,57 @@ def main() -> int:
                         'Visible chrome lies outside the window', name,
                         [x, y, width, height], [window_width, window_height])
                 assert app.window.get_focus() is app.navigator.view
+                if args.resource_scroll and resource_scroll_phase != 3:
+                    if resource_scroll_phase == 0:
+                        resource_scroller = app.resources.get_parent()
+                        while resource_scroller is not None and not isinstance(resource_scroller, Gtk.ScrolledWindow):
+                            resource_scroller = resource_scroller.get_parent()
+                        assert resource_scroller is not None, 'Resources need an outer scrolling route'
+                        adjustment = resource_scroller.get_vadjustment()
+                        assert adjustment.get_value() <= 1, 'Resource trial starts at the top'
+                        if adjustment.get_upper() > adjustment.get_page_size():
+                            # Wheel the outer scrollbar itself so the nested
+                            # process table cannot consume this gesture.
+                            bar = resource_scroller.get_vscrollbar()
+                            assert bar.get_mapped(), 'Overflow scrollbar must be mapped'
+                            focus_and_point(bar, focus=False, click=False)
+                        resource_scroll_phase = 1
+                        return GLib.SOURCE_CONTINUE
+                    if not drained() or not painted(resource_scroller):
+                        return GLib.SOURCE_CONTINUE
+                    viewport = resource_scroller.get_child()
+                    adjustment = resource_scroller.get_vadjustment()
+                    targets = (("process-table", app.resources._process_scroll),
+                               ("events", app.resources.events))
+                    if resource_scroll_phase == 1:
+                        name, widget = targets[resource_target]
+                        _x, y = widget.translate_coordinates(viewport, 0, 0)
+                        height = widget.get_allocated_height()
+                        page = viewport.get_allocated_height()
+                        assert 0 < height <= page, ('Resource child cannot fit viewport', name, height, page)
+                        if 0 <= y and y + height <= page:
+                            resource_access.append({'target': name, 'y': y, 'height': height,
+                                'viewport_height': page, 'adjustment': adjustment.get_value(),
+                                'native_wheel_steps': resource_steps})
+                            picture(args.output / f'native-resource-{args.theme}-{args.text_scale}-{name}.png')
+                            resource_target += 1
+                            resource_steps = 0
+                            if resource_target == len(targets):
+                                resource_scroll_phase = 2
+                            return GLib.SOURCE_CONTINUE
+                        assert resource_steps < 64, ('Resource child unreachable by native wheel', name)
+                        resource_steps += 1
+                        native_sequence(['click', '4' if y < 0 else '5'])
+                        return GLib.SOURCE_CONTINUE
+                    if adjustment.get_value() > 1:
+                        assert resource_steps < 64, 'Resource top unreachable by native wheel'
+                        resource_steps += 1
+                        native_sequence(['click', '4'])
+                        return GLib.SOURCE_CONTINUE
+                    assert app.window.get_focus() is app.navigator.view, 'Resource wheel stole focus'
+                    assert identity() == original and trace.read_bytes() == b'', 'Resource wheel changed pane/input'
+                    report['resource_scroll_access'] = resource_access
+                    resource_scroll_phase = 3
                 if args.backdrop:
                     if inactive_window is None:
                         assert app.window.has_toplevel_focus(), "Active-window precondition"
