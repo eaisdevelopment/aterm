@@ -7,6 +7,7 @@ its own PR), then use it.
 | Script | What it does |
 |---|---|
 | `pr-status.sh` | Open PRs with head → base, mergeability and CI |
+| `inspect-ci.sh PR SHA OUTPUT` | Read exact-head check metadata and save failed GitHub job logs to a new private local directory; does not rerun jobs or send logs to a reviewer service |
 | `merge-prs.sh N...` | Merge PRs in order; stop at the first that is not MERGEABLE with all CI green and a `qa/acodex` PASS on its head; retarget PRs stacked on a merged branch to main |
 | `qa-pass.sh PR SHA REPORT` | Record acodex's PASS as the `qa/acodex` status on the exact head acodex tested; refused if the PR moved since |
 | `protect-main.sh` | Make GitHub require `test`, `launch`, `wayland` and `qa/acodex` on main, including for admins |
