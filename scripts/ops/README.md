@@ -25,6 +25,7 @@ its own PR), then use it.
 | `release.sh VERSION EVIDENCE.json CHECKLIST.md` | Verify the exact main candidate, wait for the tag workflow, attach the completed evidence, and publish the draft |
 | `move-stable.sh VERSION` | Point `stable` at a published release after the owner's sign-off |
 | `prepare-release.sh --candidate VERSION OUTPUT` | Prepare the exact current source archive, version marker, release notes and checksum for review without creating a tag or release |
+| `export-replay-bundle.sh WORKTREE FULL_SHA OUTPUT` | Export a clean exact HEAD and release tags with full history into a new private directory for disposable acceptance; no fetch, refs or publication |
 | `test_guard.py` | Run a trusted test argv in a verified bounded service outside the invoking pane; see [limits and evidence](test-guard.md) |
 | `incident_evidence.py --pid PID --unit UNIT` | Read bounded allowlisted evidence for explicitly known local targets; leaves historical pane/victim attribution unknown |
 
