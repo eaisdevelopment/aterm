@@ -6,6 +6,53 @@ All notable changes to ATerm are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.5.0]
+
+### Added
+
+- Add **Management → tmux & Sessions…** with dedicated-server identity,
+  uptime, CPU/RSS, ownership, clients and pane history metadata. Open an owned
+  terminal, detach only this app's client, or use the existing confirmed close
+  and recovery flows. Unknown sessions remain inspect-only.
+- Add explicitly confirmed **Stop Server** and **Restart Empty Server** actions
+  for the complete known scope, including retained terminals and Supervisor.
+  Recheck server/session/pane identities before acting and refuse unknown or
+  changed scopes. Restart creates an empty server, never restores programs.
+- Add future-terminal history settings and explicit allowlisted diagnostics
+  export. Existing pane histories keep their original capacity; exports exclude
+  terminal contents, commands, environment, clipboard and credentials.
+- Create folders and empty files from the Files context menu. Copy files or
+  folder trees between projects without overwriting/merging destinations or
+  following links. Work runs off the GTK thread with explicit bounds.
+- Add ascending/reverse Process, CPU and RAM column sorting, per-terminal
+  status-colored tab circles and readable project/terminal event labels.
+- Add explicit alphabetical/manual project display and durable manual ordering,
+  including within-group drag handles and boundary-aware menu actions.
+- Automatically back up accepted workspace metadata changes and offer startup
+  recovery or a fresh workspace while retaining ownership of running terminals.
+- Add **Save Session As…** and **Load Session…** using chosen disk paths, native
+  choosers, atomic private files and existing dirty-buffer/ownership guards.
+- Add adjustable interface text size and the approved blue-heading/teal-field
+  readability design. Preserve terminal fonts/ANSI colors and file-content fonts.
+- Prepare pinned Debian review packages without creating a release tag.
+  Public Debian distribution remains a separate exact-candidate decision.
+
+### Fixed
+
+- Remove privately staged copies after a publication failure even when copied
+  directories were read-only, preserving source bytes and permissions.
+- Take the Debian launcher from the pinned source, and build usable identical
+  packages independently of ordinary or restrictive caller umasks.
+
+### Compatibility
+
+- Configuration schema 5 adds project-order mode. The first successful rewrite
+  of schema 4 preserves its exact original bytes as `config.json.pre-v5`.
+  Older releases cannot read schema 5; restore the preserved schema-4 copy
+  before running an older release. Session files and recovery points contain
+  metadata only, not terminal processes or output, and cannot recover a lost
+  tmux server or restore programs terminated by an advanced server action.
+
 ## [1.4.0]
 
 ### Added
