@@ -57,6 +57,7 @@ def worker(root: Path, output: Path, phase: str) -> None:
     else:
         pointer_env['DISPLAY'] = os.environ['AD_TEST_OUTER_DISPLAY']
     checks, commands, failures = [], [], []
+    traversal = [0]
     app = create_application('/usr/bin/tmux')
 
     def check(name, condition):
@@ -111,19 +112,14 @@ def worker(root: Path, output: Path, phase: str) -> None:
             return GLib.SOURCE_CONTINUE
         button = dialog.get_widget_for_response(Gtk.ResponseType.OK)
         check('mapped layout confirmation button', button is not None and button.get_mapped())
-        x, y = button.translate_coordinates(dialog, button.get_allocated_width() // 2,
-                                            button.get_allocated_height() // 2)
-        origin = dialog.get_window().get_origin()
-        print(json.dumps({'layout_confirmation_click': [origin[-2] + x, origin[-1] + y],
-                          'dialog_origin': list(origin), 'dialog_size': list(dialog.get_size()),
-                          'focus': dialog.get_focus().__gtype__.name if dialog.get_focus() else None}), flush=True)
-        def pressed(_widget, event):
-            print(json.dumps({'layout_confirmation_button_press': [event.x, event.y]}), flush=True)
-            return False
-        button.connect('button-press-event', pressed)
+        if dialog.get_focus() is not button:
+            check('bounded native layout focus traversal', traversal[0] < 16)
+            traversal[0] += 1
+            commands.append(subprocess.Popen(['xdotool', 'key', '--clearmodifiers', 'Tab'], env=pointer_env))
+            return GLib.SOURCE_CONTINUE
+        check('native keyboard targets actual Load button', dialog.get_focus() is button)
         button.connect('clicked', lambda *_: print(json.dumps({'layout_confirmation_button_clicked': True}), flush=True))
-        commands.append(subprocess.Popen(['xdotool', 'mousemove', str(origin[-2] + x),
-                                          str(origin[-1] + y), 'click', '1'], env=pointer_env))
+        commands.append(subprocess.Popen(['xdotool', 'key', '--clearmodifiers', 'Return'], env=pointer_env))
         return GLib.SOURCE_REMOVE
 
     def guarded_confirmation():
