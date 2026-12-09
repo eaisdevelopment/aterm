@@ -1,10 +1,10 @@
-"""Complete 74+12 row plan; driver receipts never replace people or live agents."""
+"""Complete release inventory; driver receipts never replace missing milestone evidence."""
 
 from __future__ import annotations
 
 from typing import NamedTuple
 
-from common import HERE, NEW_IDS, load_json
+from common import HERE, MILESTONE_IDS, NEW_IDS, load_json
 
 
 FEATURE_FILTER = (
@@ -130,6 +130,13 @@ def rules() -> dict:
         matrix[name]["pending_condition"] = "Authenticated live Claude/Codex terminal cases were not run; no credentials, login automation or provider exception supplied"
     matrix["016/SC-005"]["pending_condition"] = "Actual comparable v1.0 success/cancel/failure/timeout teardown evidence is not supplied; current containment is supporting only"
     matrix["016/SC-006"]["pending_condition"] = "Needs exact-candidate installed/new-row evidence plus actual pinned v1.0 rollback receipt; no v1.2 substitution"
-    if len(matrix) != 86 or not NEW_IDS <= set(matrix):
-        raise ValueError("incomplete 172-pair replay plan")
+    # These retained 1.3 drivers do not exercise the 1.5 workspace/readability
+    # requirements. Keep each new requirement visible and unperformed; only
+    # independently recorded exact-candidate feature evidence can satisfy it.
+    for name in sorted(MILESTONE_IDS):
+        matrix[name] = {"paths": ["aterm", "specs/019-workspace-management", "specs/020-interface-readability"],
+                        "sources": [],
+                        "pending_condition": "Requires separate exact-candidate workspace/readability native and installed-app receipts on this display; retained core jobs do not satisfy this requirement"}
+    if len(matrix) != 98 or not (NEW_IDS | MILESTONE_IDS) <= set(matrix):
+        raise ValueError("incomplete 196-pair replay plan")
     return matrix

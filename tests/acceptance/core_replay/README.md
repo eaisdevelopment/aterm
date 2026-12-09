@@ -12,8 +12,11 @@ the adaptations, and records their new hashes. Agent probes are omitted.
 /usr/bin/python3 tests/acceptance/core_replay/replay.py plan
 ```
 
-It enumerates exactly 74 inherited plus 12 newer IDs per display, all 172 pairs,
-36 jobs per display, and conditions which this checkpoint cannot satisfy.
+It enumerates exactly 74 inherited, 12 newer and 12 workspace/readability IDs
+per display, all 196 pairs, 36 runnable/conditional jobs per display, and
+conditions which this checkpoint cannot satisfy. The twelve workspace/readability
+rows remain Not run here: retained core jobs do not establish their separate
+exact-candidate feature, installed-app or owner-reading evidence.
 Preparing files or passing the pure tests supplies no application acceptance.
 
 ## External fixture prerequisites
@@ -119,7 +122,7 @@ credentials, old HOME, tokens or automatic sign-in to make it runnable.
   --output /absolute/new/private/replay --gate
 ```
 
-This writes `candidate-matrix.json`, all 172 rows, and separate
+This writes `candidate-matrix.json`, all 196 rows, and separate
 `normal-launcher.json`. It verifies artifact/driver hashes, actual script
 headers, the matching real scope cleanup record, explicit per-row checks,
 targeted JUnit with no skips/failures, all 60 switcher targets, 10 file/folder
@@ -127,7 +130,7 @@ clipboard combinations and the full pinned historical schema rows. A failed
 or missing check cannot be replaced by a generic job exit 0. Old empty-scope
 text alone cannot satisfy the new cleanup receipt. Candidate/version changes,
 modified sources or modified logs are refused. Normal-launch is an additional
-gate prerequisite, separate from the 172 inherited IDs. `--gate` also invokes
+gate prerequisite, separate from the 196 required display rows. `--gate` also invokes
 the candidate's real summariser; any open row or missing/failed normal-launch
 returns nonzero. Without `--gate`, zero means an informational matrix was
 assembled without failed cases, **not** release acceptance. No final
@@ -143,3 +146,8 @@ pinned 1.0 rollback. The integration owner's separate 1.0/1.2 lifecycle and
 interrupted-install receipts can be integrated later under a new explicit
 policy; none is imported or relabelled here. The tools do not waive rows or
 accept historical release-specific exceptions.
+
+The 1.5.0 inventory adds 019/WM-01–WM-11 and 020/UI-01 without borrowing older
+core receipts. Record their separate native/installed-app and human evidence
+under the same exact-revision release gate. The catalogue leaves them Not run
+until that evidence is integrated; no successful retained job waives them.

@@ -894,3 +894,36 @@ installed-features-5653f32/{x11,wayland}/.
   Full baseline release/comprehension rows, remaining exact-candidate native
   replays, unresolved management failures, independent review, owner reading and
   publication decisions remain open. No source/feature PR is merged or published.
+
+
+## Release catalogue completeness correction
+
+Hosted CI at 59dba589542c3f49b4c9df18a46a097cc06f95df correctly failed both
+full display suites: adding twelve required IDs without extending the retained
+core replay catalogue violated its exact-authority test. Each suite ran 1,796
+tests with **one failed / 1,795 passed**, zero skips; launch passed. This is an
+introduced acceptance-tooling omission, not a product regression or accepted CI.
+Raw job logs are preserved in ci-59dba58-first/ under the Home evidence root.
+
+The catalogue, pinned-manifest guard, inventory/assembler counts and completeness
+tests now retain all 74 inherited plus twelve earlier feature IDs and add all
+**twelve 1.5 workspace/readability IDs: 98 requirements / 196 display rows**.
+Those new rows explicitly remain Not run in the retained core driver: no old
+receipt, generic job success or scripted text can promote them. Their separate
+exact-candidate native/installed-app and human evidence is still required by
+the normal release gate. This is an inventory extension, not a waiver or a
+claim that native feature probes have become core replay jobs.
+
+Added a regression proving a valid old workspace receipt cannot promote any
+new milestone row. Exact set equality, the original 74+12 split and every prior
+receipt/cleanup/hash test remain. Fresh guarded catalogue/acceptance/invariant
+checks: **60 passed / zero skips**, exit 0, cleanup verified;
+release-catalogue-98-focused.log. Source-only plan enumerates 98 IDs and twelve
+explicit pending conditions; release-catalogue-98-plan.json. Lint and whitespace
+checks pass. New full display CI is required after this correction.
+
+The historical manual acceptance guide now distinguishes ordinary Quit from
+the explicitly confirmed D29 server-management exception. A separate operations
+helper draft PR192 adds exact-head read-only failed-job log retrieval; it was
+verified against the actual failures and rejects a changed head before creating
+any output. No external log-review service or CI rerun was used.
