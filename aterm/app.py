@@ -115,7 +115,9 @@ class AtermApplication(Gtk.Application):
         self._restoring_order: WorkspaceTabs = {}
         self._workspace_started = False
         self.navigator = Navigator(
-            self.on_project_selected, on_show_grid=self.show_group_grid
+            self.on_project_selected, on_show_grid=self.show_group_grid,
+            on_set_order=lambda mode: self.layout_editor.set_project_order(mode),
+            on_place_project=lambda *args, **kwargs: self.layout_editor.place_project(*args, **kwargs),
         )
         self.workspace = Workspace(
             on_add_project=lambda: self.on_add_project(),
@@ -978,10 +980,12 @@ class AtermApplication(Gtk.Application):
                 "Move or remove its projects first." if group.projects else None,
             )
             add(
-                "Move Group Up", lambda: self.layout_editor.move_group(node_id, -1)
+                "Move Group Up", lambda: self.layout_editor.move_group(node_id, -1),
+                "First group." if self.state.groups[0].id == node_id else None,
             )
             add(
-                "Move Group Down", lambda: self.layout_editor.move_group(node_id, 1)
+                "Move Group Down", lambda: self.layout_editor.move_group(node_id, 1),
+                "Last group." if self.state.groups[-1].id == node_id else None,
             )
             add(
                 "Add Project Here",
@@ -996,9 +1000,19 @@ class AtermApplication(Gtk.Application):
                 "Rename Project",
                 lambda: self._prompt_rename_project(node_id),
             )
-            alphabetical = "Projects are sorted alphabetically in this pane."
-            add("Move Up", lambda: self.layout_editor.move_project(node_id, -1), alphabetical)
-            add("Move Down", lambda: self.layout_editor.move_project(node_id, 1), alphabetical)
+            group = None
+            for candidate_group in self.state.groups:
+                if any(candidate.id == node_id for candidate in candidate_group.projects):
+                    group = candidate_group
+                    break
+            if group is None:
+                return
+            alphabetical = ("Choose Manual order from the Projects heading."
+                            if self.state.project_order == "alphabetical" else None)
+            add("Move Up", lambda: self.layout_editor.move_project(node_id, -1),
+                alphabetical or ("First project." if group.projects[0].id == node_id else None))
+            add("Move Down", lambda: self.layout_editor.move_project(node_id, 1),
+                alphabetical or ("Last project." if group.projects[-1].id == node_id else None))
 
             current_group = None
             for group in self.state.groups:
@@ -1369,21 +1383,7 @@ def build_window(app: AtermApplication) -> Gtk.ApplicationWindow:
 
     navigator_pane = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
     navigator_pane.set_size_request(-1, 220)
-    navigator_title = _section_title("PROJECTS")
-    focused_title = "<b>PROJECTS</b> · Keyboard focus"
-    plain_title = navigator_title.get_label()
-    navigator_title.set_markup(focused_title)
-    navigator_title.show()
-    width, _ = navigator_title.get_preferred_width()
-    navigator_title.set_size_request(width, -1)
-    navigator_title.set_markup(plain_title)
-    navigator_title.set_ellipsize(Pango.EllipsizeMode.END)
-
-    def update_navigator_title(view, _property) -> None:
-        navigator_title.set_markup(focused_title if view.has_focus() else plain_title)
-
-    app.navigator.view.connect("notify::has-focus", update_navigator_title)
-    navigator_pane.pack_start(navigator_title, False, False, 0)
+    navigator_pane.pack_start(app.navigator.ordering.heading, False, False, 0)
     navigator_toolbar = Gtk.Box(
         orientation=Gtk.Orientation.HORIZONTAL, spacing=4
     )

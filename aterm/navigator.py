@@ -83,6 +83,8 @@ class Navigator(Gtk.ScrolledWindow):
         self,
         on_project_selected: Callable[[str | None, bool], object] | None = None,
         on_show_grid: Callable[[str], object] | None = None,
+        on_set_order: Callable[[str], bool] | None = None,
+        on_place_project: Callable[..., bool] | None = None,
     ) -> None:
         super().__init__()
         self._on_project_selected = on_project_selected or (
@@ -149,16 +151,22 @@ class Navigator(Gtk.ScrolledWindow):
         self.view.connect("key-press-event", self._on_key_press)
         self.view.connect_after("row-expanded", self._describe_activity_badges)
 
+        from aterm.navigator_order import NavigatorOrdering
+        self.ordering = NavigatorOrdering(
+            self, on_set_order or (lambda _mode: False),
+            on_place_project or (lambda *_args, **_kwargs: False),
+        )
         self.add(self.view)
         self.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         self.show_all()
 
     def load(self, state: AppState, preserve_selection: bool = True) -> None:
-        """Rebuild groups and show each group's projects alphabetically.
+        """Rebuild groups using the explicit alphabetical/manual display mode.
 
         ``state.selected_project_id`` wins. When it is absent, the current
         selection is preserved only if ``preserve_selection`` is true.
         """
+        self.ordering.load(state.project_order)
         expanded = self._expanded_group_ids()
         contexts = project_path_context(state)
         self._suppress_selection = True
@@ -171,7 +179,7 @@ class Navigator(Gtk.ScrolledWindow):
                     [KIND_GROUP, group.id, group.name, GRID_ICON, "", None, None,
                      group_status, None, None],
                 )
-                for project in projects_in_display_order(group):
+                for project in projects_in_display_order(group, state.project_order):
                     badge = self._activity_badges.get(project.id)
                     status = self._status_summaries.get((KIND_PROJECT, project.id))
                     label = project.name

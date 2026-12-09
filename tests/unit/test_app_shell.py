@@ -202,7 +202,7 @@ def test_invalid_config_dialog_lists_readable_copies_without_writing(tmp_path):
     app.do_activate()
 
     detail, links, restore_sensitive = seen[0]
-    assert f"{rolling}\nVersion 4 · Groups 1 · Projects 1 · Terminals 1 · Outside layout 1" in detail
+    assert f"{rolling}\nVersion 5 · Groups 1 · Projects 1 · Terminals 1 · Outside layout 1" in detail
     assert f"{pre_v2}\nVersion 1 · Groups 0 · Projects 0 · Terminals 0 · Outside layout 0" in detail
     assert str(invalid) not in detail
     assert str(pipe) not in detail
@@ -639,8 +639,11 @@ def test_each_left_pane_is_labelled():
     top_title = left.get_child1().get_children()[0]
     bottom_title = left.get_child2().get_children()[0]
 
-    assert isinstance(top_title, Gtk.Label)
-    assert top_title.get_text() == "PROJECTS"
+    assert isinstance(top_title, Gtk.MenuButton)
+    assert top_title.get_child().get_text() == "PROJECTS · A–Z ▾"
+    assert [item.get_label() for item in top_title.get_popup().get_children()] == [
+        "Alphabetical (A–Z)", "Manual order",
+    ]
     assert isinstance(bottom_title, Gtk.Label)
     assert bottom_title.get_text() == "FILES"
     window.destroy()

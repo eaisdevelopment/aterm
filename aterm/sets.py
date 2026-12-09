@@ -84,7 +84,7 @@ def _read(path: Path, *, reject_unknown: bool = False) -> tuple[str, AppState]:
         raise SetError(f"set {path.name} is nested too deeply to read") from exc
     if not isinstance(data, dict):
         raise SetError(f"set {path.name} must be a JSON object")
-    unknown = data.keys() - {"name", "groups"}
+    unknown = data.keys() - {"name", "groups", "project_order"}
     if reject_unknown and unknown:
         raise SetError(f"set {path.name} contains unknown fields {sorted(unknown)}")
     name = _clean_name(data.get("name"))
@@ -93,7 +93,8 @@ def _read(path: Path, *, reject_unknown: bool = False) -> tuple[str, AppState]:
         raise SetError(f"set {path.name} has no groups list")
     try:
         state = validate_config_data(
-            {"groups": groups}, reject_unknown=reject_unknown, saved_layout=True,
+            {"groups": groups, "project_order": data.get("project_order", "alphabetical")},
+            reject_unknown=reject_unknown, saved_layout=True,
         )
     except (ValueError, TypeError) as exc:
         raise SetError(f"set {path.name} is invalid: {exc}") from exc
@@ -114,9 +115,10 @@ def _fsync_directory(directory: Path) -> None:
 
 
 def _write(path: Path, name: str, state: AppState) -> None:
-    data = {"name": name, "groups": serialize_groups(state, include_marks=False)}
+    data = {"name": name, "groups": serialize_groups(state, include_marks=False),
+            "project_order": state.project_order}
     try:
-        validate_config_data({"groups": data["groups"]}, saved_layout=True)
+        validate_config_data({"groups": data["groups"], "project_order": state.project_order}, saved_layout=True)
     except (ValueError, TypeError) as exc:
         raise SetError(f"refusing to save an invalid set: {exc}") from exc
 

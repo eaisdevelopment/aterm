@@ -116,7 +116,7 @@ def test_v3_migration_saves_the_original_bytes_for_downgrade(tmp_path):
     save_config(path, state)
     copy = path.with_name("config.json.pre-v4")
     assert json.loads(path.read_text()) == {
-        **_v1_config(), "version": 4, "outside_layout": [],
+        **_v1_config(), "version": 5, "outside_layout": [], "project_order": "alphabetical",
     }
     assert copy.read_bytes() == original
     state.groups[0].rename("New name")

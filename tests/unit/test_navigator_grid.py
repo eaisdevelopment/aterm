@@ -89,7 +89,8 @@ def test_the_grid_icon_never_squeezes_the_project_names():
 
     assert name_width > 120, f"name column only {name_width}px"
     assert icon_width == 28
-    assert len(navigator.view.get_columns()) == 3
+    assert len(navigator.view.get_columns()) == 4
+    assert not navigator.ordering.column.get_visible()  # Handle only consumes space in manual mode.
     assert navigator.view.get_column(2).get_width() == 26
 
     column = navigator.view.get_column(1)
