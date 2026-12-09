@@ -242,6 +242,8 @@ class ViewerController:
                 ),
             )
             menu.append(item)
+        from aterm.ui_style import style_menu
+        style_menu(menu, self._window())
         menu.show_all()
         if anchor is None:
             menu.popup_at_pointer(event)

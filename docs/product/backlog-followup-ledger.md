@@ -1,5 +1,11 @@
 # Backlog follow-up ledger
 
+**Current delivery — 9 December 2026:** The owner's active goal supersedes
+implementation deferrals for D6/D7 and D23–D32. Codex owns the unpublished 1.5.0
+candidate and its separate approved readability task. [Exact pin, evidence,
+remaining gates](plan/workspace-readability-candidate-review.md). Implementation,
+verification, publication and stable movement are distinct states.
+
 **Scope correction — 8 December 2026:** [Owner direction](plan/owner-scope-correction-2026-12-08.md) requires BL-D14 Supervisor and BL-D18 resource panels in the remaining delivery. Neither shipped in 1.3.2. BL-D19 warnings and BL-D8 folder changes are explicitly deferred to future releases. Earlier release-scope statements below are historical and do not override this direction.
 
 The [execution plan](plan/backlog-followup-plan.md) assigns all 29 entries reviewed after ATerm 1.1.0. The [release ledger](delivery-ledger.md) records the eight entries shipped in 1.1.0. This ledger records integration and publication separately. Each open row is unscheduled until a release is assigned.
@@ -20,8 +26,8 @@ The owner assigned the completed feature work to ATerm 1.2.0 on 5 December 2026 
 | BL-D3 | Claude | Shipped in 1.2.0. | [PR #167](https://github.com/eaisdevelopment/aterm/pull/167) merged as `4d58e4d5b4fd3f5c7681f27e5b992acdc08e747d`. Verified read-only and unsaved search, visible matches after rapid navigation, line and column, input focus and Ctrl+F/G passthrough with a focused terminal on both displays. |
 | BL-D4 | Claude | Parked | [D-13(b)](delivery-ledger.md#owner-decisions) parked COMP-01 for 1.0. Reopen after Open Project Folder has a decision and usage evidence. Assess OSC 8 links and inferred paths separately. |
 | BL-D5 | DeepSeek | Closed 30 November 2026 | The [RSH-01 replay](../../tests/acceptance/rsh01-probes.md) verified clipboard-image paste to Claude Code 2.1.333 on X11 and native Wayland. Reopen on a reproducible failure with the agent and version recorded. |
-| BL-D6 | Claude | Evidence needed | [Sizing assessment](plan/backlog-followup-decisions.md#bl-d6--font-size-and-zoom). Reopen on a dated readability case with the affected surface, current display scale, and a usable target size. |
-| BL-D7 | DeepSeek | Pilot source shipped in 1.2.0. Package unpublished. | [PR #176](https://github.com/eaisdevelopment/aterm/pull/176) and the [pilot guide](../debian-package-pilot.md). Disposable Ubuntu 24.04 proved clean apt install, upgrade, downgrade, remove and purge with config and named layouts unchanged and the same live pane. X11 and native Weston proved the installed CLI and GIO desktop-entry launches. Publishing the package requires its own approval. |
+| BL-D6 | Codex | Implemented in unpublished candidate; owner reading trial open | WM-10 interface-only zoom/default/reset, native scaling/containment and terminal/viewer invariants. [Current evidence](plan/workspace-readability-candidate-review.md). The active goal supersedes the earlier implementation evidence gate. |
+| BL-D7 | Codex | Candidate package tested; public distribution decision open | Pilot source shipped in 1.2.0. Current exact-pinned source/Debian artifacts pass disposable lifecycle and GUI/coexistence checks on both displays. [Hashes and boundary](plan/workspace-readability-candidate-review.md). No public 1.5.0 asset or host install is claimed. |
 | BL-D8 | Claude | Owner deferred to future releases, 8 December 2026 | [Folder-change assessment](plan/backlog-followup-decisions.md#bl-d8--change-a-project-folder). Clarify whether the operator moved the files or is switching to another checkout before proposing how to handle open views. The current removal action refuses projects with terminal tabs. |
 | BL-D9 | DeepSeek | Parked | [STB-15](delivery-ledger.md) contains the existing server scope. Reopen with a process-attribution benefit and measured startup cost for per-session scopes. Exercise Quit, Detach and verified Close. |
 | BL-D10 | Codex | Parked | [D-05 and D8](delivery-ledger.md#owner-decisions) establish keyboard routing. Reopen on a dated missed action and an actual chord collision check. F2, F6 and the shortcut window have their own gate in the [backlog](backlog.md#deferred-named-by-the-owner). |
@@ -55,10 +61,34 @@ The owner required both visible panels on 8 December 2026 and authorized release
 ## New owner requests after the reviewed release inventory
 
 The historical 40-item release reconciliation remains unchanged. The following
-two new requests bring the recorded backlog to 42 distinct items; neither is an
-active acceptance requirement for the frozen candidate.
+ten new requests bring the recorded backlog to 50 distinct items. These are
+backlog requests, not claims of delivered features in the published release.
 
 | ID | Owner | Status | Evidence and next action |
 | --- | --- | --- | --- |
-| BL-D23 | Unassigned; Codex records scope | Backlog; no release assigned | Owner request, 7 December 2026: folder context-menu actions **Add new folder** and **Add new file**, creating a child directory or empty file. [Scope and proposed acceptance](backlog.md#bl-d23--create-folders-and-empty-files-from-the-files-tree). Next: draft and schedule future implementation; preserve existing paths on collisions and failures. |
-| BL-D24 | Unassigned; Codex records scope | Backlog; no release assigned | Owner request, 7 December 2026: **Copy** a file/folder in one project, switch projects and **Paste** into the destination folder in its Files tree. [Scope and proposed acceptance](backlog.md#bl-d24--copy-files-and-folders-between-projects). Next: specify copy retention, recursive folders, collisions and errors; schedule future implementation. |
+| BL-D23 | Codex | Implemented in unpublished 1.5.0 candidate; release gates open | WM-02; installed file-operation checks on both displays. [Exact candidate and remaining gates](plan/workspace-readability-candidate-review.md). |
+| BL-D24 | Codex | Implemented in unpublished 1.5.0 candidate; release gates open | WM-03; installed cross-project copy checks on both displays. [Exact candidate and remaining gates](plan/workspace-readability-candidate-review.md). |
+| BL-D25 | Codex | Implemented in unpublished 1.5.0 candidate; release gates open | WM-04; installed monitoring/status checks on both displays. [Exact candidate and remaining gates](plan/workspace-readability-candidate-review.md). |
+| BL-D26 | Codex | Implemented in unpublished 1.5.0 candidate; release gates open | WM-05; installed numeric sorting checks on both displays. [Exact candidate and remaining gates](plan/workspace-readability-candidate-review.md). |
+| BL-D27 | Codex | Implemented in unpublished 1.5.0 candidate; release gates open | WM-06; installed explicit alphabetical/manual mode checks. [Exact candidate and remaining gates](plan/workspace-readability-candidate-review.md). |
+| BL-D28 | Codex | Implemented in unpublished 1.5.0 candidate; release gates open | WM-06; installed native drag/menu and persistence checks. [Exact candidate and remaining gates](plan/workspace-readability-candidate-review.md). |
+| BL-D29 | Codex | Implemented in unpublished 1.5.0 candidate; release gates open | WM-01; installed dedicated-server management checks. [Exact candidate and remaining gates](plan/workspace-readability-candidate-review.md). |
+| BL-D30 | Codex | Implemented in unpublished 1.5.0 candidate; release gates open | WM-07; installed recovery/fresh-start/history checks. [Exact candidate and remaining gates](plan/workspace-readability-candidate-review.md). |
+| BL-D31 | Codex | Implemented in unpublished 1.5.0 candidate; release gates open | WM-08; installed native chosen-path session-file checks. [Exact candidate and remaining gates](plan/workspace-readability-candidate-review.md). |
+| BL-D32 | Codex | Implemented in unpublished 1.5.0 candidate; release gates open | WM-09; installed named-event and diagnostics checks. [Exact candidate and remaining gates](plan/workspace-readability-candidate-review.md). |
+
+### Existing BL-D17: owner-requested recheck, 8 December 2026
+
+Tab reordering remains delivered. The current installed historical workflow
+rechecks native terminal/file drags, active tab, restart and named-layout order
+on X11/native Wayland with the original panes preserved through rollback.
+[Methods and limits](plan/workspace-readability-candidate-review.md). [Follow-up scope and current source references](backlog.md#bl-d17-follow-up--recheck-tab-dragging-inside-a-project).
+
+### Standalone approved interface readability
+
+Codex implements the approved revision-2 design under specification 020 separately
+from the workspace features: blue headings, teal labels, semibold values,
+selection/focus/backdrop handling and **+ in [project]**. Installed native checks
+are recorded in the candidate review. The owner's structured reading trial and
+independent/release approval remain open. No VTE, terminal ANSI/font or viewer
+content styling is included in this task.

@@ -94,7 +94,8 @@ def test_partial_source_preserves_identity_baseline_and_no_absence_events(proc, 
     response[:] = [(Pane("aterm_t_a", "%1", 7, 3, 0),), True]
     write_process(proc, 7, start=100)
     sampler.sample(None, {}, 0)
-    assert sampler.event_count == count + 1
+    # WM-09 records the previous identity's disappearance and the new detection.
+    assert sampler.event_count == count + 2
 
 
 def test_process_baseline_and_event_ring_stay_bounded(proc, monkeypatch):

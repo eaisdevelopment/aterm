@@ -31,6 +31,7 @@ def _require_identifier(value: str, what: str) -> None:
 MAX_DISPLAY_NAME = 200
 MAX_PATH_LENGTH = 4096
 MAX_OUTSIDE_LAYOUT = 256
+PROJECT_ORDER_MODES = ("alphabetical", "manual")
 
 
 def _require_display_name(value: str, what: str) -> None:
@@ -166,6 +167,11 @@ class AppState:
     groups: list[Group] = field(default_factory=list)
     selected_project_id: str | None = None
     outside_layout: list[OutsideTerminal] = field(default_factory=list)
+    project_order: str = "alphabetical"
+
+    def __post_init__(self) -> None:
+        if self.project_order not in PROJECT_ORDER_MODES:
+            raise ValueError("project_order must be alphabetical or manual")
 
 
 def iter_projects(state: AppState):
@@ -173,8 +179,12 @@ def iter_projects(state: AppState):
         yield from group.projects
 
 
-def projects_in_display_order(group: Group) -> list[Project]:
-    """Sort the group's project names for display without changing its layout."""
+def projects_in_display_order(group: Group, mode: str = "alphabetical") -> list[Project]:
+    """Alphabetical display never mutates the group's durable manual order."""
+    if mode == "manual":
+        return list(group.projects)
+    if mode != "alphabetical":
+        raise ValueError("project_order must be alphabetical or manual")
     return sorted(group.projects, key=lambda project: project.name.casefold())
 
 
@@ -288,6 +298,24 @@ def move_project(state: AppState, project_id: str, target_group_id: str) -> None
         raise KeyError(f"unknown group: {target_group_id}")
     source_group.projects.remove(project)
     target_group.projects.append(project)
+
+
+def place_project(state: AppState, project_id: str, target_id: str, *, before: bool) -> bool:
+    """Reposition stable identities within one group, refusing cross-group drops."""
+    if project_id == target_id or state.project_order != "manual":
+        return False
+    for group in state.groups:
+        by_id = {project.id: project for project in group.projects}
+        if project_id not in by_id or target_id not in by_id:
+            continue
+        ordered = [project for project in group.projects if project.id != project_id]
+        index = next(i for i, project in enumerate(ordered) if project.id == target_id)
+        ordered.insert(index + (not before), by_id[project_id])
+        if ordered == group.projects:
+            return False
+        group.projects[:] = ordered
+        return True
+    return False
 
 
 def remove_project(state: AppState, project_id: str) -> Project | None:

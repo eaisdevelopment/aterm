@@ -105,6 +105,7 @@ class TerminalClipboard:
         self.copy_item: Gtk.MenuItem | None = None
         self.menu: Gtk.Menu | None = self._build_menu()
         self.vte.set_context_menu(self.menu)
+        self.menu.connect("show", self._style_menu)
 
     def _build_menu(self) -> Gtk.Menu:
         menu = Gtk.Menu()
@@ -118,6 +119,11 @@ class TerminalClipboard:
         menu.show_all()
         self.copy_item = copy_item
         return menu
+
+    def _style_menu(self, menu: Gtk.Menu) -> None:
+        from aterm.ui_style import style_menu
+        if isinstance(self.vte, Gtk.Widget):
+            style_menu(menu, self.vte)
 
     def copy_selection(self) -> bool:
         """Copy only when a selection exists; never clear the clipboard."""
@@ -548,6 +554,12 @@ class TerminalTab:
         self._remove_vte()
         self._create_vte()
         self.attach()
+
+    def detach(self, on_reattach: Callable[[], object]) -> None:
+        """Destroy only this VTE attachment, retaining the tab and running session."""
+        self._remove_vte()
+        self._attached = False
+        self.show_detached(on_reattach)
 
     def _on_spawned(self, widget, pid, error, user_data) -> None:
         if self._tearing_down or widget is not self._vte:

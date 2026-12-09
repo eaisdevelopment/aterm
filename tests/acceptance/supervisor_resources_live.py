@@ -89,7 +89,8 @@ def stage(root: Path, output: Path, reopen: bool) -> int:
                 keyboard_focus_preserved=True, project_switch_preserved=True,
                 panel_height=total_height, supervisor_height=top_height,
                 process_rows=len(app.resources.model), host=app.resources.host.get_text(),
-                freshness=app.resources.freshness.get_text(), events=list(sample.events),
+                freshness=app.resources.freshness.get_text(),
+                events=[event.text(diagnostic=True) for event in sample.events],
                 project_indicator=app.navigator._resource_badges.get("p_probe"),
             )
             if os.environ.get("GDK_BACKEND") == "x11":

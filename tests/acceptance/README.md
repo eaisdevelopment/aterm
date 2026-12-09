@@ -31,7 +31,9 @@ Clean up an isolated run **with the same `TMUX_TMPDIR` set**:
 tmux -L aterm kill-server
 ```
 
-ATerm itself never runs `kill-server`; this is test-only cleanup.
+Ordinary Quit never stops the tmux server. The explicit, confirmed advanced
+Management actions can stop ATerm's dedicated server; keep those destructive
+checks inside the same private fixture. The command above is test cleanup.
 
 ### Process containment for acceptance
 

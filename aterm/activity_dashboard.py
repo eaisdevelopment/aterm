@@ -7,6 +7,7 @@ from collections.abc import Callable, Sequence
 from gi.repository import Gtk, Pango
 
 from aterm.activity import ActivityRow, ActivityStatus, elapsed_text
+from aterm.ui_style import role, semantic_markup, style_dialog
 
 
 def activity_markup(status: ActivityStatus) -> str:
@@ -42,6 +43,7 @@ class ActivityDashboard(Gtk.Dialog):
         self._store = Gtk.ListStore(str, str, str, str, str, str, str)
         self._rows: dict[str, Gtk.TreeIter] = {}
         self._view = Gtk.TreeView(model=self._store)
+        role(self._view, "list")
         self._view.set_activate_on_single_click(True)
         self._view.get_accessible().set_name("Monitored terminals")
         self._view.connect("row-activated", self._activate_row)
@@ -56,6 +58,8 @@ class ActivityDashboard(Gtk.Dialog):
         for index, (title, attribute) in enumerate(columns, start=2):
             renderer = Gtk.CellRendererText(ellipsize=Pango.EllipsizeMode.END)
             column = Gtk.TreeViewColumn(title, renderer, **{attribute: index})
+            if title == "Activity":
+                column.set_cell_data_func(renderer, self._render_activity)
             column.set_resizable(True)
             column.set_expand(title in {"Project", "Terminal"})
             self._view.append_column(column)
@@ -67,6 +71,10 @@ class ActivityDashboard(Gtk.Dialog):
         self._empty.set_margin_top(10)
         self._empty.set_margin_bottom(10)
         self.get_content_area().pack_start(self._empty, False, False, 0)
+        style_dialog(self)
+
+    def _render_activity(self, _column, renderer, model, row, _data) -> None:
+        renderer.set_property("markup", semantic_markup(self._view, model.get_value(row, 4)))
 
     def show_rows(self, rows: Sequence[ActivityRow]) -> None:
         """Update cells in place and reorder the existing rows by identity."""

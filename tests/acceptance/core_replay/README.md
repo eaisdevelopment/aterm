@@ -12,8 +12,11 @@ the adaptations, and records their new hashes. Agent probes are omitted.
 /usr/bin/python3 tests/acceptance/core_replay/replay.py plan
 ```
 
-It enumerates exactly 74 inherited plus 12 newer IDs per display, all 172 pairs,
-36 jobs per display, and conditions which this checkpoint cannot satisfy.
+It enumerates exactly 74 inherited, 12 newer and 12 workspace/readability IDs
+per display, all 196 pairs, 36 runnable/conditional jobs per display, and
+conditions which this checkpoint cannot satisfy. The twelve workspace/readability
+rows remain Not run here: retained core jobs do not establish their separate
+exact-candidate feature, installed-app or owner-reading evidence.
 Preparing files or passing the pure tests supplies no application acceptance.
 
 ## External fixture prerequisites
@@ -38,6 +41,66 @@ path. Keyboard injection uses wtype; pointer gestures use XTEST into that
 private compositor. These are synthetic native display-path events, not
 physical input. Controlled clock/state hooks and direct GTK calls in specific
 retained scripts remain supporting methods, as disclosed in the matrix.
+
+The retained workspace restart predates WM-07's startup recovery choice. Its
+adapter explicitly answers only the actual mapped "Recover last workspace?"
+dialog with Restore Latest through Gtk.Dialog.response, then retains all layout,
+navigator and ordinary-session identity assertions. This setup is logged as
+fixture.restore-latest.api; it is not native D30 acceptance. Normal entry-point
+launches, corrupt-config recovery and other dialogs are not intercepted. The
+separate workspace recovery native probe remains required for 019/WM-07.
+
+The retained lifecycle child restarts likewise answer that exact dialog through
+fixture API. They choose Keep Saved Workspace when available, otherwise Restore
+Latest when config and backup agree. A SIGKILL can follow durable config before
+its automatic backup: restoring an older snapshot would invalidate the original
+persisted-created-pane crash scenario. The existing crash, original identity,
+input-after-restart, and no-recreation assertions remain unchanged. This setup
+is logged as fixture.keep-saved-workspace.api, with its actual response value.
+
+The activity component's restart has an explicit --restore-workspace-fixture
+option for the same setup. Only its retained restart driver supplies it; the
+exercise, normal launch and separate native recovery probe do not. Both retained
+copies of the verified lifecycle driver use the same lifecycle adapter.
+
+The retained wheel fixture targets the mapped VTE's actual center and waits for
+the native pointer to be inside its allocation before injecting its original
+wheel sequence. Each TUI target uses its own VTE. A window-fraction coordinate
+can land outside the terminal when native window sizes/sidebar allocations
+differ. Coalescing, actual mouse-report bytes, program/history behavior, pane
+identity and unintended-input assertions remain mandatory.
+
+Created-terminal ownership, ownership lifecycle and manual-mark restart
+adaptations use workspace_startup_fixture.activate_saved_workspace_fixture.
+Continuity's restart opts in with --saved-workspace-fixture. Only during those
+explicit activations does setup answer the exact WM-07 dialog (Keep Saved when
+available, otherwise Restore Latest). Its JSON is descriptive setup, not a
+passing recovery check: directly destroyed legacy GUI fixtures may not have
+finished a backup. All original persistence, input, identity and action checks
+remain. The timer is removed after activation and cannot answer later dialogs.
+Normal launch and the separate native WM-07 probe do not use this helper.
+
+The retained Files-menu adapter accounts for the explicit WM-02/03 addition:
+Copy on files, plus Paste/Add new folder/Add new file on directories, followed
+by a separator and the original five clipboard actions in their original order.
+Both groups and the total count are exact. All ten native clipboard-value,
+selection-preservation and no-open/expand checks remain. Presence of the new
+group does not establish creation/copy behavior; native WM-02/03 probes are
+separate requirements.
+
+The nested Sway baseline output explicitly uses 1600x1000, matching its private
+Xvfb host. Its default 1024x768 mode is not evidence of a roomy window. Before
+a continuity drag, both actual tab labels must be mapped; stale hidden-label
+coordinates can instead drag a pane splitter. Terminal-menu retains its original
+roomy/inactive-rename assertions and additionally checks a real 920px window
+(private output resize on Wayland), selected short/long-label controls/tooltip and
+same panes. Separate UI/D6 constrained/scaling evidence remains required.
+
+Continuity's explicit Restore Latest setup includes the project choice recorded
+before ordinary Quit. Its strict no-background-focus assertion compares against
+that independent fixture record. Keep Saved/no recovery retains None, and
+background tab loading cannot change either expected choice. No runtime app
+state is used to manufacture the expected restart selection.
 
 Supply a clean full-history candidate checkout owned/readable by UID 12345,
 with all schema tags at their pinned commits. Run these tools **from that exact
@@ -119,7 +182,7 @@ credentials, old HOME, tokens or automatic sign-in to make it runnable.
   --output /absolute/new/private/replay --gate
 ```
 
-This writes `candidate-matrix.json`, all 172 rows, and separate
+This writes `candidate-matrix.json`, all 196 rows, and separate
 `normal-launcher.json`. It verifies artifact/driver hashes, actual script
 headers, the matching real scope cleanup record, explicit per-row checks,
 targeted JUnit with no skips/failures, all 60 switcher targets, 10 file/folder
@@ -127,7 +190,7 @@ clipboard combinations and the full pinned historical schema rows. A failed
 or missing check cannot be replaced by a generic job exit 0. Old empty-scope
 text alone cannot satisfy the new cleanup receipt. Candidate/version changes,
 modified sources or modified logs are refused. Normal-launch is an additional
-gate prerequisite, separate from the 172 inherited IDs. `--gate` also invokes
+gate prerequisite, separate from the 196 required display rows. `--gate` also invokes
 the candidate's real summariser; any open row or missing/failed normal-launch
 returns nonzero. Without `--gate`, zero means an informational matrix was
 assembled without failed cases, **not** release acceptance. No final
@@ -143,3 +206,8 @@ pinned 1.0 rollback. The integration owner's separate 1.0/1.2 lifecycle and
 interrupted-install receipts can be integrated later under a new explicit
 policy; none is imported or relabelled here. The tools do not waive rows or
 accept historical release-specific exceptions.
+
+The 1.5.0 inventory adds 019/WM-01–WM-11 and 020/UI-01 without borrowing older
+core receipts. Record their separate native/installed-app and human evidence
+under the same exact-revision release gate. The catalogue leaves them Not run
+until that evidence is integrated; no successful retained job waives them.

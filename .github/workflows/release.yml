@@ -18,6 +18,14 @@ jobs:
           persist-credentials: false
       - name: Verify the exact tag and package the source
         run: bash scripts/ops/prepare-release.sh "$GITHUB_REF_NAME" "$RUNNER_TEMP/release-bundle"
+      - name: Build the pinned Debian package and checksum both downloads
+        run: |
+          set -euo pipefail
+          version=${GITHUB_REF_NAME#v}
+          python3 packaging/build-deb "$GITHUB_REF_NAME" "$(git rev-parse HEAD)" "$RUNNER_TEMP/release-bundle"
+          cd "$RUNNER_TEMP/release-bundle"
+          sha256sum "aterm-$version.tar.gz" "aterm_${version}_all.deb" > SHA256SUMS.new
+          mv SHA256SUMS.new SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: release-bundle
@@ -63,17 +71,18 @@ jobs:
           tag=$GITHUB_REF_NAME
           version=${tag#v}
           archive="aterm-$version.tar.gz"
+          package="aterm_${version}_all.deb"
           sha256sum -c SHA256SUMS
 
           existing=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,assets 2>/dev/null || true)
           if [[ -z "$existing" ]]; then
-            gh release create "$tag" "$archive" SHA256SUMS --repo "$GITHUB_REPOSITORY" \
+            gh release create "$tag" "$archive" "$package" SHA256SUMS --repo "$GITHUB_REPOSITORY" \
               --verify-tag --draft --title "ATerm $version" --notes-file release-notes.md
             exit 0
           fi
 
           comparison=$(mktemp -d)
-          for asset in "$archive" SHA256SUMS; do
+          for asset in "$archive" "$package" SHA256SUMS; do
             if jq -e --arg name "$asset" 'any(.assets[]; .name == $name)' <<<"$existing" >/dev/null; then
               gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir "$comparison"
               cmp "$asset" "$comparison/$asset"

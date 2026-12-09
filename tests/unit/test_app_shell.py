@@ -1,5 +1,6 @@
 import os
 import stat
+import time
 from concurrent.futures import Future
 
 import gi
@@ -12,6 +13,7 @@ import pytest
 from gi.repository import Gdk, Gio, GLib, Gtk
 
 from gui_helpers import build_test_window, wait_for_listed_file
+from tests.acceptance.workspace_recovery_choice import respond_to_workspace_recovery
 from display_marker import needs_display
 from test_updates import release_source  # noqa: F401 - synthetic release fixture
 
@@ -26,11 +28,66 @@ from aterm.app import (
 from aterm.config import load_config, save_config
 from aterm.model import AppState, Group, OutsideTerminal, Project, Terminal
 from aterm.sets import save_set
+from aterm.resource_monitor import LifecycleEvent, Process, Sample
 from aterm.viewer import ViewerTab
 
 
 pytestmark = needs_display
 
+
+
+def test_session_file_menu_round_trip_guards_dirty_viewers_and_restores_file_tabs(tmp_path, monkeypatch):
+    from aterm.workspace_document import decode_workspace
+    from aterm.workspace_backups import WorkspaceHistory
+    window_type = Gtk.ApplicationWindow
+    monkeypatch.setattr(Gtk, "ApplicationWindow", lambda *, application, **props: window_type(**props))
+    app = create_application()
+    app.config_path = tmp_path / 'settings' / 'config.json'
+    project = Project('p_session', 'Session project', str(tmp_path), [Terminal('t_session', 'Session')])
+    save_config(app.config_path, AppState([Group('g_session', 'Session group', [project])]))
+    path, exported = tmp_path / 'note.txt', tmp_path / 'chosen-workspace.json'
+    path.write_text('original\n')
+    app.do_activate()
+    try:
+        app.navigator.select_project(project.id)
+        app.viewers.open_file(str(path))
+        assert wait_until(lambda: app.workspace.tab_for_viewer(project.id, str(path)) is not None,
+                          iterate=iterate_gtk)
+        tab = app.workspace.tab_for_viewer(project.id, str(path))
+        tab.text_view.get_buffer().insert_at_cursor('unsaved\n')
+        assert tab.is_dirty()
+        menu = {item.get_label(): item for item in app.menu_bar.get_children()[0].get_submenu().get_children()}
+        assert {'Save Session As…', 'Load Session…'} <= menu.keys()
+        monkeypatch.setattr(dialogs, 'ask_session_path', lambda *_args, **_kwargs: str(exported))
+        monkeypatch.setattr(dialogs, 'confirm', lambda *_args: True)
+        menu['Save Session As…'].activate()
+        saved = decode_workspace(exported.read_bytes())
+        assert saved.layout.selected_project_id == project.id
+        assert ('file', str(path)) in saved.tabs[project.id]
+        assert b'unsaved' not in exported.read_bytes() and path.read_text() == 'original\n'
+        assert app.layout_editor.add_group('Later')
+        before = app.config_path.read_bytes()
+        monkeypatch.setattr(dialogs, 'ask_save_changes', lambda *_args: 'cancel')
+        menu['Load Session…'].activate()
+        assert app.config_path.read_bytes() == before and tab.is_dirty()
+        assert app.workspace.tab_for_viewer(project.id, str(path)) is tab
+        monkeypatch.setattr(dialogs, 'ask_save_changes', lambda *_args: 'discard')
+        menu['Load Session…'].activate()
+        assert [group.name for group in app.state.groups] == ['Session group']
+        assert app.state.selected_project_id == project.id and app.workspace.visible_project_id() == project.id
+        assert wait_until(lambda: (restored := app.workspace.tab_for_viewer(project.id, str(path))) is not None
+                          and restored is not tab, iterate=iterate_gtk)
+        assert app.workspace.tab_for_viewer(project.id, str(path)).text() == 'original\n'
+        assert path.read_text() == 'original\n'
+        history = WorkspaceHistory(app.config_path)
+        assert wait_until(lambda: history.inspect().latest is not None and
+                          len(decode_workspace(history.inspect().latest).layout.groups) == 1,
+                          iterate=iterate_gtk)
+        app.on_quit()
+        assert wait_until(lambda: app.window is None, iterate=iterate_gtk)
+    finally:
+        if app.window is not None:
+            app.window.destroy()
 
 
 def test_context_menu_renames_the_clicked_inactive_terminal(tmp_path, monkeypatch):
@@ -202,7 +259,7 @@ def test_invalid_config_dialog_lists_readable_copies_without_writing(tmp_path):
     app.do_activate()
 
     detail, links, restore_sensitive = seen[0]
-    assert f"{rolling}\nVersion 4 · Groups 1 · Projects 1 · Terminals 1 · Outside layout 1" in detail
+    assert f"{rolling}\nVersion 5 · Groups 1 · Projects 1 · Terminals 1 · Outside layout 1" in detail
     assert f"{pre_v2}\nVersion 1 · Groups 0 · Projects 0 · Terminals 0 · Outside layout 0" in detail
     assert str(invalid) not in detail
     assert str(pipe) not in detail
@@ -639,8 +696,11 @@ def test_each_left_pane_is_labelled():
     top_title = left.get_child1().get_children()[0]
     bottom_title = left.get_child2().get_children()[0]
 
-    assert isinstance(top_title, Gtk.Label)
-    assert top_title.get_text() == "PROJECTS"
+    assert isinstance(top_title, Gtk.MenuButton)
+    assert top_title.get_child().get_text() == "PROJECTS · A–Z ▾"
+    assert [item.get_label() for item in top_title.get_popup().get_children()] == [
+        "Alphabetical (A–Z)", "Manual order",
+    ]
     assert isinstance(bottom_title, Gtk.Label)
     assert bottom_title.get_text() == "FILES"
     window.destroy()
@@ -762,7 +822,8 @@ def test_normal_quit_restores_file_tabs_by_project(tmp_path, monkeypatch):
     def launch(config_path):
         app = create_application()
         app.config_path = config_path
-        app.do_activate()
+        with respond_to_workspace_recovery(Gtk.ResponseType.YES):
+            app.do_activate()
         return app
 
     config_path = tmp_path / "config.json"
@@ -806,7 +867,7 @@ def test_normal_quit_restores_file_tabs_by_project(tmp_path, monkeypatch):
                              for project in projects}
 
         assert wait_until(reopened_at_right_projects, timeout=3, iterate=iterate_gtk)
-        assert reopened.state.selected_project_id is None
+        assert reopened.state.selected_project_id == projects[-1].id
         remaining = reopened.workspace.tab_for_viewer(*expected[-1])
         assert remaining.text() == "note 1\n"
     finally:
@@ -913,7 +974,9 @@ def test_native_update_choices_preserve_focus_input_and_the_same_live_pane(
         monkeypatch.setenv("ATERM_DISABLE_UPDATE_CHECK", "1")
         again = create_application(live_server.tmux)
         again.config_path = config
-        again.do_activate()
+        with respond_to_workspace_recovery(Gtk.ResponseType.YES) as recovery_choices:
+            again.do_activate()
+        assert len(recovery_choices) == 1
         again.navigator.select_project(project.id)
         assert until(lambda: again.workspace.tab_for(project.id, terminal.id) is not None)
         new_tab = again.workspace.tab_for(project.id, terminal.id)
@@ -987,7 +1050,9 @@ def test_production_sidebar_is_visible_even_split_and_reversible(tmp_path):
         app.window.show_all()
         assert app.right_panel.get_visible()
         assert app.supervisor in app.right_panel.get_children()
-        assert app.resources.get_parent() in app.right_panel.get_children()
+        # D6 keeps enlarged readouts reachable through a vertical viewport.
+        assert app.resources.is_ancestor(app.right_panel)
+        assert isinstance(app.right_panel.get_child2(), Gtk.ScrolledWindow)
         assert app.right_panel.get_child1() is app.supervisor
         view = next(item for item in app.menu_bar.get_children() if item.get_label() == 'View')
         toggle = next(item for item in view.get_submenu().get_children()
@@ -1024,3 +1089,145 @@ def test_supervisor_ownership_cannot_be_recovered_as_a_duplicate_project_tab():
     app.resources.close()
     app.supervisor.close()
     app.work.close()
+
+
+def test_accepted_metadata_and_file_tabs_are_backed_up_without_manual_save(tmp_path, monkeypatch):
+    from aterm import app as application
+    from aterm.config import ConfigError
+    from aterm.workspace_backups import WorkspaceHistory
+    from aterm.workspace_document import decode_workspace
+    window_type = Gtk.ApplicationWindow
+    monkeypatch.setattr(Gtk, 'ApplicationWindow', lambda *, application, **kw: window_type(**kw))
+    project = Project('p_one', 'Project', str(tmp_path))
+    config = tmp_path / 'config.json'
+    save_config(config, AppState([Group('g_one', 'Work', [project])]))
+    file = tmp_path / 'note.txt'
+    file.write_text('private contents are not workspace metadata')
+    app = application.create_application()
+    app.config_path = config
+    app.do_activate()
+    history = WorkspaceHistory(config)
+    def latest():
+        raw = history.inspect().latest
+        return decode_workspace(raw) if raw is not None else None
+    def until(predicate):
+        return wait_until(predicate, timeout=5, iterate=iterate_gtk)
+    try:
+        assert until(lambda: latest() is not None)
+        assert app.layout_editor.add_group('Added without Save')
+        assert until(lambda: len(latest().layout.groups) == 2)
+        assert app.navigator.select_project(project.id)
+        app.viewers.open_file(str(file))
+        assert until(lambda: ('file', str(file)) in latest().tabs.get(project.id, ()))
+        assert b'private contents' not in history.inspect().latest
+        previous = history.inspect().latest
+        errors = []
+        original_save = application.save_config
+        def fail_save(*_args):
+            raise ConfigError(config, 'injected configuration failure')
+        monkeypatch.setattr(application, 'save_config', fail_save)
+        monkeypatch.setattr(application.dialogs, 'show_error', lambda *args: errors.append(args))
+        assert not app.layout_editor.add_group('Failed change')
+        assert [group.name for group in app.state.groups] == ['Work', 'Added without Save']
+        assert history.inspect().latest == previous and len(errors) == 1
+        monkeypatch.setattr(application, 'save_config', original_save)
+        app.on_quit()
+        assert until(lambda: app.window is None)
+        document = latest()
+        assert document.layout.selected_project_id == project.id
+        assert ('file', str(file)) in document.tabs[project.id]
+        assert file.read_text() == 'private contents are not workspace metadata'
+    finally:
+        if app.window is not None:
+            app.window.destroy()
+
+
+# Owner-requested responsive sidebar: use the existing full-application module.
+def mapped_window(width=1440, height=960, scale=100):
+    app = create_application('/usr/bin/tmux')
+    window = build_test_window(app)
+    window.resize(width, height)
+    window._aterm_chrome_style.set_text_scale(scale)
+    result = Future()
+    result.set_result(Sample(time.monotonic(), 12., (1., 2., 3.), 16 * 2**30, 8 * 2**30,
+        0, 0, tuple(Process(1234567 + n, 1, 1, 'Synthetic Worker', 128 * 2**20, 0, 12.,
+                           'p_one', 'Billing Worker / Tests') for n in range(20)), (), True, True,
+        tuple(LifecycleEvent('13:30', 'Billing Worker / Tests', 'terminal detected') for _ in range(3)), ''))
+    app.resources._finish(result)
+    window.show_all()
+    assert wait_until(lambda: window.get_mapped() and window.get_allocated_width() > 1,
+                      iterate=iterate_gtk)
+    return app, window
+
+
+@pytest.mark.parametrize('width,height,scale,font', [(1440, 960, 100, 'Sans 10'),
+    (1600, 1000, 125, 'Sans 10'), (1920, 1200, 200, 'Sans 10'),
+    (1100, 900, 200, 'Sans 12')])
+def test_sidebar_caps_width_and_stacks_complete_process_details(width, height, scale, font):
+    settings = Gtk.Settings.get_default()
+    previous_font = settings.get_property('gtk-font-name')
+    settings.set_property('gtk-font-name', font)
+    app, window = mapped_window(width, height, scale)
+    try:
+        scroll = app.resources._process_scroll
+        assert wait_until(lambda: scroll.get_hadjustment().get_upper()
+                          <= scroll.get_hadjustment().get_page_size() + 1, iterate=iterate_gtk), (
+            'Compact process details must fit without horizontal scrolling')
+        assert app.workspace_pane.get_allocated_width() >= 320
+        assert wait_until(lambda: app.right_panel.get_allocated_width()
+                          <= window.get_allocated_width() * 15 // 100, iterate=iterate_gtk)
+        assert app.resources._process_stack.get_visible_child_name() == 'compact'
+        view = app.resources
+        row = view.model.get_iter_first()
+        view._compact_column.cell_set_cell_data(view.model, row, False, False)
+        details = view._compact_cell.get_property('text')
+        assert all(str(value) in details for value in view.model[row])
+        assert wait_until(lambda: all(button.get_mapped() for button in view._compact_sort.values()),
+                          iterate=iterate_gtk)
+        for button in [app.supervisor.button, *view._compact_sort.values()]:
+            x, _y = button.translate_coordinates(app.right_panel, 0, 0)
+            assert x >= 0 and x + button.get_allocated_width() <= app.right_panel.get_allocated_width()
+        if window.get_display().__gtype__.name == 'GdkX11Display':
+            assert window.get_size() == (width, height)
+    finally:
+        window.destroy()
+        settings.set_property('gtk-font-name', previous_font)
+
+
+def test_sidebar_adapts_to_resize_and_text_size_without_moving_focus():
+    app, window = mapped_window()
+    try:
+        app.add_group_button.grab_focus()
+        initial_text = app.resources.preferred_column_widths()
+        window.resize(1800, 1100)
+        window._aterm_chrome_style.set_text_scale(175)
+        assert wait_until(lambda: app.resources.preferred_column_widths() != initial_text,
+                          iterate=iterate_gtk), 'Text-size changes must update the compact layout'
+        assert wait_until(lambda: app.right_panel.get_allocated_width()
+                          <= window.get_allocated_width() * 15 // 100, iterate=iterate_gtk)
+        assert window.get_focus() is app.add_group_button
+        scroll = app.resources._process_scroll
+        assert wait_until(lambda: scroll.get_hadjustment().get_upper()
+                          <= scroll.get_hadjustment().get_page_size() + 1, iterate=iterate_gtk)
+        assert window.get_focus() is app.add_group_button
+    finally:
+        window.destroy()
+
+
+def test_manual_divider_width_survives_a_resource_refresh():
+    app, window = mapped_window()
+    try:
+        split = app.right_panel.get_parent()
+        cap = window.get_allocated_width() * 15 // 100
+        assert wait_until(lambda: app.right_panel.get_allocated_width() <= cap, iterate=iterate_gtk)
+        split.set_position(split.get_position() - 120)  # Attempt to exceed the owner cap.
+        assert wait_until(lambda: app.right_panel.get_allocated_width() <= cap, iterate=iterate_gtk)
+        split.set_position(split.get_position() + 30)  # A narrower manual choice is retained.
+        assert wait_until(lambda: app.right_panel.get_allocated_width() <= cap - 25, iterate=iterate_gtk)
+        position = split.get_position()
+        app.resources._age()
+        window.queue_resize()
+        iterate_gtk()
+        assert split.get_position() == position
+    finally:
+        window.destroy()

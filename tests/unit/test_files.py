@@ -318,8 +318,11 @@ def test_right_click_copies_the_clicked_file_and_folder_without_opening(tmp_path
                 assert secondary_click(row)
                 menu = menus.pop()
                 items = menu.get_children()
-                assert [item.get_label() for item in items] == expected_labels
-                items[index].activate()
+                # WM-02/03 add explicit file operations before the path-copy section.
+                operations = (["Copy", "Paste", "Add new folder", "Add new file"]
+                              if clicked_path == directory else ["Copy"])
+                assert [item.get_label() for item in items] == operations + [""] + expected_labels
+                next(item for item in items if item.get_label() == expected_labels[index]).activate()
                 menu.destroy()
 
             assert not tree.view.row_expanded(row)

@@ -34,6 +34,12 @@ class FakeTab:
         self.status = "terminal"
         self.reattached += 1
 
+    def state(self):
+        return self.status
+
+    def detach(self, callback):
+        self.show_detached(callback)
+
 
 class AttachmentFixture:
     def __init__(self):

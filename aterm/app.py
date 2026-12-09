@@ -22,6 +22,8 @@ from gi.repository import Gdk, Gio, GLib, Gtk, Pango, Vte  # noqa: E402
 
 from aterm import __version__, dialogs  # noqa: E402
 from aterm import icons  # noqa: E402
+from aterm.management_actions import ManagementActions  # noqa: E402
+from aterm.tmux_preferences import creation_history_limit  # noqa: E402
 from aterm.accessibility import announce  # noqa: E402
 from aterm.activity_controller import ActivityController  # noqa: E402
 from aterm.all_terminals import AllTerminals  # noqa: E402
@@ -35,7 +37,10 @@ from aterm.config import (  # noqa: E402
 from aterm.deps import report_failures, run_checks  # noqa: E402
 from aterm.files import FileTree  # noqa: E402
 from aterm.layout_editor import LayoutEditor  # noqa: E402
+from aterm.interface_controls import InterfaceTextSize  # noqa: E402
+from aterm.interface_preferences import preferences_path  # noqa: E402
 from aterm.layouts_controller import LayoutsController  # noqa: E402
+from aterm.session_files_controller import SessionFilesController  # noqa: E402
 from aterm.marked import MarksController  # noqa: E402
 from aterm.model import (  # noqa: E402
     AppState,
@@ -81,6 +86,7 @@ from aterm.workspace import Workspace  # noqa: E402
 from aterm.workspace_state import (  # noqa: E402
     TabOrder, WorkspaceTabs, load_workspace_tabs, save_workspace_tabs, workspace_tabs_path,
 )
+from aterm.workspace_recovery import WorkspaceRecovery  # noqa: E402
 
 APP_ID = "io.github.aterm.Aterm"
 WINDOW_TITLE = "ATerm"
@@ -105,6 +111,7 @@ class AtermApplication(Gtk.Application):
         self.tmux_path = tmux_path
         self.sessions = SessionService()
         self.work = BackgroundWork(self.sessions.runner)
+        self.interface_text = InterfaceTextSize(preferences_path(self.config_path), self.work.submit_file)
         self._telemetry_publisher: RegistrationPublisher | None = None
         self._telemetry_heartbeat: int | None = None
         self._about_version: Future | None = None
@@ -112,11 +119,14 @@ class AtermApplication(Gtk.Application):
         self._restoring_order: WorkspaceTabs = {}
         self._workspace_started = False
         self.navigator = Navigator(
-            self.on_project_selected, on_show_grid=self.show_group_grid
+            self.on_project_selected, on_show_grid=self.show_group_grid,
+            on_set_order=lambda mode: self.layout_editor.set_project_order(mode),
+            on_place_project=lambda *args, **kwargs: self.layout_editor.place_project(*args, **kwargs),
         )
         self.workspace = Workspace(
             on_add_project=lambda: self.on_add_project(),
             on_tab_order_changed=self._on_tab_order_changed,
+            on_metadata_changed=lambda: self.workspace_recovery.capture(),
             on_tab_reveal=lambda: self.all_terminals.close(restore_focus=False),
         )
         self.all_terminals = AllTerminals(
@@ -139,7 +149,7 @@ class AtermApplication(Gtk.Application):
         )
         self.marks = MarksController(
             self._store, self.workspace, self.navigator,
-            persist=lambda state: save_config(self.config_path, state),
+            persist=self._persist_configuration,
             window=lambda: self.window,
             closing=lambda: self._closing,
             refresh_overview=self.overview.refresh,
@@ -158,7 +168,7 @@ class AtermApplication(Gtk.Application):
             self._store,
             self.workspace,
             self.viewers,
-            persist=lambda state: save_config(self.config_path, state),
+            persist=self._persist_configuration,
             window=lambda: self.window,
             closing=lambda: self._closing,
             submit=self.work.submit_file,
@@ -187,7 +197,7 @@ class AtermApplication(Gtk.Application):
         self.terminal_creation = TerminalCreation(
             self._store,
             self.sessions,
-            persist=lambda state: save_config(self.config_path, state),
+            persist=self._persist_configuration,
             tmux_path=lambda: self.tmux_path,
             submit=lambda *args: self.work.submit_session(*args),
             closing=lambda: self._closing,
@@ -198,11 +208,12 @@ class AtermApplication(Gtk.Application):
             refresh_layout=self._refresh_after_creation,
             sync_control=self._sync_add_terminal_button,
             focus_epoch=lambda: self.workspace.focus_epoch,
+            history_limit=lambda: creation_history_limit(self.config_path),
         )
         self.terminal_close = TerminalClose(
             self._store,
             self.workspace,
-            persist=lambda state: save_config(self.config_path, state),
+            persist=self._persist_configuration,
             window=lambda: self.window,
             tmux_path=lambda: self.tmux_path,
             closing=lambda: self._closing,
@@ -214,7 +225,7 @@ class AtermApplication(Gtk.Application):
         self.bulk_session_close = BulkSessionClose(
             self._store,
             self.sessions,
-            persist=lambda state: save_config(self.config_path, state),
+            persist=self._persist_configuration,
             window=lambda: self.window,
             tmux_path=lambda: self.tmux_path,
             creation_busy=lambda: self.terminal_creation.busy,
@@ -237,6 +248,7 @@ class AtermApplication(Gtk.Application):
             begin=self._begin_lifecycle,
             attach=lambda project, terminal: self.attachment.attach(project, terminal),
             add_project=lambda: self.on_add_project(),
+            persist=self._persist_configuration,
         )
         self.reconciliation = SessionReconciliation(
             self._store,
@@ -266,6 +278,7 @@ class AtermApplication(Gtk.Application):
             submit=lambda *args: self.work.submit_session(*args),
             tmux_path=lambda: self.tmux_path,
             install_layout=self._install_saved_layout,
+            persist=self._persist_configuration,
         )
         self.file_tree = FileTree(
             self.viewers.open_file, submit=self.work.file_runner.submit_callable
@@ -287,14 +300,94 @@ class AtermApplication(Gtk.Application):
         )
         self.right_panel: Gtk.Paned | None = None
         self.supervisor = SupervisorPanel(
-            self._store, lambda state: save_config(self.config_path, state),
+            self._store, self._persist_configuration,
             self.work.submit_session, lambda: self.tmux_path, lambda: self._closing,
             history_submit=self.runner.submit,
+            history_limit=lambda: creation_history_limit(self.config_path),
         )
         self.resources = ResourceView(
             self.work.submit_file, lambda: self.tmux_path, self._resource_owners,
             self.navigator.set_resource_badges,
         )
+        self.management_window = None
+        self._backup_bar = None
+        self.workspace_recovery = WorkspaceRecovery(
+            self._store, config_path=lambda: self.config_path,
+            state_tabs=self._snapshot_workspace_tabs, window=lambda: self.window,
+            submit_file=self.work.submit_file, submit_session=self.work.submit_session,
+            tmux_path=lambda: self.tmux_path, notice=self._workspace_backup_notice,
+        )
+        self.session_files = SessionFilesController(
+            self._store, self.workspace, self.viewers,
+            config_path=lambda: self.config_path, window=lambda: self.window,
+            closing=lambda: self._closing, begin=self._begin_lifecycle,
+            submit_file=self.work.submit_file, inspect_sessions=self.workspace_recovery.inspect_sessions,
+            state_tabs=self._snapshot_workspace_tabs, persist=self._persist_configuration,
+            install=self._install_session_document, notice=self.show_info_bar,
+        )
+        self.management_actions = ManagementActions(
+            self._store, self.workspace, attachment=self.attachment,
+            close_terminal=self.terminal_close.start, config_path=lambda: self.config_path,
+            owners=lambda: {name: label for name, (_, label) in self._resource_owners().items()},
+            begin=self._begin_lifecycle, closing=lambda: self._closing,
+            submit_file=self.work.submit_file, submit_session=self.work.submit_session,
+            tmux_path=lambda: self.tmux_path, after_server=self._after_managed_server,
+        )
+
+    def _persist_configuration(self, state: AppState) -> None:
+        """Notify backup storage only after the configuration write succeeds."""
+        save_config(self.config_path, state)
+        self.workspace_recovery.capture(state)
+
+    def _workspace_backup_notice(self, detail: str | None) -> None:
+        if detail is None:
+            if self._backup_bar is not None and self.info_bar is self._backup_bar:
+                self.info_bar.destroy()
+                self.info_bar = None
+            self._backup_bar = None
+        elif self.window is not None and not self._closing:
+            self.show_info_bar(f"Automatic workspace backup failed: {detail}",
+                               on_retry=lambda: self.workspace_recovery.capture(force=True))
+            self._backup_bar = self.info_bar
+
+    def show_management(self) -> None:
+        """Open management on demand; startup never enumerates extra sessions."""
+        if self.window is None or self._closing:
+            return
+        if self.management_window is None:
+            from aterm.management_view import ManagementWindow
+            dialog = ManagementWindow(
+                self.window, submit=self.work.submit_session,
+                tmux_path=lambda: self.tmux_path,
+                owners=lambda: {name: label for name, (_, label) in self._resource_owners().items()},
+                generation=lambda: self._store.generation,
+                open_terminal=self._open_managed_terminal,
+                recover=self.show_terminal_recovery,
+                events=lambda: tuple(self.resources._sampler.events),
+                actions=self.management_actions,
+            )
+            self.management_window = dialog
+            dialog.connect("destroy", lambda *_: setattr(self, "management_window", None))
+            dialog.show_all()
+        self.management_window.present()
+
+    def _open_managed_terminal(self, session_name: str) -> None:
+        for project in iter_projects(self.state):
+            for terminal in project.terminals:
+                if terminal.session_name == session_name:
+                    self.navigator.select_project(project.id)
+                    self.workspace.show_terminal(project.id, terminal.id)
+                    return
+        self.show_terminal_recovery()
+
+    def _after_managed_server(self) -> None:
+        """Re-observe old tabs and ownership after the explicit server action finishes."""
+        for project in iter_projects(self.state):
+            for terminal in project.terminals:
+                tab = self.workspace.tab_for(project.id, terminal.id)
+                if tab is not None:
+                    self.attachment.check(terminal.id, tab)
+        self.reconciliation.start()
 
     def _resource_owners(self) -> dict[str, tuple[str, str]]:
         """Copy current layout labels for a read-only worker's attribution."""
@@ -342,6 +435,17 @@ class AtermApplication(Gtk.Application):
             self.window = build_window(self)
             self.window.connect("destroy", self._on_window_destroyed)
             WindowGeometryTracker(self.window, self.config_path)
+            self.interface_text.start()
+            self.window.show_all()
+            self.window.set_sensitive(False)
+            document = self.workspace_recovery.prepare_startup()
+            if document is None or self.window is None:
+                if self.window is not None:
+                    self.window.destroy()
+                self.quit()
+                return
+            self.state = document.layout
+            self.window.set_sensitive(True)
             self.navigator.load(self.state)
             self.activity.refresh()
             self.reconciliation.start()
@@ -349,7 +453,8 @@ class AtermApplication(Gtk.Application):
             GLib.idle_add(self.resources.start)
             GLib.idle_add(self.supervisor.restore)
             self._start_telemetry_registration()
-            self._restore_open_files()
+            self._restore_open_files(document.tabs)
+            self.workspace_recovery.start()
             GLib.idle_add(self.updates.start)
         self.window.present()
 
@@ -371,9 +476,10 @@ class AtermApplication(Gtk.Application):
 
         self._telemetry_heartbeat = GLib.timeout_add_seconds(5, heartbeat)
 
-    def _restore_open_files(self) -> None:
+    def _restore_open_files(self, saved: WorkspaceTabs | None = None) -> None:
         self._workspace_started = True
-        saved = load_workspace_tabs(workspace_tabs_path(self.config_path))
+        if saved is None:
+            saved = load_workspace_tabs(workspace_tabs_path(self.config_path))
         for project in iter_projects(self.state):
             order = saved.get(project.id, [])
             if not order:
@@ -443,6 +549,7 @@ class AtermApplication(Gtk.Application):
     def _close_with_workspace_snapshot(self) -> None:
         if self.window is None or self._closing:
             return
+        self.workspace_recovery.capture()
         self._closing = True
         if not self._workspace_started:
             self._destroy_for_quit()
@@ -463,8 +570,15 @@ class AtermApplication(Gtk.Application):
                     self._closing = False
                     self.window.set_sensitive(True)
                     return GLib.SOURCE_REMOVE
-            self._destroy_for_quit()
+            self.workspace_recovery.flush(self._finish_workspace_backup_close)
         return GLib.SOURCE_REMOVE
+
+    def _finish_workspace_backup_close(self, error: str | None) -> None:
+        if self.window is None:
+            return
+        if error is not None:
+            dialogs.show_error(self.window, "Could not update the workspace backup", error)
+        self._destroy_for_quit()
 
     def _destroy_for_quit(self) -> None:
         if self.restart_target is not None:
@@ -485,6 +599,7 @@ class AtermApplication(Gtk.Application):
 
     def _on_window_destroyed(self, *_args) -> None:
         self._closing = True
+        self.workspace_recovery.close()
         self.resources.close()
         self.supervisor.close()
         self.updates.close()
@@ -564,6 +679,8 @@ class AtermApplication(Gtk.Application):
         button.set_sensitive(True)
         button.set_label(f"+ in {project.name}")
         if isinstance(label := button.get_child(), Gtk.Label):
+            from aterm.ui_style import role
+            role(label, "value")
             label.set_ellipsize(Pango.EllipsizeMode.END)
         self._set_add_terminal_tooltip(f"New terminal in {project.name}")
 
@@ -574,6 +691,7 @@ class AtermApplication(Gtk.Application):
         # Showing a project leaves the grid on its own: the workspace restores
         # the terminals it was holding (UX-01).
         self.state.selected_project_id = project_id
+        self.workspace_recovery.capture()
         self.overview.refresh()
         self._sync_add_terminal_button()
         if self.refresh_files_button is not None:
@@ -646,21 +764,29 @@ class AtermApplication(Gtk.Application):
         )
         menu.append(slave_driver)
         menu.append(self.marks.create_mark_item(terminal_id, live[1].marked))
+        from aterm.ui_style import style_menu
+        style_menu(menu, self.window)
         menu.show_all()
         menu.popup_at_pointer(event)
 
-    def _install_saved_layout(self, state: AppState) -> None:
+    def _install_saved_layout(self, state: AppState, *, selected_project_id: str | None = None) -> None:
         """Apply the saved state and reconcile its existing tmux sessions."""
         self.all_terminals.close(restore_focus=False)
         self.activity.reset_layout()
         self.state = state
-        self.state.selected_project_id = None
+        self.state.selected_project_id = selected_project_id
         self.navigator.load(self.state, preserve_selection=False)
         self.activity.refresh()
-        self.on_project_selected(None)
+        self.on_project_selected(selected_project_id)
         # Reconciliation attaches live sessions and marks missing ones ended.
         # It never creates a replacement session.
         self.reconciliation.start()
+
+    def _install_session_document(self, document) -> None:
+        """Install only a validated, durably persisted document after the dirty guard."""
+        self._install_saved_layout(document.layout, selected_project_id=document.layout.selected_project_id)
+        self._restore_open_files(document.tabs)
+        self.workspace_recovery.capture()
 
     def _bump_generation(self) -> None:
         """Invalidate every completion that belongs to the previous world."""
@@ -734,6 +860,8 @@ class AtermApplication(Gtk.Application):
 
         bar.connect("response", respond)
         self.workspace_pane.pack_start(bar, False, False, 0)
+        from aterm.ui_style import style_notice
+        style_notice(bar)
         self.workspace_pane.reorder_child(bar, 0)
         bar.show_all()
         self.info_bar = bar
@@ -841,6 +969,7 @@ class AtermApplication(Gtk.Application):
                 self.workspace.enter_grid(grid_group)
                 self.overview.refresh()
                 self.activity.refresh()
+                self.workspace_recovery.capture()
                 return
             self.workspace.exit_grid()
         target = (
@@ -857,6 +986,7 @@ class AtermApplication(Gtk.Application):
             self.overview.refresh()
         self._sync_add_terminal_button()
         self.activity.refresh()
+        self.workspace_recovery.capture()
 
     def _prompt_rename_group(self, group_id: str) -> None:
         group = find_group(self.state, group_id)
@@ -940,10 +1070,12 @@ class AtermApplication(Gtk.Application):
                 "Move or remove its projects first." if group.projects else None,
             )
             add(
-                "Move Group Up", lambda: self.layout_editor.move_group(node_id, -1)
+                "Move Group Up", lambda: self.layout_editor.move_group(node_id, -1),
+                "First group." if self.state.groups[0].id == node_id else None,
             )
             add(
-                "Move Group Down", lambda: self.layout_editor.move_group(node_id, 1)
+                "Move Group Down", lambda: self.layout_editor.move_group(node_id, 1),
+                "Last group." if self.state.groups[-1].id == node_id else None,
             )
             add(
                 "Add Project Here",
@@ -958,9 +1090,19 @@ class AtermApplication(Gtk.Application):
                 "Rename Project",
                 lambda: self._prompt_rename_project(node_id),
             )
-            alphabetical = "Projects are sorted alphabetically in this pane."
-            add("Move Up", lambda: self.layout_editor.move_project(node_id, -1), alphabetical)
-            add("Move Down", lambda: self.layout_editor.move_project(node_id, 1), alphabetical)
+            group = None
+            for candidate_group in self.state.groups:
+                if any(candidate.id == node_id for candidate in candidate_group.projects):
+                    group = candidate_group
+                    break
+            if group is None:
+                return
+            alphabetical = ("Choose Manual order from the Projects heading."
+                            if self.state.project_order == "alphabetical" else None)
+            add("Move Up", lambda: self.layout_editor.move_project(node_id, -1),
+                alphabetical or ("First project." if group.projects[0].id == node_id else None))
+            add("Move Down", lambda: self.layout_editor.move_project(node_id, 1),
+                alphabetical or ("Last project." if group.projects[-1].id == node_id else None))
 
             current_group = None
             for group in self.state.groups:
@@ -995,6 +1137,8 @@ class AtermApplication(Gtk.Application):
 
         menu.attach_to_widget(self.navigator.view, None)
         menu.connect("selection-done", lambda widget: widget.destroy())
+        from aterm.ui_style import style_menu
+        style_menu(menu, self.window)
         menu.show_all()
         if row is None:
             menu.popup_at_pointer(event)
@@ -1064,7 +1208,8 @@ class AtermApplication(Gtk.Application):
             lambda completed: GLib.idle_add(show_version, completed)
         )
         try:
-            dialog.run()
+            from aterm.ui_style import run_dialog
+            run_dialog(dialog)
         finally:
             dialog_open = False
             dialog.destroy()
@@ -1160,9 +1305,14 @@ def _section_title(text: str) -> Gtk.Label:
     label = Gtk.Label()
     label.set_markup(f"<b>{GLib.markup_escape_text(text)}</b>")
     label.set_xalign(0.0)
+    label.set_line_wrap(True)
+    label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+    label.set_width_chars(1)
     label.set_margin_start(8)
     label.set_margin_top(6)
     label.set_margin_bottom(2)
+    from aterm.ui_style import role
+    role(label, "heading")
     return label
 
 
@@ -1191,6 +1341,10 @@ def build_menu_bar(app: AtermApplication) -> Gtk.MenuBar:
     file_item = Gtk.MenuItem(label="File")
     file_menu = Gtk.Menu()
     file_item.set_submenu(file_menu)
+
+    file_menu.append(item("Save Session As…", app.session_files.request_save))
+    file_menu.append(item("Load Session…", app.session_files.request_load))
+    file_menu.append(Gtk.SeparatorMenuItem())
 
     save_item = item("Save Layout As…", app.layouts.request_save)
     file_menu.append(save_item)
@@ -1277,7 +1431,15 @@ def build_menu_bar(app: AtermApplication) -> Gtk.MenuBar:
     view_menu.append(item("Recover Terminals", app.show_terminal_recovery))
     view_menu.append(item("Marked Terminals", app.marks.show))
     view_menu.append(app.marks.create_jump_item())
+    view_menu.append(Gtk.SeparatorMenuItem())
+    view_menu.append(app.interface_text.menu_item)
     bar.append(view_item)
+
+    management_item = Gtk.MenuItem(label="Management")
+    management_menu = Gtk.Menu()
+    management_item.set_submenu(management_menu)
+    management_menu.append(item("tmux & Sessions…", app.show_management))
+    bar.append(management_item)
 
     help_item = Gtk.MenuItem(label="Help")
     help_menu = Gtk.Menu()
@@ -1317,30 +1479,22 @@ def build_window(app: AtermApplication) -> Gtk.ApplicationWindow:
     window.connect("key-press-event", _route_terminal_f10)
 
     navigator_pane = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-    navigator_pane.set_size_request(-1, 220)
-    navigator_title = _section_title("PROJECTS")
-    focused_title = "<b>PROJECTS</b> · Keyboard focus"
-    plain_title = navigator_title.get_label()
-    navigator_title.set_markup(focused_title)
-    navigator_title.show()
-    width, _ = navigator_title.get_preferred_width()
-    navigator_title.set_size_request(width, -1)
-    navigator_title.set_markup(plain_title)
-
-    def update_navigator_title(view, _property) -> None:
-        navigator_title.set_markup(focused_title if view.has_focus() else plain_title)
-
-    app.navigator.view.connect("notify::has-focus", update_navigator_title)
-    navigator_pane.pack_start(navigator_title, False, False, 0)
-    navigator_toolbar = Gtk.Box(
-        orientation=Gtk.Orientation.HORIZONTAL, spacing=4
-    )
+    # Wrapped toolbar buttons must not collapse the tree below its status and
+    # reorder columns; otherwise the drag handle lands outside the viewport.
+    navigator_pane.set_size_request(240, 220)
+    navigator_pane.pack_start(app.navigator.ordering.heading, False, False, 0)
+    navigator_toolbar = Gtk.FlowBox()
+    navigator_toolbar.set_selection_mode(Gtk.SelectionMode.NONE)
+    navigator_toolbar.set_min_children_per_line(1)
+    navigator_toolbar.set_max_children_per_line(2)
+    navigator_toolbar.set_column_spacing(4)
+    navigator_toolbar.set_row_spacing(4)
     app.add_group_button = Gtk.Button(label="Add Group")
     app.add_group_button.connect("clicked", lambda *_: app.on_add_group())
     app.add_project_button = Gtk.Button(label="Add Project")
     app.add_project_button.connect("clicked", lambda *_: app.on_add_project())
-    navigator_toolbar.pack_start(app.add_group_button, False, False, 0)
-    navigator_toolbar.pack_start(app.add_project_button, False, False, 0)
+    navigator_toolbar.add(app.add_group_button)
+    navigator_toolbar.add(app.add_project_button)
     # Saved sessions live in the File menu now, not as a toolbar button.
     navigator_pane.pack_start(navigator_toolbar, False, False, 0)
     navigator_pane.pack_start(app.navigator, True, True, 0)
@@ -1376,6 +1530,8 @@ def build_window(app: AtermApplication) -> Gtk.ApplicationWindow:
     app.workspace_pane = workspace_pane
     toolbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
     app.add_terminal_button = Gtk.Button(label="+")
+    from aterm.ui_style import role
+    role(app.add_terminal_button.get_child(), "value")
     app.add_terminal_button.set_sensitive(False)
     app.add_terminal_button.connect("clicked", lambda *_: app.on_add_terminal())
     # A tooltip on an insensitive GtkButton is not shown in GTK 3, and the
@@ -1389,18 +1545,21 @@ def build_window(app: AtermApplication) -> Gtk.ApplicationWindow:
     workspace_pane.pack_start(app.all_terminals, True, True, 0)
 
     app.right_panel = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL)
-    app.right_panel.pack1(app.supervisor, True, False)
+    app.right_panel.pack1(app.supervisor, True, True)
     resource_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
     resource_box.pack_start(_section_title("RESOURCES & EVENTS"), False, False, 0)
     resource_box.pack_start(app.resources, True, True, 0)
-    app.right_panel.pack2(resource_box, True, False)
-    app.right_panel.set_size_request(340, -1)
-    _split_evenly(app.right_panel)
+    resource_scroll = Gtk.ScrolledWindow()
+    resource_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+    resource_scroll.add(resource_box)
+    app.right_panel.pack2(resource_scroll, True, True)
     protect_panel_focus(window, app.right_panel, app.workspace)
 
     center_and_right = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
     center_and_right.pack1(workspace_pane, True, False)
-    center_and_right.pack2(app.right_panel, False, False)
+    center_and_right.pack2(app.right_panel, False, True)
+    from aterm.panel_layout import ResponsiveSidebar
+    app._sidebar_layout = ResponsiveSidebar(center_and_right, app.right_panel, resource_box, app.resources)
     outer = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
     outer.pack1(left, False, False)
     outer.pack2(center_and_right, True, True)
@@ -1413,6 +1572,9 @@ def build_window(app: AtermApplication) -> Gtk.ApplicationWindow:
     root.pack_start(update_area, False, False, 0)
     root.pack_start(outer, True, True, 0)
     window.add(root)
+    from aterm.ui_style import ChromeStyle
+    chrome = ChromeStyle(window)
+    app.interface_text.attach(window, chrome.set_text_scale)
     return window
 
 

@@ -206,29 +206,30 @@ def test_recording_docker_lifecycle_failures_and_exact_cleanup(ci, plan, tmp_pat
     assert "passed" not in result
     if mode in ("success", "gate-open"):
         assert result["execution_succeeded"] is True
-        assert result["evidence"]["matrix_rows"] == 172
-        assert result["evidence"]["row_results"]["not-run"] == 172
+        assert result["evidence"]["matrix_rows"] == 196
+        assert result["evidence"]["row_results"]["not-run"] == 196
     removals = [command for command in calls if command[1] == "rm"]
     assert removals == ([] if mode == "foreign-cleanup" else [["docker", "rm", "--force", CID]])
     assert not any("build" in command or "pull" in command or "--mount" in command for command in calls)
     if mode == "job-timeout":
         assert len(attempted) == 1 and len(assembly) == 1  # No nonce-unit reuse after an unsettled timeout.
-        assert len(json.loads((args.output / "container/replay/candidate-matrix.json").read_bytes())) == 172
+        assert len(json.loads((args.output / "container/replay/candidate-matrix.json").read_bytes())) == 196
     if mode == "unit-unsettled":
         assert len(attempted) == 1
 
 
-@pytest.mark.parametrize("change", ["wrong-version", "manual-pass", "scope-oom", "scope-unverified", "absent-unsettled", "changed-log", "api-mapping", "one-launcher"])
+@pytest.mark.parametrize("change", ["wrong-version", "manual-pass", "milestone-pass", "scope-oom", "scope-unverified", "absent-unsettled", "changed-log", "api-mapping", "one-launcher"])
 def test_outer_receipt_refusals_do_not_promote_partial_or_old_evidence(ci, plan, tmp_path, change):
     evidence(tmp_path, ci, plan, NONCE, [("x11", "normal-launch")])
     receipt_path = tmp_path / "receipts/x11/normal-launch/receipt.json"
     receipt = json.loads(receipt_path.read_bytes())
     if change == "wrong-version":
         receipt["version"] = "1.2.0"
-    elif change == "manual-pass":
+    elif change in ("manual-pass", "milestone-pass"):
         path = tmp_path / "candidate-matrix.json"
         values = json.loads(path.read_bytes())
-        next(value for value in values if value["id"] == "C-01")["result"] = "pass"
+        row_id = "C-01" if change == "manual-pass" else "019/WM-01"
+        next(value for value in values if value["id"] == row_id)["result"] = "pass"
         path.write_text(json.dumps(values))
     else:
         relative = receipt["driver_log"] if change.startswith("scope-") or change == "absent-unsettled" else "newer/x11-normal-launch.log"

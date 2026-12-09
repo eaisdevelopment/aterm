@@ -55,11 +55,22 @@ do not nest the older scope runner and assume its scope inherits service limits.
 After the release PR merges, complete the [release checklist](../../docs/release-checklist.md)
 and obtain owner approval. Run `release.sh X.Y.Z EVIDENCE.json CHECKLIST.md`.
 The tag workflow validates the version and changelog, runs the tests, smoke
-and mutation checks, and creates the draft with a source archive and
-`SHA256SUMS`. The command verifies the archive checksum, attaches the evidence,
+and mutation checks, and creates the draft with a source archive, pinned Debian
+package and `SHA256SUMS`. The command verifies both download checksums, attaches the evidence,
 and publishes the draft. The same command can resume an interrupted release
 on the same revision. If the tag workflow failed, resolve the failure and
 rerun it in GitHub Actions before retrying publication.
+
+If the owner explicitly directs publication with known unperformed acceptance
+rows, pass an additional `OWNER_DECISION.json` to `release.sh`. It must contain
+`format: 1`, the full exact `release` commit, `version`, the recorded
+`owner_decision`, and an explicit `exceptions` list of `{id, display, reason}`.
+Only existing required `not-run` rows at that exact revision/version can be
+excepted. Failed or stale evidence, missing rows, wildcard exceptions and
+duplicates remain refused. The report retains the original not-run results,
+names every exception, and the decision is attached to the release. Scripts
+must not invent owner approval. Without this optional file the strict release
+gate is unchanged.
 
 After the owner approves moving the rollback checkpoint, run
 `move-stable.sh X.Y.Z`. The [acceptance guide](../../tests/acceptance/README.md)

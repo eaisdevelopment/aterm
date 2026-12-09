@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import GLib, Gtk  # noqa: E402
+from gi.repository import GLib, Gtk, Pango  # noqa: E402
 
 from aterm.model import AppState, Project  # noqa: E402
 from aterm.sessions import create_named_session  # noqa: E402
@@ -53,26 +53,41 @@ class SupervisorPanel(Gtk.Box):
         self, store: StateStore, persist: Callable[[AppState], None],
         submit: Callable[..., None], tmux_path: Callable[[], str | None],
         closing: Callable[[], bool], history_submit: Callable[[list[str]], Future] | None = None,
+        history_limit: Callable[[], int | None] = lambda: None,
     ) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self._store, self._persist, self._submit = store, persist, submit
         self._tmux_path, self._closing = tmux_path, closing
         self._history_submit = history_submit
+        self._history_limit = history_limit
         self._busy = False
         self._closed = False
         self._tab: TerminalTab | None = None
         self.get_accessible().set_name("Supervisor terminal panel")
-        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        # Large chrome text must wrap these controls onto separate rows rather
+        # than force a minimum width beyond the compositor's allocation.
+        header = Gtk.FlowBox()
+        header.set_selection_mode(Gtk.SelectionMode.NONE)
+        header.set_min_children_per_line(1)
+        header.set_max_children_per_line(2)
+        header.set_column_spacing(4)
+        header.set_row_spacing(4)
         self.status = Gtk.Label(label="Supervisor", xalign=0)
-        header.pack_start(self.status, True, True, 4)
-        self.button = Gtk.Button(label="Start Supervisor")
+        from aterm.ui_style import role
+        role(self.status, "heading")
+        self.status.set_line_wrap(True)
+        self.status.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        self.status.set_width_chars(1)
+        header.add(self.status)
+        self.button = Gtk.Button()
+        self._set_button_label("Start Supervisor")
         self.button.connect("clicked", lambda *_: self.start())
         self.button.set_tooltip_text("Open or reconnect the Supervisor shell. Nothing is typed automatically.")
         self.status.set_tooltip_text(
             "An ordinary shell independent of the selected project. Quit keeps it running. "
             "Close All Sessions applies to the current layout; type exit here to end Supervisor."
         )
-        header.pack_end(self.button, False, False, 0)
+        header.add(self.button)
         self.pack_start(header, False, False, 0)
         self.content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.placeholder = Gtk.Label(label=(
@@ -80,10 +95,22 @@ class SupervisorPanel(Gtk.Box):
             "Its session stays running when ATerm closes."
         ))
         self.placeholder.set_line_wrap(True)
+        self.placeholder.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        self.placeholder.set_width_chars(1)
         self.placeholder.set_max_width_chars(42)
+        role(self.placeholder, "secondary")
         self.content.pack_start(self.placeholder, True, True, 0)
         self.pack_start(self.content, True, True, 0)
         self.connect("destroy", lambda *_: self.close())
+
+    def _set_button_label(self, text: str) -> None:
+        """Restore wrapping whenever GTK replaces the button's label child."""
+        self.button.set_label(text)
+        label = self.button.get_child()
+        label.set_line_wrap(True)
+        label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        label.set_width_chars(1)
+        label.set_max_width_chars(14)
 
     def restore(self) -> bool:
         if current_supervisor(self._store.layout) is not None and self._tab is None:
@@ -133,7 +160,7 @@ class SupervisorPanel(Gtk.Box):
                 self._release()
             elif existing_only:
                 self.status.set_text("Supervisor · ended")
-                self.button.set_label("Start Supervisor")
+                self._set_button_label("Start Supervisor")
                 self._release()
             else:
                 terminal = register_supervisor(self._store.layout, self._persist)
@@ -150,11 +177,13 @@ class SupervisorPanel(Gtk.Box):
             return
 
         def create() -> None:
+            limit = self._history_limit()
+            options = {"history_limit": limit} if limit is not None else {}
             plan = creation_plan(server_presence(path), systemd_run_available())
             create_named_session(
                 terminal.session_name, str(Path.home()),
                 create_session=lambda name, directory: run_metadata(
-                    create_session_command(path, name, directory, plan=plan)),
+                    create_session_command(path, name, directory, plan=plan, **options)),
                 has_session=lambda name: run_metadata(has_session_argv(path, name)).returncode == 0,
             )
 
@@ -198,7 +227,7 @@ class SupervisorPanel(Gtk.Box):
         self._tab.widget.show_all()
         self._tab.attach()
         self.status.set_text("Supervisor · connected")
-        self.button.set_label("Reconnect")
+        self._set_button_label("Reconnect")
 
     def _detached(self, message: str | None = None) -> None:
         if self._closed:

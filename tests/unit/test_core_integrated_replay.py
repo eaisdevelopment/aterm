@@ -67,8 +67,10 @@ def test_complete_candidate_plan_matches_authority_with_no_waivers(replay):
     questions = (ROOT / "tests/acceptance/comprehension.md").read_text()
     expected = set(re.findall(r"^\|\s*([A-F][0-9]+)\s*\|", spec, re.M)) | set(re.findall(r"^## (C-[0-9]+)\b", questions, re.M)) | set(json.loads((ROOT / "tests/acceptance/release-rows.json").read_text()))
     rules = replay.rules()
-    assert set(rules) == expected and len(expected) == 86
-    assert len(expected - replay.NEW_IDS) == 74 and len(replay.NEW_IDS) == 12
+    assert set(rules) == expected and len(expected) == 98
+    assert len(expected - replay.NEW_IDS - replay.MILESTONE_IDS) == 74
+    assert len(replay.NEW_IDS) == 12 and len(replay.MILESTONE_IDS) == 12
+    assert replay.NEW_IDS.isdisjoint(replay.MILESTONE_IDS)
     for backend in replay.BACKENDS:
         jobs = {job.name: job for job in replay.jobs(backend)}
         for rule in rules.values():
@@ -213,18 +215,28 @@ def test_scripted_comprehension_support_never_becomes_person_answer(replay, tmp_
     assert replay.evaluate(tmp_path, "x11", "016/SC-006", replay.rules()["016/SC-006"], meta)[0] == "not-run"
 
 
-def test_assembler_starts_with_172_not_run_and_separate_normal_launcher_gap(replay, tmp_path, monkeypatch, capsys):
+def test_assembler_starts_with_196_not_run_and_separate_normal_launcher_gap(replay, tmp_path, monkeypatch, capsys):
     meta = metadata(tmp_path)
     monkeypatch.setattr(replay, "load", lambda output: meta)
     args = type("Arguments", (), {"output": tmp_path, "gate": False})()
     assert replay.assemble(args) == 0
     matrix = replay.load_json(tmp_path / "candidate-matrix.json")
-    assert len(matrix) == 172 and {row["result"] for row in matrix} == {"not-run"}
+    assert len(matrix) == 196 and {row["result"] for row in matrix} == {"not-run"}
     assert {row["commit"] for row in matrix} == {SHA}
     assert {row["version"] for row in matrix} == {"1.3.0"}
     launcher = replay.load_json(tmp_path / "normal-launcher.json")
     assert launcher["results"] == {"x11": "not-run", "wayland": "not-run"}
     assert json.loads(capsys.readouterr().out)["release_ready"] is False
+
+
+def test_retained_core_receipts_never_promote_new_workspace_milestones(replay, tmp_path):
+    meta, job, receipt = fixture_receipt(replay, tmp_path)
+    replay.save_json(tmp_path / "receipts/x11/workspace/receipt.json", receipt)
+    replay.validate_execution(tmp_path, "x11", job, meta, receipt)
+    for row_id in replay.MILESTONE_IDS:
+        rule = replay.rules()[row_id]
+        assert rule["pending_condition"]
+        assert replay.evaluate(tmp_path, "x11", row_id, rule, meta)[0] == "not-run"
 
 
 def test_native_launcher_window_requires_actual_pid_appid_xdg_shell_and_visibility(replay):

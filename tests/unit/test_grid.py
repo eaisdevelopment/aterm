@@ -62,6 +62,7 @@ from gi.repository import Gtk
 
 from aterm.grid import TerminalGrid
 from aterm.model import Group, Project, Terminal
+from aterm.state import TerminalState
 from aterm.workspace import Workspace
 
 
@@ -78,6 +79,45 @@ class _FakeTab:
 
     def disconnect_handlers(self):
         pass
+
+
+@needs_display
+def test_grid_status_keeps_each_terminals_activity_across_visits_and_updates():
+    workspace = Workspace()
+    group, project = _group_with_project()
+    terminals = [Terminal(id=f"t_{i}", name=f"Agent {i}") for i in (1, 2)]
+    tabs = [_FakeTab(terminal.name) for terminal in terminals]
+    for terminal, tab in zip(terminals, tabs):
+        workspace.add_terminal(project, terminal, tab, on_close=lambda *_: None)
+        workspace.set_terminal_state(project.id, terminal.id, TerminalState.ATTACHED)
+    workspace.set_terminal_activity(project.id, terminals[0].id, "Quiet 10m+", "#e5a50a")
+    workspace.set_terminal_activity(project.id, terminals[1].id, "Quiet 30m+", "#e01b24")
+    try:
+        for _ in range(2):
+            workspace.enter_grid(group)
+            for tab, text, colour in zip(tabs, ("Quiet 10m+", "Quiet 30m+"),
+                                         ("#e5a50a", "#e01b24")):
+                status = workspace._grid._cell_labels[tab.widget.get_parent()].status
+                assert colour in status.get_label()
+                assert status.get_tooltip_text() == f"Attached · {text}"
+                assert status.get_accessible().get_description() == text
+            workspace.exit_grid()
+
+        workspace.enter_grid(group)
+        status = workspace._grid._cell_labels[tabs[0].widget.get_parent()].status
+        workspace.set_terminal_activity(project.id, terminals[0].id, "Quiet 30m+", "#e01b24")
+        assert "#e01b24" in status.get_label()
+        for state in (TerminalState.DETACHED, TerminalState.ENDED):
+            workspace.set_terminal_state(project.id, terminals[0].id, state)
+            assert 'foreground=' not in status.get_label()
+            assert status.get_accessible().get_description() == "Quiet 30m+"
+        workspace.set_terminal_activity(project.id, terminals[0].id, None)
+        workspace.set_terminal_state(project.id, terminals[0].id, TerminalState.ATTACHED)
+        assert 'foreground=' not in status.get_label()
+        assert status.get_tooltip_text() == "This tab is connected to the session."
+    finally:
+        workspace.exit_grid()
+        workspace.destroy()
 
 
 @needs_display

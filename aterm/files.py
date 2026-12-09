@@ -8,6 +8,7 @@ expansion. No recursive scan, index, or project-wide monitor exists.
 from __future__ import annotations
 
 import os
+import threading
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Callable, TypeVar
@@ -18,7 +19,9 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
-from aterm import clipboard, tabmenu  # noqa: E402
+from aterm import clipboard, dialogs, tabmenu  # noqa: E402
+from aterm.file_operations import copy_into, create_child  # noqa: E402
+from aterm.ui_style import palette, role  # noqa: E402
 
 COL_NAME = 0
 COL_PATH = 1
@@ -125,13 +128,20 @@ class FileTree(Gtk.ScrolledWindow):
         self._states: dict[tuple[str | None, str], _TreeState] = {}
         self._restoration: _Restoration | None = None
         self._show_all: set[str] = set()
+        self._copy_source: str | None = None
+        self._write_pending = False
+        self._write_cancel = threading.Event()
+        self._closed = False
         self.connect("destroy", self._on_destroy)
 
         self.store = Gtk.TreeStore(str, str, str, int)
         self.view = Gtk.TreeView(model=self.store)
+        role(self.view, "list")
         self.view.set_headers_visible(False)
         renderer = Gtk.CellRendererText()
-        self.view.append_column(Gtk.TreeViewColumn("Files", renderer, text=COL_NAME))
+        column = Gtk.TreeViewColumn("Files", renderer, text=COL_NAME)
+        column.set_cell_data_func(renderer, self._render_name)
+        self.view.append_column(column)
         self.view.get_selection().set_mode(Gtk.SelectionMode.SINGLE)
         self.view.connect("row-expanded", self._on_row_expanded)
         self.view.connect("row-collapsed", self._on_row_collapsed)
@@ -147,6 +157,15 @@ class FileTree(Gtk.ScrolledWindow):
         self.add(self.view)
         self.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         self.show_all()
+
+    def _render_name(self, _column, renderer, model, row, _data) -> None:
+        colors = palette(self.view)
+        selected = self.view.get_selection().iter_is_selected(row)
+        folder = model.get_value(row, COL_KIND) == KIND_DIR
+        renderer.set_property("weight", 600 if folder else 400)
+        renderer.set_property("foreground-set", bool(colors and folder and not selected))
+        if colors and folder and not selected:
+            renderer.set_property("foreground", colors.heading)
 
     def set_root(self, path: str | None, project_id: str | None = None) -> None:
         """Rebuild the tree, retaining view state for the previous project."""
@@ -202,6 +221,8 @@ class FileTree(Gtk.ScrolledWindow):
         return None
 
     def _on_destroy(self, _widget) -> None:
+        self._closed = True
+        self._write_cancel.set()
         self._generation += 1
         self._restoration = None
 
@@ -423,6 +444,9 @@ class FileTree(Gtk.ScrolledWindow):
             return False
         info = view.get_path_at_pos(int(event.x), int(event.y))
         if info is None:
+            if event.button == Gdk.BUTTON_SECONDARY and self._root is not None:
+                self._show_path_menu(self._root[1], self._root[1], event, kind=KIND_DIR)
+                return True
             return False
         row = info[0]
         model_iter = self.store.get_iter(row)
@@ -430,13 +454,14 @@ class FileTree(Gtk.ScrolledWindow):
             path = self._entry_path(model_iter)
             if path is None or self._root is None:
                 return False
-            self._show_path_menu(path, self._root[1], event)
+            self._show_path_menu(path, self._root[1], event,
+                                 kind=self.store.get_value(model_iter, COL_KIND))
             return True
         if self.store.get_value(model_iter, COL_KIND) == KIND_DIR:
             self._expand_directory(row)
         return False
 
-    def _show_path_menu(self, path: str, project_root: str, event) -> None:
+    def _show_path_menu(self, path: str, project_root: str, event, *, kind: str | None = None) -> None:
         """Copy paths from the clicked row, independent of the tree selection."""
         def copy_path(_item, action_id: str) -> None:
             if (value := tabmenu.copy_path_value(action_id, path, project_root)) is not None:
@@ -445,12 +470,71 @@ class FileTree(Gtk.ScrolledWindow):
         menu = Gtk.Menu()
         menu.attach_to_widget(self.view, None)
         menu.connect("selection-done", lambda widget: widget.destroy())
+        # A file operation uses its own local selection, never terminal clipboard data.
+        copy_item = Gtk.MenuItem(label="Copy")
+        copy_item.set_sensitive(not self._write_pending)
+        copy_item.connect("activate", lambda *_: setattr(self, "_copy_source", path))
+        menu.append(copy_item)
+        if kind == KIND_DIR:
+            paste = Gtk.MenuItem(label="Paste")
+            paste.set_sensitive(bool(self._copy_source) and not self._write_pending)
+            paste.set_tooltip_text("Copy up to 100,000 entries / 16 GiB / 5 minutes. Links and special files are refused.")
+            paste.connect("activate", lambda *_: self._paste_into(path))
+            menu.append(paste)
+            for title, folder in (("Add new folder", True), ("Add new file", False)):
+                create = Gtk.MenuItem(label=title)
+                create.set_sensitive(not self._write_pending)
+                create.connect("activate", lambda _item, directory=path, folder=folder:
+                               self._create_child(directory, folder))
+                menu.append(create)
+        menu.append(Gtk.SeparatorMenuItem())
         for action in tabmenu.copy_path_actions():
             item = Gtk.MenuItem(label=action.label)
             item.connect("activate", copy_path, action.id)
             menu.append(item)
+        from aterm.ui_style import style_menu
+        style_menu(menu, self.view)
         menu.show_all()
         menu.popup_at_pointer(event)
+
+    def _create_child(self, directory: str, folder: bool) -> None:
+        if self._closed or self._write_pending:
+            return
+        parent = self.get_toplevel()
+        name = dialogs.ask_display_name(parent, "Add new folder" if folder else "Add new file", strip=False)
+        if name is not None and not self._closed:
+            self._run_write(lambda: create_child(directory, name, folder=folder))
+
+    def _paste_into(self, directory: str) -> None:
+        source = self._copy_source
+        if source is not None and not self._closed and not self._write_pending:
+            self._run_write(lambda: copy_into(source, directory, self._write_cancel))
+
+    def _run_write(self, work: Callable[[], str]) -> None:
+        if self._write_pending or self._closed:
+            return
+        self._write_pending = True
+        self._write_cancel.clear()
+        root = self._root
+        try:
+            future = self._submit(work)
+            future.add_done_callback(lambda done: GLib.idle_add(self._finish_write, root, done))
+        except Exception as error:
+            self._write_pending = False
+            dialogs.show_error(self.get_toplevel(), "File operation failed", str(error))
+
+    def _finish_write(self, root, future: Future) -> bool:
+        self._write_pending = False
+        if self._closed:
+            return GLib.SOURCE_REMOVE
+        try:
+            future.result()
+        except Exception as error:
+            dialogs.show_error(self.get_toplevel(), "File operation failed", str(error))
+            return GLib.SOURCE_REMOVE
+        if root == self._root and root is not None:
+            self.set_root(root[1], root[0])
+        return GLib.SOURCE_REMOVE
 
     def _on_position_input(self, _widget, *_args) -> bool:
         if self._restoration is not None:

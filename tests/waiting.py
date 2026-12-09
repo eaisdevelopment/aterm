@@ -25,10 +25,17 @@ def wait_until(
 
 
 def iterate_gtk() -> None:
-    """Let one item of queued GTK work run without blocking."""
+    """Dispatch a bounded batch without starving lower-priority GTK work."""
     from gi.repository import GLib
 
-    GLib.MainContext.default().iteration(False)
+    context = GLib.MainContext.default()
+    # A timer can become ready again during wait_until's sleep. Dispatching
+    # only that timer each time starves idle/PTY work, unlike GTK's main loop.
+    # Keep a finite batch so a continuously-ready source cannot trap the test.
+    for _ in range(64):
+        if not context.pending():
+            break
+        context.iteration(False)
 
 
 def visible_dialog(parent, dialog_type):

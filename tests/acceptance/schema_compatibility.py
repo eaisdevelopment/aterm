@@ -18,6 +18,7 @@ import time
 from pathlib import Path
 
 from isolation import require_isolated_environment
+from workspace_recovery_choice import respond_to_workspace_recovery
 
 SCRIPT = Path(__file__).resolve()
 REPO = SCRIPT.parents[2]
@@ -131,11 +132,12 @@ def worker(action: str, directory: str, binary: str, version: str,
         return
 
     from aterm.app import create_application
-    from gi.repository import GLib
+    from gi.repository import GLib, Gtk
 
     app = create_application(binary)
     assert app.register(None) and not app.get_is_remote()
-    app.do_activate()
+    with respond_to_workspace_recovery(Gtk.ResponseType.YES, prefer_current=True):
+        app.do_activate()
     window = app.window
     assert window is not None and window.get_mapped()
     try:

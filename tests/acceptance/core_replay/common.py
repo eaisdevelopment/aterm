@@ -22,6 +22,7 @@ NEW_IDS = {f"016/SC-{i:03d}" for i in range(1, 7)} | {
     "008/SC-006", "009/SC-006", "BL-A3/Type-ahead", "BL-D3/Viewer navigation",
     "BL-D12/Viewer wrap", "BL-P2/Startup restore",
 }
+MILESTONE_IDS = {f"019/WM-{i:02d}" for i in range(1, 12)} | {"020/UI-01"}
 
 
 def unique(pairs: list[tuple[str, object]]) -> dict:
@@ -168,6 +169,7 @@ def manifest_rows(source: Path, candidate: str) -> set[str]:
     extra = json.loads(git(source, "show", candidate + ":tests/acceptance/release-rows.json"))
     required = set(re.findall(r"^\|\s*([A-F][0-9]+)\s*\|", mvp, re.M)) | set(
         re.findall(r"^## (C-[0-9]+)\b", questions, re.M)) | set(extra)
-    if len(required) != 86 or not NEW_IDS <= required or len(required - NEW_IDS) != 74:
-        raise SafetyError("expected the exact 74 inherited plus 12 newer release IDs")
+    if (len(required) != 98 or not (NEW_IDS | MILESTONE_IDS) <= required
+            or len(required - NEW_IDS - MILESTONE_IDS) != 74):
+        raise SafetyError("expected 74 inherited, 12 newer and 12 workspace/readability release IDs")
     return required

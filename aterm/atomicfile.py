@@ -9,6 +9,8 @@ the durability rules cannot drift apart.
 from __future__ import annotations
 
 import os
+import ctypes
+import errno
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
@@ -45,6 +47,19 @@ def fsync_directory(directory) -> None:
         os.close(descriptor)
 
 
+def rename_noreplace(source: str | Path, target: str | Path, *, directory_fd: int | None = None) -> None:
+    """Publish a file or directory with one Linux rename, never replacing a racing name."""
+    rename = getattr(ctypes.CDLL(None, use_errno=True), "renameat2", None)
+    if rename is None:
+        raise OSError(errno.ENOSYS, "This system cannot safely publish without replacing a destination")
+    rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+    rename.restype = ctypes.c_int
+    descriptor = -100 if directory_fd is None else directory_fd  # Linux AT_FDCWD.
+    if rename(descriptor, os.fsencode(source), descriptor, os.fsencode(target), 1):
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), str(target))
+
+
 def write_atomic(
     path,
     data: bytes,
@@ -52,6 +67,7 @@ def write_atomic(
     mode: int = DEFAULT_MODE,
     prefix: str = ".aterm-",
     before_replace: Callable[[], None] | None = None,
+    replace_existing: bool = True,
 ) -> None:
     """Replace ``path`` with ``data`` without ever exposing a partial file.
 
@@ -75,7 +91,12 @@ def write_atomic(
         os.chmod(temporary, mode)
         if before_replace is not None:
             before_replace()
-        os.replace(temporary, target)
+        if replace_existing:
+            os.replace(temporary, target)
+        else:
+            # A single commit leaves no fallible staging-name unlink after the
+            # target becomes visible. Unsupported filesystems refuse safely.
+            rename_noreplace(temporary, target)
         fsync_directory(directory)
     except BaseException:
         try:

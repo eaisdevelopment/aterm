@@ -14,6 +14,8 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk  # noqa: E402
 
+from aterm.ui_style import run_dialog  # noqa: E402
+
 MAX_DISPLAY_NAME = 200
 
 
@@ -97,7 +99,7 @@ def confirm_close(
     dialog.add_button("_Cancel", Gtk.ResponseType.CANCEL)
     _add_destructive_button(dialog, "Close _Terminal", Gtk.ResponseType.OK)
     dialog.set_default_response(Gtk.ResponseType.CANCEL)
-    response = dialog.run()
+    response = run_dialog(dialog)
     dialog.destroy()
     return response == Gtk.ResponseType.OK
 
@@ -121,7 +123,7 @@ def show_error(
         link.set_halign(Gtk.Align.START)
         dialog.get_message_area().pack_start(link, False, False, 0)
         link.show()
-    dialog.run()
+    run_dialog(dialog)
     dialog.destroy()
 
 
@@ -167,7 +169,7 @@ def ask_load_layout(
     else:
         dialog.add_button(f"_{plain_label}", Gtk.ResponseType.OK)
         dialog.set_default_response(Gtk.ResponseType.OK)
-    response = dialog.run()
+    response = run_dialog(dialog)
     dialog.destroy()
     if response == save_response:
         return "save"
@@ -190,7 +192,7 @@ def confirm(parent, title: str, detail: str, ok_label: str = "_OK") -> bool:
     dialog.add_button("_Cancel", Gtk.ResponseType.CANCEL)
     _add_destructive_button(dialog, ok_label, Gtk.ResponseType.OK)
     dialog.set_default_response(Gtk.ResponseType.CANCEL)
-    response = dialog.run()
+    response = run_dialog(dialog)
     dialog.destroy()
     return response == Gtk.ResponseType.OK
 
@@ -253,7 +255,7 @@ def ask_save_changes(parent, file_name: str) -> str:
     _add_destructive_button(dialog, "_Discard", Gtk.ResponseType.REJECT)
     dialog.add_button("_Cancel", Gtk.ResponseType.CANCEL)
     dialog.set_default_response(Gtk.ResponseType.OK)
-    response = dialog.run()
+    response = run_dialog(dialog)
     dialog.destroy()
     return save_changes_choice(response)
 
@@ -274,7 +276,7 @@ def ask_conflict(parent, path: str) -> str:
     _add_destructive_button(dialog, "_Reload from Disk", Gtk.ResponseType.REJECT)
     _add_destructive_button(dialog, "_Overwrite File", Gtk.ResponseType.OK)
     dialog.set_default_response(Gtk.ResponseType.CANCEL)
-    response = dialog.run()
+    response = run_dialog(dialog)
     dialog.destroy()
     return conflict_choice(response)
 
@@ -342,7 +344,7 @@ def show_info(parent, title: str, detail: str) -> None:
         text=title,
         secondary_text=detail,
     )
-    dialog.run()
+    run_dialog(dialog)
     dialog.destroy()
 
 
@@ -362,14 +364,43 @@ def ask_save_path(parent, current_path: str) -> str | None:
     if folder and os.path.isdir(folder):
         dialog.set_current_folder(folder)
     dialog.set_default_response(Gtk.ResponseType.OK)
-    response = dialog.run()
+    response = run_dialog(dialog)
     path = dialog.get_filename() if response == Gtk.ResponseType.OK else None
     dialog.destroy()
     return path
 
 
-def ask_display_name(parent, title: str, initial: str = "") -> str | None:
-    """Prompt for a display name; return the stripped name or ``None``."""
+def ask_session_path(parent, *, save: bool, folder: str) -> str | None:
+    """Choose an explicit session metadata path, starting at Home or the last choice."""
+    dialog = Gtk.FileChooserNative(
+        title="Save Session As…" if save else "Load Session…",
+        transient_for=parent, modal=True,
+        action=Gtk.FileChooserAction.SAVE if save else Gtk.FileChooserAction.OPEN,
+        accept_label="_Save" if save else "_Open", cancel_label="_Cancel",
+    )
+    dialog.set_current_folder(folder)
+    dialog.set_local_only(True)
+    if save:
+        dialog.set_current_name("workspace.aterm.json")
+        # The controller inspects and snapshots the target before its explicit
+        # overwrite prompt, then checks that revision again on publication.
+        dialog.set_do_overwrite_confirmation(False)
+    types = Gtk.FileFilter()
+    types.set_name("ATerm session files (*.json)")
+    types.add_pattern("*.json")
+    dialog.add_filter(types)
+    all_files = Gtk.FileFilter()
+    all_files.set_name("All files")
+    all_files.add_pattern("*")
+    dialog.add_filter(all_files)
+    try:
+        return dialog.get_filename() if dialog.run() == Gtk.ResponseType.ACCEPT else None
+    finally:
+        dialog.destroy()
+
+
+def ask_display_name(parent, title: str, initial: str = "", *, strip: bool = True) -> str | None:
+    """Prompt for a name; explicit filename callers preserve surrounding spaces."""
     dialog = Gtk.Dialog(
         title=title,
         transient_for=parent,
@@ -403,8 +434,8 @@ def ask_display_name(parent, title: str, initial: str = "") -> str | None:
 
     entry.connect("changed", update_validation)
     update_validation()
-    response = dialog.run()
-    candidate = entry.get_text().strip()
+    response = run_dialog(dialog)
+    candidate = entry.get_text().strip() if strip else entry.get_text()
     dialog.destroy()
     if response == Gtk.ResponseType.OK and validate_display_name(candidate) is None:
         return candidate

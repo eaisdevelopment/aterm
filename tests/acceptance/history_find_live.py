@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import signal
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 
@@ -18,7 +20,14 @@ def seed(record: Path) -> None:
     import tty
 
     tty.setraw(0)
-    signal.signal(signal.SIGUSR1, lambda *_: os.write(1, b"Live output\r\n"))
+    sequence = 0
+    def emit(*_args):
+        nonlocal sequence
+        sequence += 1
+        emitted = time.monotonic()
+        os.write(1, f"Live output {sequence}\r\n".encode())
+        record.with_suffix(".emitted").write_text(json.dumps({"sequence": sequence, "time": emitted}))
+    signal.signal(signal.SIGUSR1, emit)
     for line in range(220):
         text = f"History line {line}"
         if line in {35, 130}:
@@ -32,7 +41,7 @@ def seed(record: Path) -> None:
             keys.write(os.read(0, 4096))
 
 
-def exercise(root: Path, screenshot: Path | None) -> None:
+def exercise(root: Path, screenshot: Path | None, *, preexisting_activity_fixture: bool = False) -> None:
     from activity_dashboard_live import check, until
     from isolation import require_isolated_environment, require_process_scope
 
@@ -40,7 +49,7 @@ def exercise(root: Path, screenshot: Path | None) -> None:
     from aterm.config import resolve_config_path, save_config
     from aterm.model import AppState, Group, Project, Terminal
     from aterm.tmux import create_session_argv, kill_session_argv, resolve_tmux_path
-    from gi.repository import Gdk, Gtk
+    from gi.repository import Gdk, GLib, Gtk, Vte
 
     require_isolated_environment(__file__)
     require_process_scope()
@@ -171,8 +180,30 @@ def exercise(root: Path, screenshot: Path | None) -> None:
                 and app.activity._observations[first.id].baseline is not None,
             ))
             observation = app.activity._observations[first.id]
-            os.kill(int(pane(first, "#{pane_pid}")), signal.SIGUSR1)
-            check("find.activity-live-output", until(lambda: observation.last_text is not None))
+            producer_pid = int(pane(first, "#{pane_pid}"))
+            def pulse_observed(sequence):
+                try:
+                    emitted = json.loads(records[first.id].with_suffix(".emitted").read_text())
+                except (FileNotFoundError, json.JSONDecodeError):
+                    return False
+                return (emitted["sequence"] == sequence and observation.last_text is not None
+                        and observation.last_text >= emitted["time"]
+                        and f"Live output {sequence}" in (first_tab._vte.get_text_format(Vte.Format.TEXT) or "")
+                        and not first_tab._activity_observer.has_pending_sample())
+            if preexisting_activity_fixture:
+                os.kill(producer_pid, signal.SIGUSR1)
+                check("find.preexisting-real-output", until(lambda: pulse_observed(1)))
+            # Earlier paints may advance the clock before this pulse arrives.
+            # Verify its actual rendered text and a settled observation before
+            # comparing navigation with a quiet pane, not just any new clock.
+            if preexisting_activity_fixture:
+                def delayed_pulse():
+                    os.kill(producer_pid, signal.SIGUSR1)
+                    return GLib.SOURCE_REMOVE
+                GLib.timeout_add(350, delayed_pulse)
+            else:
+                os.kill(producer_pid, signal.SIGUSR1)
+            check("find.activity-live-output", until(lambda: pulse_observed(2 if preexisting_activity_fixture else 1)))
             last_text = observation.last_text
             initial_size = first_tab._vte.get_column_count(), first_tab._vte.get_row_count()
             identity = pane(first, "#{pane_id}:#{pane_pid}")
@@ -254,9 +285,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seed", type=Path)
     parser.add_argument("--screenshot", type=Path)
+    parser.add_argument("--preexisting-activity-fixture", action="store_true",
+                        help="Use genuine earlier output and a delayed pulse to check the activity barrier")
     args = parser.parse_args()
     if args.seed:
         seed(args.seed)
     else:
         with tempfile.TemporaryDirectory(prefix="aterm-history-find-") as directory:
-            exercise(Path(directory), args.screenshot)
+            exercise(Path(directory), args.screenshot,
+                     preexisting_activity_fixture=args.preexisting_activity_fixture)

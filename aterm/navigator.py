@@ -15,6 +15,7 @@ from gi.repository import GLib, Gtk, Pango  # noqa: E402
 
 from aterm.activity import ActivityBadge  # noqa: E402
 from aterm.model import AppState, project_path_context, projects_in_display_order  # noqa: E402
+from aterm.ui_style import palette, role, semantic_markup  # noqa: E402
 
 COL_KIND = 0
 COL_ID = 1
@@ -43,10 +44,20 @@ def _activity_cell_values(badge: ActivityBadge | None) -> tuple[str, str | None,
 
 def _show_cell(_column, renderer, model, row, field) -> None:
     renderer.set_visible(bool(model.get_value(row, field)))
+    if field == COL_ACTIVITY:
+        renderer.set_property("markup", semantic_markup(
+            _column.get_tree_view(), model.get_value(row, field) or ""))
 
 
 def _render_name(_column, renderer, model, row, _data) -> None:
     name = GLib.markup_escape_text(model.get_value(row, COL_NAME))
+    view = _column.get_tree_view()
+    selected = view.get_selection().iter_is_selected(row)
+    colors = palette(view)
+    if model.get_value(row, COL_KIND) == KIND_GROUP:
+        name = f'<span weight="semibold">{name}</span>'
+        if colors is not None and not selected:
+            name = f'<span foreground="{colors.heading}">{name}</span>'
     status = model.get_value(row, COL_STATUS_SUMMARY)
     if status:
         name += f"\n<small>{GLib.markup_escape_text(status)}</small>"
@@ -75,6 +86,8 @@ class Navigator(Gtk.ScrolledWindow):
         self,
         on_project_selected: Callable[[str | None, bool], object] | None = None,
         on_show_grid: Callable[[str], object] | None = None,
+        on_set_order: Callable[[str], bool] | None = None,
+        on_place_project: Callable[..., bool] | None = None,
     ) -> None:
         super().__init__()
         self._on_project_selected = on_project_selected or (
@@ -89,6 +102,7 @@ class Navigator(Gtk.ScrolledWindow):
 
         self.store = Gtk.TreeStore(str, str, str, str, str, str, str, str, str, str)
         self.view = Gtk.TreeView(model=self.store)
+        role(self.view, "list")
         self.view.set_headers_visible(False)
         # Search project names without matching group names or path suffixes.
         self.view.set_search_column(COL_SEARCH_NAME)
@@ -140,16 +154,22 @@ class Navigator(Gtk.ScrolledWindow):
         self.view.connect("key-press-event", self._on_key_press)
         self.view.connect_after("row-expanded", self._describe_activity_badges)
 
+        from aterm.navigator_order import NavigatorOrdering
+        self.ordering = NavigatorOrdering(
+            self, on_set_order or (lambda _mode: False),
+            on_place_project or (lambda *_args, **_kwargs: False),
+        )
         self.add(self.view)
         self.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         self.show_all()
 
     def load(self, state: AppState, preserve_selection: bool = True) -> None:
-        """Rebuild groups and show each group's projects alphabetically.
+        """Rebuild groups using the explicit alphabetical/manual display mode.
 
         ``state.selected_project_id`` wins. When it is absent, the current
         selection is preserved only if ``preserve_selection`` is true.
         """
+        self.ordering.load(state.project_order)
         expanded = self._expanded_group_ids()
         contexts = project_path_context(state)
         self._suppress_selection = True
@@ -162,7 +182,7 @@ class Navigator(Gtk.ScrolledWindow):
                     [KIND_GROUP, group.id, group.name, GRID_ICON, "", None, None,
                      group_status, None, None],
                 )
-                for project in projects_in_display_order(group):
+                for project in projects_in_display_order(group, state.project_order):
                     badge = self._activity_badges.get(project.id)
                     status = self._status_summaries.get((KIND_PROJECT, project.id))
                     label = project.name
@@ -249,9 +269,9 @@ class Navigator(Gtk.ScrolledWindow):
     def _render_resources(self, _column, renderer, model, row, _data) -> None:
         badge = self._resource_badges.get(model.get_value(row, COL_ID))
         symbols = {"Low": "●", "Elevated": "▲", "High": "◆", "Unknown": "?"}
-        renderer.set_property("markup", (
+        renderer.set_property("markup", semantic_markup(self.view, (
             f'<span foreground="{badge[1]}">{symbols.get(badge[0], "?")}</span>' if badge else ""
-        ))
+        )))
 
     def set_terminal_summaries(self, summaries: dict[tuple[str, str], str]) -> None:
         """Refresh terminal counts without disturbing selection or focus."""

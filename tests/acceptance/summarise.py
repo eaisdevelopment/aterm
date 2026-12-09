@@ -152,6 +152,47 @@ def release_gaps(repo: Path, rows: list[Evidence], release: str) -> list[str]:
     return gaps
 
 
+def approved_exceptions(repo: Path, rows: list[Evidence], release: str,
+                        path: Path, gaps: list[str]) -> dict[str, str]:
+    """Allow explicit owner publication with unperformed rows, never fake passes.
+
+    Failed checks, stale evidence and missing rows remain release blockers.
+    Without an exact-release decision file the strict gate stays unchanged.
+    """
+    decision = json.loads(path.read_text(encoding="utf-8"))
+    if (not isinstance(decision, dict)
+            or set(decision) != {"format", "release", "version", "owner_decision", "exceptions"}
+            or type(decision["format"]) is not int or decision["format"] != 1
+            or not isinstance(decision["owner_decision"], str)
+            or not decision["owner_decision"].strip()):
+        raise ValueError("invalid explicit owner publication decision")
+    target = _commit(repo, release)
+    version = re.search(r'^__version__ = "([^"]+)"$',
+                        _source(repo, target, "aterm/__init__.py"), re.M)
+    if decision["release"] != target or not version or decision["version"] != version[1]:
+        raise ValueError("owner decision must name this exact release and version")
+    entries = decision["exceptions"]
+    if not isinstance(entries, list) or not entries or len(entries) > len(rows):
+        raise ValueError("owner decision needs a bounded explicit exception list")
+    by_key = {(row.row_id, row.display): row for row in rows}
+    approved = {}
+    for entry in entries:
+        if (not isinstance(entry, dict) or set(entry) != {"id", "display", "reason"}
+                or not all(isinstance(entry[key], str) and entry[key].strip()
+                           for key in ("id", "display", "reason"))
+                or entry["display"] not in DISPLAYS):
+            raise ValueError("invalid owner exception row")
+        row = by_key.get((entry["id"], entry["display"]))
+        gap = f"{entry['id']} · {entry['display']} · not-run"
+        if (row is None or row.result != "not-run" or gap not in gaps
+                or _commit(repo, row.commit) != target or row.version != version[1]):
+            raise ValueError("exceptions cover only required not-run rows on this exact release")
+        if gap in approved:
+            raise ValueError("duplicate owner exception row")
+        approved[gap] = entry["reason"]
+    return approved
+
+
 def render(rows: list[Evidence], stale: list[tuple[Evidence, str]], release: str) -> str:
     """Generate a Markdown report directly from the evidence."""
     lines = ["# Acceptance evidence", "", f"Release candidate `{release}`", ""]
@@ -184,15 +225,27 @@ def main() -> int:
     parser.add_argument("--repo", type=Path, default=Path.cwd(), help="Git worktree")
     parser.add_argument("--release", required=True, help="release tag or candidate commit")
     parser.add_argument("--gate", action="store_true", help="require the release acceptance matrix")
+    parser.add_argument("--owner-approval", type=Path,
+                        help="explicit exact-release owner exceptions for not-run rows only")
     args = parser.parse_args()
     try:
         rows = read_evidence(args.evidence)
         stale = stale_reasons(args.repo, rows, args.release)
         gaps = release_gaps(args.repo, rows, args.release) if args.gate else []
+        if args.owner_approval and not args.gate:
+            raise ValueError("owner approval requires the release gate")
+        approved = (approved_exceptions(args.repo, rows, args.release, args.owner_approval, gaps)
+                    if args.owner_approval else {})
+        gaps = [gap for gap in gaps if gap not in approved]
     except (ValueError, OSError, subprocess.SubprocessError) as error:
         print(f"Cannot verify acceptance evidence: {error}", file=sys.stderr)
         return 2
     print(render(rows, stale, args.release))
+    if approved:
+        print(f"\n## Owner-approved unperformed exceptions ({len(approved)})\n")
+        print("These checks remain not performed; publication approval is not a test pass.\n")
+        for gap, reason in approved.items():
+            print(f"- {gap} · {reason}")
     if gaps:
         print(f"\n## Remaining release requirements ({len(gaps)})\n")
         for gap in gaps:

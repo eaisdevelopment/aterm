@@ -28,7 +28,11 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("phase", choices=("initial", "restart"))
 parser.add_argument("directory", type=Path)
 parser.add_argument("--pointer-evidence", type=Path, help="Use XTEST and capture private display screenshots")
+parser.add_argument("--saved-workspace-fixture", action="store_true",
+                    help="Explicit component restart setup through dialog API, not native D30 acceptance")
 args = parser.parse_args()
+if args.saved_workspace_fixture and args.phase != "restart":
+    parser.error("--saved-workspace-fixture requires restart")
 phase, root = args.phase, args.directory.resolve(strict=True)
 for variable in ("XDG_CONFIG_HOME", "TMUX_TMPDIR"):
     if root not in Path(os.environ[variable]).resolve().parents:
@@ -84,6 +88,11 @@ def capture(window, name):
 
 def drag_right(window, notebook, source, target):
     env, xid = pointer_environment(window)
+    check("drag_source_and_target_mapped", until(lambda:
+          notebook.get_tab_label(source).get_mapped()
+          and notebook.get_tab_label(target).get_mapped()
+          and notebook.get_tab_label(source).get_allocated_width() > 20
+          and notebook.get_tab_label(target).get_allocated_width() > 20))
 
     def point(page, offset):
         label = notebook.get_tab_label(page)
@@ -125,10 +134,21 @@ elif phase == "restart":
     Path(paths[projects[0].id][0]).unlink()
 
 app = create_application(tmux)
+expected_selection = None
+startup_response = None
 check("private_application", app.register() and not app.get_is_remote(),
       head=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
       display=os.environ["GDK_BACKEND"])
-app.do_activate()
+if args.saved_workspace_fixture:
+    from tests.acceptance.workspace_startup_fixture import activate_saved_workspace_fixture
+    from gi.repository import Gtk
+    startup_response = activate_saved_workspace_fixture(app)
+    if startup_response == Gtk.ResponseType.YES:
+        # Explicit Restore Latest includes the user's accepted project choice;
+        # asynchronous file restoration must preserve it, not clear/select anew.
+        expected_selection = json.loads((root / "selected-project").read_text())
+else:
+    app.do_activate()
 check("window_visible", until(app.window.get_mapped))
 check("same_pane", [pane_identity(terminal), pane_identity(other)] == json.loads((root / "pane").read_text()), phase=phase)
 
@@ -157,6 +177,8 @@ if phase == "initial":
     first = pages[("terminal", terminal.id)]
     moved_file = pages[("file", paths[project_id][0])]
     if args.pointer_evidence:
+        check("roomy_pointer_fixture", until(lambda: app.window.get_allocated_width() >= 1400),
+              width=app.window.get_allocated_width())
         until(lambda: notebook.get_tab_label(first).get_allocated_width() > 40)
         drag_right(app.window, notebook, first, active)
         drag_right(app.window, notebook, moved_file, first)
@@ -176,6 +198,7 @@ if phase == "initial":
     ] == [other.id, terminal.id])
     check("save_named_layout", app.layouts.save("Ordered layout"))
     (root / "order").write_text(json.dumps(expected_order))
+    (root / "selected-project").write_text(json.dumps(app.state.selected_project_id))
     viewer = app.workspace.tab_for_viewer(projects[0].id, paths[projects[0].id][1])
     viewer.text_view.get_buffer().set_text("unsaved changes")
     viewer.text_view.get_buffer().set_modified(True)
@@ -200,7 +223,9 @@ else:
     check("mixed_order_after_restart", until(lambda: [
         list(ref) for ref in app.workspace.tab_order(projects[0].id)
     ] == json.loads((root / "order").read_text())))
-    check("no_background_focus", app.state.selected_project_id is None)
+    check("no_background_focus", app.state.selected_project_id == expected_selection,
+          expected=expected_selection, actual=app.state.selected_project_id,
+          startup_response=startup_response)
     missing = app.workspace.tab_for_viewer(projects[0].id, paths[projects[0].id][0])
     check("missing_file_reported", missing.status_label.get_visible()
           and "does not exist" in missing.status_label.get_text()

@@ -82,7 +82,10 @@ def test_rename_project_preserves_identity_and_path(layout):
 
 def test_move_project_reorders_within_its_group(layout):
     editor, state, config_path, _workspace = layout
+    state.selected_project_id = "p_1"
+    assert editor.set_project_order("manual") is True
     assert editor.move_project("p_2", -1) is True
+    assert state.selected_project_id == "p_1"
     assert [p.id for p in state.groups[0].projects] == ["p_2", "p_1"]
     loaded = load_config(config_path)
     assert [p.id for p in loaded.groups[0].projects] == ["p_2", "p_1"]
@@ -185,3 +188,32 @@ def test_save_failure_rolls_back_metadata(layout, monkeypatch):
     assert editor.rename_project("p_1", "Renamed") is False
     assert find_project(state, "p_1").name == "One"
     assert errors
+
+
+def test_order_changes_preserve_selection_and_manual_array(layout):
+    editor, state, config_path, _workspace = layout
+    state.selected_project_id = "p_1"
+    assert not editor.move_project("p_2", -1)
+    assert editor.set_project_order("manual")
+    assert editor.place_project("p_2", "p_1", before=True)
+    assert state.selected_project_id == "p_1"
+    assert editor.set_project_order("alphabetical")
+    assert [p.id for p in state.groups[0].projects] == ["p_2", "p_1"]
+    assert state.selected_project_id == "p_1"
+    assert load_config(config_path).project_order == "alphabetical"
+
+
+def test_failed_order_write_restores_mode_and_sequence(layout, monkeypatch):
+    editor, state, config_path, _workspace = layout
+    state.selected_project_id = "p_1"
+    before = config_path.read_bytes()
+    monkeypatch.setattr(dialogs, "show_error", lambda *_args: None)
+    def fail(_state):
+        raise ConfigError(config_path, "disk full")
+    editor._persist = fail
+    assert not editor.set_project_order("manual")
+    assert state.project_order == "alphabetical"
+    state.project_order = "manual"
+    assert not editor.place_project("p_2", "p_1", before=True)
+    assert [p.id for p in state.groups[0].projects] == ["p_1", "p_2"]
+    assert state.selected_project_id == "p_1" and config_path.read_bytes() == before

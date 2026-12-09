@@ -99,6 +99,36 @@ def test_the_pre_migration_copy_is_written_once_and_never_overwritten(tmp_path):
     assert copy.read_bytes() == first
 
 
+@pytest.mark.parametrize('racing_entry', ['file', 'symlink'])
+def test_pre_migration_copy_appearing_after_check_is_never_overwritten(
+    tmp_path, monkeypatch, racing_entry,
+):
+    """Rollback copies remain immutable when another entry wins publication."""
+    path = _write(tmp_path / 'aterm' / 'config.json', {**_v1_config(), 'version': 3})
+    before = path.read_bytes()
+    copy = path.with_name(path.name + pre_migration_suffix(3))
+    outside = tmp_path / 'other-copy'
+    outside.write_bytes(b'other rollback copy')
+    write = config_module.write_atomic
+
+    def race_copy(destination, payload, **kwargs):
+        if destination == copy:
+            if racing_entry == 'file':
+                copy.write_bytes(b'other rollback copy')
+            else:
+                copy.symlink_to(outside)
+        return write(destination, payload, **kwargs)
+
+    monkeypatch.setattr(config_module, 'write_atomic', race_copy)
+    with pytest.raises(ConfigError):
+        save_config(path, _state('new layout'))
+    assert path.read_bytes() == before
+    assert copy.read_bytes() == b'other rollback copy'
+    assert copy.is_symlink() == (racing_entry == 'symlink')
+    assert outside.read_bytes() == b'other rollback copy'
+    assert sorted(p.name for p in path.parent.iterdir()) == [path.name, copy.name]
+
+
 def test_a_current_config_gets_no_pre_migration_copy(tmp_path):
     path = tmp_path / "aterm" / "config.json"
     save_config(path, _state())
@@ -116,7 +146,7 @@ def test_v3_migration_saves_the_original_bytes_for_downgrade(tmp_path):
     save_config(path, state)
     copy = path.with_name("config.json.pre-v4")
     assert json.loads(path.read_text()) == {
-        **_v1_config(), "version": 4, "outside_layout": [],
+        **_v1_config(), "version": 5, "outside_layout": [], "project_order": "alphabetical",
     }
     assert copy.read_bytes() == original
     state.groups[0].rename("New name")

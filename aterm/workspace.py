@@ -77,6 +77,7 @@ class _TerminalEntry(_TabEntry):
     mark_label: Gtk.Label
     state: TerminalState | None = None
     activity: str | None = None
+    activity_colour: str = ""
 
 
 class ProjectWorkspace:
@@ -95,12 +96,15 @@ class Workspace(Gtk.Stack):
         self, *, on_add_project: Callable[[], None] | None = None,
         on_tab_order_changed: Callable[[str], None] | None = None,
         on_tab_reveal: Callable[[], None] | None = None,
+        on_metadata_changed: Callable[[], None] | None = None,
     ) -> None:
         super().__init__()
         self._projects: dict[str, ProjectWorkspace] = {}
         self._visible_project_id: str | None = None
         self._on_tab_order_changed = on_tab_order_changed
         self._on_tab_reveal = on_tab_reveal
+        self._on_metadata_changed = on_metadata_changed
+
         blank = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         blank.set_valign(Gtk.Align.CENTER)
         blank.set_halign(Gtk.Align.CENTER)
@@ -148,14 +152,14 @@ class Workspace(Gtk.Stack):
             for entry in workspace.tabs.values():
                 cells.append((f"{project.name} · {entry.base_label}", entry.tab.widget))
                 if entry.state is not None:
-                    states.append((entry.tab.widget, entry.state))
+                    states.append(entry)
         count = len(cells)
         suffix = "terminal" if count == 1 else "terminals"
         self._grid.title_label.set_text(f"{group.name} — {count} {suffix}")
         if cells != [(title, widget) for title, widget, _frame in self._grid.cells]:
             self._grid.set_cells(cells)
-            for widget, state in states:
-                self._grid.set_cell_state(widget, state)
+            for entry in states:
+                self._render_terminal_status(entry)
         self.set_visible_child_name("grid")
 
     def refresh_grid(self) -> None:
@@ -304,6 +308,7 @@ class Workspace(Gtk.Stack):
             self.refresh_grid()
         elif reveal:
             self.show_project(project.id)
+        self._metadata_changed()
 
     def add_viewer(
         self,
@@ -344,6 +349,11 @@ class Workspace(Gtk.Stack):
         self._describe_close(workspace.project, entry, key)
         if reveal:
             self.show_project(project.id)
+        self._metadata_changed()
+
+    def _metadata_changed(self) -> None:
+        if self._on_metadata_changed is not None:
+            self._on_metadata_changed()
 
     def _on_viewer_popup(self, notebook: Gtk.Notebook, workspace: ProjectWorkspace) -> bool:
         """Handle the notebook's standard popup binding on a file tab."""
@@ -522,6 +532,7 @@ class Workspace(Gtk.Stack):
                 focus.grab_focus()
         if self._on_tab_order_changed is not None:
             self._on_tab_order_changed(workspace.project.id)
+        self._metadata_changed()
 
     def tabs(self):
         """Yield every open terminal and viewer tab across all projects."""
@@ -593,7 +604,7 @@ class Workspace(Gtk.Stack):
         self.show_project(project_id)
         return True
 
-    def remove_project(self, project_id: str) -> None:
+    def remove_project(self, project_id: str, *, notify: bool = True) -> None:
         """Destroy a removed project's viewers and its stack page."""
         workspace = self._projects.pop(project_id, None)
         if workspace is None:
@@ -607,6 +618,8 @@ class Workspace(Gtk.Stack):
             if not self.grid_active():
                 self.set_visible_child_name("none")
         self.remove(workspace.notebook)
+        if notify:
+            self._metadata_changed()
 
     def reset(self) -> None:
         """Destroy every tab and notebook without touching any tmux session.
@@ -616,7 +629,7 @@ class Workspace(Gtk.Stack):
         """
         self.cancel_pending_focus()
         for project_id in list(self._projects):
-            self.remove_project(project_id)
+            self.remove_project(project_id, notify=False)
         # A reset replaces the world every async completion belonged to. Bump
         # the generation here, at the one place the world changes, so a caller
         # cannot forget it (ARC-50).
@@ -635,6 +648,7 @@ class Workspace(Gtk.Stack):
         if index >= 0:
             workspace.notebook.remove_page(index)
         self.show_project(project_id)
+        self._metadata_changed()
         return entry.tab
 
     def tab_for(self, project_id: str, terminal_id: str) -> TabLike | None:
@@ -700,8 +714,7 @@ class Workspace(Gtk.Stack):
         if entry is None:
             return
         entry.state = state
-        apply_status(entry.status_label, state)
-        self._grid.set_cell_state(entry.tab.widget, state)
+        self._render_terminal_status(entry)
         self._describe_terminal(workspace, entry)
 
     def set_terminal_mark(self, project_id: str, terminal_id: str, marked: bool) -> None:
@@ -712,13 +725,22 @@ class Workspace(Gtk.Stack):
             self._describe_terminal(workspace, entry)
 
     def set_terminal_activity(
-        self, project_id: str, terminal_id: str, activity: str | None
+        self, project_id: str, terminal_id: str, activity: str | None,
+        colour: str = "",
     ) -> None:
         workspace = self._projects.get(project_id)
         entry = workspace.tabs.get(terminal_id) if workspace is not None else None
-        if entry is not None and entry.activity != activity:
+        if entry is not None and (entry.activity != activity or entry.activity_colour != colour):
             entry.activity = activity
+            entry.activity_colour = colour
+            self._render_terminal_status(entry)
             self._describe_terminal(workspace, entry)
+
+    def _render_terminal_status(self, entry: _TerminalEntry) -> None:
+        """Keep state and retained activity descriptions together on refresh."""
+        state = entry.state or TerminalState.CONNECTING
+        apply_status(entry.status_label, state, entry.activity_colour, entry.activity)
+        self._grid.set_cell_state(entry.tab.widget, state, entry.activity_colour, entry.activity)
 
     def refresh_project_accessibility(self, project_id: str) -> None:
         workspace = self._projects.get(project_id)
@@ -819,6 +841,8 @@ class Workspace(Gtk.Stack):
     ) -> tuple[Gtk.Box, Gtk.Label, Gtk.Button]:
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         label = _TerminalName() if terminal_name else Gtk.Label()
+        from aterm.ui_style import role
+        role(label, "tab-name")
         label.set_ellipsize(Pango.EllipsizeMode.END)
         label.set_max_width_chars(TAB_LABEL_MAX_WIDTH_CHARS)
         # Reserve space for a short name while letting long names yield to

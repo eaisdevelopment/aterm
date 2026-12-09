@@ -121,13 +121,23 @@ def exercise(app, project, terminal, files, record, ready, send, with_wrap, evid
                 rows += 1
             return rows
 
-        split = app.workspace_pane.get_parent()
+        center = app.workspace_pane.get_parent()
+        split = center.get_parent()
+        # The right panel is capped at15% of the window. Widen the navigator
+        # instead: this consumes viewer width without asking the sidebar to
+        # violate that owner rule or sampling its transient pre-clamp width.
+        check("viewer.wrap-split-target", isinstance(split, Gtk.Paned)
+              and split.get_child2() is center)
         wide = view.get_allocated_width()
         check("viewer.wrap-first-line", until(lambda: display_rows() > 1))
         wide_rows = display_rows()
         split.set_position(split.get_position() + 210)
         check("viewer.wrap-reflow", until(lambda: view.get_allocated_width() < wide
-              and display_rows() > wide_rows), wide=wide, wide_rows=wide_rows)
+              and display_rows() > wide_rows), wide=wide, wide_rows=wide_rows,
+              narrow=view.get_allocated_width(), narrow_rows=display_rows())
+        check("viewer.wrap-sidebar-cap", until(lambda: app.right_panel.get_mapped()
+              and 0 < app.right_panel.get_allocated_width() <= window.get_allocated_width() * 15 // 100),
+              sidebar=app.right_panel.get_allocated_width(), cap=window.get_allocated_width() * 15 // 100)
         check("viewer.wrap-logical-position", nav.position() == (2, 1)
               and buffer.get_line_count() == 4)
         viewer.set_show_line_numbers(True)

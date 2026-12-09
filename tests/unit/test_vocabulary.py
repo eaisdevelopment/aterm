@@ -1,9 +1,10 @@
-"""Decision D-02: a saved snapshot is a Layout everywhere the user reads it.
+"""Decision D-02: named saved snapshots retain the Layout vocabulary.
 
 The menu, the dialogs and the README used to call the same thing a Session, a
 Set and a saved layout. This test is the cheap guard the plan asked for: it
 looks for the old words in user-facing strings, not in the module names, the
 sets/ directory or the JSON schema, which keep their internal names.
+WM-08 explicitly adds two differently scoped chosen-path session-file actions.
 """
 
 from __future__ import annotations
@@ -35,11 +36,17 @@ FORBIDDEN = (
     "saved set",
 )
 
+# WM-08 uses these exact owner-requested labels for portable metadata files;
+# the old generic Save/Load Session wording remains forbidden everywhere else.
+SESSION_FILE_LABELS = ("Save Session As…", "Load Session…")
+
 
 def test_no_user_facing_old_vocabulary_remains():
     offenders = []
     for path in USER_FACING:
         text = path.read_text(encoding="utf-8")
+        for label in SESSION_FILE_LABELS:
+            text = text.replace(label, "")
         for phrase in FORBIDDEN:
             if phrase in text:
                 offenders.append(f"{path.name}: {phrase}")

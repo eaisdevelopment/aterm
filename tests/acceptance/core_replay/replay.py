@@ -1,4 +1,4 @@
-"""Prepare fresh source-only probes, run bounded jobs and assemble all 172 candidate rows.
+"""Prepare fresh source-only probes, run bounded jobs and inventory all release rows.
 
 Only plan is a host-safe read-only action. Prepare/run/assemble require the
 root-marked disconnected disposable fixture. No owner answers, agent profiles,
@@ -22,7 +22,7 @@ import xml.etree.ElementTree as ET
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from adapt import materialize
 from catalog import jobs, rules
-from common import (BACKENDS, DISPLAY_NAMES, HERE, NEW_IDS, check_checkout, digest, fixture_guard,
+from common import (BACKENDS, DISPLAY_NAMES, HERE, MILESTONE_IDS, NEW_IDS, check_checkout, digest, fixture_guard,
                     git, load_json, manifest_rows, save_json)
 from safety import SafetyError, directory_fd, read_at
 
@@ -64,7 +64,8 @@ def prepare(args: argparse.Namespace) -> None:
         raise SafetyError("candidate schema compatibility pins missing")
     metadata = {"version": 1, "candidate": args.sha, "package_version": args.version, "nonce": args.nonce,
                 "checkout": str(source), "sway_prefix": str(args.sway_prefix.absolute()),
-                "inherited_ids": sorted(required - NEW_IDS), "newer_ids": sorted(NEW_IDS),
+                "inherited_ids": sorted(required - NEW_IDS - MILESTONE_IDS), "newer_ids": sorted(NEW_IDS),
+                "milestone_ids": sorted(MILESTONE_IDS),
                 "tool_hashes": tool_hashes(), "generated_hashes": generated,
                 "schema_pins": pins[0], "fixture_proof": proof}
     save_json(output / "candidate.json", metadata)
@@ -72,7 +73,8 @@ def prepare(args: argparse.Namespace) -> None:
         "candidate": args.sha, "version": args.version, "status": "not-run",
         "sources": rule["sources"], "pending_condition": rule.get("pending_condition")}
         for backend in BACKENDS for row, rule in sorted(rules().items())])
-    print(json.dumps({"prepared": str(output), "inherited_pairs": 148, "newer_pairs": 24,
+    print(json.dumps({"prepared": str(output), "inherited_pairs": len(BACKENDS) * len(required - NEW_IDS - MILESTONE_IDS),
+                      "newer_pairs": len(BACKENDS) * len(NEW_IDS), "milestone_pairs": len(BACKENDS) * len(MILESTONE_IDS),
                       "executed": False, "historical_evidence_copied": False}), flush=True)
 
 
@@ -376,7 +378,8 @@ def assemble(args: argparse.Namespace) -> int:
                            "artifact": ", ".join(references) or "plan.json; no current execution receipt",
                            "paths": sorted(set(rule["paths"] + ["aterm", "tests/acceptance/core_replay"])),
                            "pending_condition": rule.get("pending_condition"), "sources": rule["sources"]})
-    if len(matrix) != 172 or len({(row["id"], row["display"]) for row in matrix}) != 172:
+    required_pairs = len(BACKENDS) * len(rules())
+    if len(matrix) != required_pairs or len({(row["id"], row["display"]) for row in matrix}) != required_pairs:
         raise SafetyError("candidate matrix is incomplete")
     save_json(output / "candidate-matrix.json", matrix)
     counts = dict(collections.Counter(row["result"] for row in matrix))
@@ -386,7 +389,7 @@ def assemble(args: argparse.Namespace) -> int:
                                                "results": launcher, "alive_only_or_api_mapping_accepted": False})
     normal_ready = all(value == "pass" for value in launcher.values())
     print(json.dumps({"candidate": metadata["candidate"], "version": metadata["package_version"],
-                      "rows": 172, "results": counts, "normal_launcher": launcher,
+                      "rows": required_pairs, "results": counts, "normal_launcher": launcher,
                       "release_ready": normal_ready and all(row["result"] == "pass" for row in matrix)}), flush=True)
     if args.gate:
         with (output / "gate-report.md").open("w") as report:
@@ -418,7 +421,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.action == "plan":
-            print(json.dumps({"inherited_per_display": 74, "newer_per_display": 12, "rows": rules(),
+            print(json.dumps({"inherited_per_display": len(rules()) - len(NEW_IDS) - len(MILESTONE_IDS),
+                              "newer_per_display": len(NEW_IDS), "milestone_per_display": len(MILESTONE_IDS), "rows": rules(),
                               "jobs": {backend: [job._asdict() for job in jobs(backend)] for backend in BACKENDS}}, indent=2))
             return 0
         if args.action == "prepare":

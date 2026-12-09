@@ -46,11 +46,12 @@ def test_the_menu_bar_offers_file_view_and_help():
     window = build_test_window(app)
     labels = _labels(app.menu_bar)
 
-    assert labels == ["File", "View", "Help"]
+    # WM-01 adds the owner-requested on-demand Management menu.
+    assert labels == ["File", "View", "Management", "Help"]
     view_menu = app.menu_bar.get_children()[1].get_submenu()
     assert _labels(view_menu) == [
         "Go to Terminal…", "All Terminals", "Activity Dashboard", "Supervisor and Resources", "Recover Terminals",
-        "Marked Terminals", "Jump to Next Marked Terminal",
+        "Marked Terminals", "Jump to Next Marked Terminal", "", "Interface Text Size",
     ]
     file_menu = app.menu_bar.get_children()[0].get_submenu()
     file_labels = _labels(file_menu)
