@@ -188,7 +188,9 @@ def newer_driver(source: str) -> str:
         elif job == "continuity":
             for phase in ("initial", "restart"):
                 run(["tests/acceptance/workspace_continuity_live.py", phase, str(root),
-                     "--pointer-evidence", str(evidence)], f"{backend}-continuity-{phase}.log", 120)
+                     "--pointer-evidence", str(evidence),
+                     *(["--saved-workspace-fixture"] if phase == "restart" else [])],
+                    f"{backend}-continuity-{phase}.log", 120)
         elif job == "terminal-menu":
             run([str(evidence / "terminal_probe.py"), str(root)], f"{backend}-terminal-menu.log", 120)
         elif job == "files-menu":
@@ -235,6 +237,16 @@ def materialize(output: Path) -> dict[str, str]:
         if str(target_relative) == "exact-features/created_recovery.py":
             content = replace(content, 'assert __version__ == "1.0.0"',
                               'assert __version__ == os.environ["ATERM_REPLAY_VERSION"]')
+        if str(target_relative) in ("exact-features/created_recovery.py",
+                                    "exact-features/ownership_instrumented.py",
+                                    "exact-features/marked_instrumented.py"):
+            condition = 'args.phase == "restart"' if target.name == "marked_instrumented.py" else 'phase == "restart"'
+            indent = "    " if target.name == "marked_instrumented.py" else ""
+            content = replace(content, indent + 'app.do_activate()',
+                indent + f'if {condition}:\n'
+                + indent + '    from tests.acceptance.workspace_startup_fixture import activate_saved_workspace_fixture\n'
+                + indent + '    activate_saved_workspace_fixture(app)\n'
+                + indent + 'else:\n' + indent + '    app.do_activate()')
         if target.name in ("run.py", "direct-run.py"):
             content = contract(content) if str(target_relative) == "switcher-contract/run.py" else runner(content)
         if str(target_relative) == "inherited/features/run.py":

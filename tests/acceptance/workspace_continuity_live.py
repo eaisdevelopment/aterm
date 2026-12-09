@@ -28,7 +28,11 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("phase", choices=("initial", "restart"))
 parser.add_argument("directory", type=Path)
 parser.add_argument("--pointer-evidence", type=Path, help="Use XTEST and capture private display screenshots")
+parser.add_argument("--saved-workspace-fixture", action="store_true",
+                    help="Explicit component restart setup through dialog API, not native D30 acceptance")
 args = parser.parse_args()
+if args.saved_workspace_fixture and args.phase != "restart":
+    parser.error("--saved-workspace-fixture requires restart")
 phase, root = args.phase, args.directory.resolve(strict=True)
 for variable in ("XDG_CONFIG_HOME", "TMUX_TMPDIR"):
     if root not in Path(os.environ[variable]).resolve().parents:
@@ -128,7 +132,11 @@ app = create_application(tmux)
 check("private_application", app.register() and not app.get_is_remote(),
       head=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
       display=os.environ["GDK_BACKEND"])
-app.do_activate()
+if args.saved_workspace_fixture:
+    from tests.acceptance.workspace_startup_fixture import activate_saved_workspace_fixture
+    activate_saved_workspace_fixture(app)
+else:
+    app.do_activate()
 check("window_visible", until(app.window.get_mapped))
 check("same_pane", [pane_identity(terminal), pane_identity(other)] == json.loads((root / "pane").read_text()), phase=phase)
 

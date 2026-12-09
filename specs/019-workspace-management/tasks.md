@@ -1099,3 +1099,40 @@ remain; no application code, timeout or expected result changes.
 Post-edit guarded replay/controller/summary/invariant checks pass 86 tests,
 zero skips, exit 0 and verified cleanup; core-native-wheel-target-focused.log.
 Lint/whitespace pass. Actual corrected native keys replay remains required.
+
+## Wheel completion and ownership restart setup
+
+At 1b8a0fcc8154a7c91edd9daf4f0ddc6354368bb2, the corrected key/wheel job
+completes on both displays, including original coalescing, TUI mouse-report,
+history/input and identity checks. Its partial matrix has ten passed / zero
+failed / 186 Not run, controller exit 0 and exact container removal verified:
+/home/dev/aterm-candidates/core-wheel-1b8a0fc/. All three hosted CI jobs pass.
+
+The next group completes switcher-targets (all sixty targets), contract and
+lifecycle jobs on both displays, but ownership-created restart waits at the
+new recovery prompt after its create/load/ordinary-quit checks passed. Its
+original deadlines fail on both displays. The group remains failed overall:
+two passed / four failed / 190 Not run, controller exit 1, exact container
+removed; /home/dev/aterm-candidates/core-baseline-batch4-1b8a0fc/.
+Composite release rows are not promoted from a subset of passing jobs.
+
+The created-ownership, ownership-lifecycle and manual-mark retained restart
+adaptations now explicitly activate through workspace_startup_fixture.py.
+Continuity opts in only for restart with --saved-workspace-fixture. The helper
+answers only the exact mapped WM-07 prompt during that activation, choosing
+Keep Saved Workspace when available, otherwise Restore Latest. It removes its
+timer on success/error and cannot answer later dialogs. Its JSON describes API
+setup, not a passing recovery check: legacy direct-destroy phases need not have
+finished a backup. No original assertion, deadline or native input was changed;
+no normal launch, corrupt-config prompt or native WM-07 probe is intercepted.
+
+Five real GTK dialog tests independently verify both choices, refusal to answer
+different titles/text, no response to later decisions and timer cleanup when
+activation raises. Combined guarded X11 replay/controller/summary/invariant/
+isolation checks pass 112 tests, zero skips, exit 0 and verified cleanup;
+/home/dev/temp/aterm-backlog-delivery-2026-12-08/core-owner-startup-real-dialogs.log.
+Lint and whitespace pass. Actual adapted ownership/mark/continuity replays and
+new exact-head CI remain required. Spec-010 preview selects zero claims for
+these acceptance-only files (outside the pilot; no external send), recorded in
+spec010-startup-fixture-scope.json in the same Home evidence root. This is not
+a full spec or release acceptance claim.

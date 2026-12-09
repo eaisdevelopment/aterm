@@ -344,3 +344,15 @@ absolute buffer rows; locate the fixed silent reader sample from its cursor,
 not a guessed viewport origin. Native submenu input holds its triggering key
 until the popup paints, preserving Weston 13's grab serial. Failed diagnostics
 remain separate from final native matrix receipts in the task records.
+
+Retained component restart grounding: no knowledge vault is configured. Reused
+unchanged full WM-07/010/016 rules and read the complete pinned created-recovery,
+ownership and mark actors plus current continuity actor. Their restart assertions
+require the saved layout/ownership/marks; explicit Keep Saved (or the matching
+backup when config agrees) preserves that scenario while respecting the new
+startup decision. Actual native WM-07 remains separate. A shared test-only
+activation helper avoids a global dialog interception; real GTK negative tests
+prove it cannot consume unrelated or later decisions. Private fixture roots,
+bounded services and the existing exact-image controller remain mandatory;
+configuration/credentials outside those roots are N/A. Source-only spec-010
+preview selects no claims for this test scope, not a zero-drift full review.

@@ -70,6 +70,16 @@ can land outside the terminal when native window sizes/sidebar allocations
 differ. Coalescing, actual mouse-report bytes, program/history behavior, pane
 identity and unintended-input assertions remain mandatory.
 
+Created-terminal ownership, ownership lifecycle and manual-mark restart
+adaptations use workspace_startup_fixture.activate_saved_workspace_fixture.
+Continuity's restart opts in with --saved-workspace-fixture. Only during those
+explicit activations does setup answer the exact WM-07 dialog (Keep Saved when
+available, otherwise Restore Latest). Its JSON is descriptive setup, not a
+passing recovery check: directly destroyed legacy GUI fixtures may not have
+finished a backup. All original persistence, input, identity and action checks
+remain. The timer is removed after activation and cannot answer later dialogs.
+Normal launch and the separate native WM-07 probe do not use this helper.
+
 Supply a clean full-history candidate checkout owned/readable by UID 12345,
 with all schema tags at their pinned commits. Run these tools **from that exact
 checkout**; no other installed ATerm import is accepted. Start the fixture's
