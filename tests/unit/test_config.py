@@ -1,5 +1,8 @@
 import json
+import os
 import stat
+import subprocess
+import sys
 import threading
 
 import pytest
@@ -14,6 +17,37 @@ from aterm.config import (
     serialize_config,
 )
 from aterm.model import AppState, Group, MAX_OUTSIDE_LAYOUT, OutsideTerminal, Project, Terminal
+
+
+@pytest.mark.parametrize('through_link', [False, True])
+def test_save_refuses_a_fifo_without_waiting_for_a_writer(tmp_path, through_link):
+    """An existing non-regular config is refused without blocking or replacing it."""
+    pipe = tmp_path / 'pipe'
+    os.mkfifo(pipe, 0o600)
+    path = tmp_path / 'config.json' if through_link else pipe
+    if through_link:
+        path.symlink_to(pipe)
+    before = sorted(p.name for p in tmp_path.iterdir())
+    script = '''
+import sys
+from aterm.config import ConfigError, save_config
+from aterm.model import AppState
+try:
+    save_config(sys.argv[1], AppState())
+except ConfigError as error:
+    print(error)
+else:
+    raise SystemExit('unexpectedly replaced the FIFO')
+'''
+    # A separate bounded child proves the real open does not wait indefinitely;
+    # subprocess.run kills and reaps it if the old blocking path is reached.
+    result = subprocess.run([sys.executable, '-c', script, str(path)],
+                            capture_output=True, text=True, timeout=3)
+    assert result.returncode == 0, result.stderr
+    assert 'not a regular file' in result.stdout
+    assert stat.S_ISFIFO(pipe.stat().st_mode)
+    assert path.is_symlink() == through_link
+    assert sorted(p.name for p in tmp_path.iterdir()) == before
 
 
 def _state() -> AppState:
