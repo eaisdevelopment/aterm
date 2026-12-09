@@ -1185,3 +1185,38 @@ No application or installed owner code changed in this follow-up.
 
 Sway's exact output-mode syntax was checked against its 1.9 manual:
 https://raw.githubusercontent.com/swaywm/sway/1.9/sway/sway-output.5.scd .
+
+## Retained panel, recovery and viewer follow-up
+
+At 186a02da282e12dfe5f9f9a99c9cf9727edae1b2, all three hosted checks pass.
+The panel replay completes Files-menu and continuity on both displays, and
+terminal-menu on X11. Wayland's original roomy-label, inactive rename and pane
+assertions pass, then its new constrained resize fails because swaymsg consumes
+`--custom` as its own option. The adapter now terminates swaymsg option parsing
+with `--`, keeping every 920px short/long/control assertion. Partial result:
+seven passed / one failed / 188 Not run; controller exit 1, container removed;
+/home/dev/aterm-candidates/core-panels-186a02d/.
+
+The remaining group completes owner, navigator and containment jobs on both
+displays. Scripted owner checks remain supporting, never human comprehension
+evidence. Config recovery fails because its flat byte snapshot reads D30's
+recovery directory as a file. Snapshot the whole bounded private tree instead:
+all paths, entry types, modes, exact byte digests and literal symlink targets;
+do not ignore nested backups. Limits are 256 entries, eight levels, 32 MiB per
+file and 384 MiB total, with explicit fixture failure on overflow.
+
+Viewer navigation passes find/go-to and edit-preservation checks on both
+displays, then fails wrap reflow. The old divider operation adds 210px to what
+is now the viewer's left-child allocation in the center/resources split. Assert
+that child relationship and subtract 210px; retain the strict narrower-view
+and increased-display-row predicate, with both measurements reported. Logical
+lines, copy, save/reload and zero unintended terminal-input assertions remain.
+Partial result: two passed / six failed / 188 Not run; exit 1, container removed;
+/home/dev/aterm-candidates/core-remaining-186a02d/.
+
+After these fixture-only edits, 132 focused tests pass on real private X11,
+zero skips, exit 0; guarded cleanup, lint and whitespace checks pass. Receipt:
+/home/dev/temp/aterm-backlog-delivery-2026-12-08/core-config-wrap-labels-focused.log.
+Spec-010's free preview selects zero claims for the three changed acceptance
+files, with no warnings or external send. Native corrected replays remain
+required. No application, owner checkout, installed app or live session changed.

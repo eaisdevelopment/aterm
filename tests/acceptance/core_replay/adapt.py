@@ -333,7 +333,7 @@ def materialize(output: Path) -> dict[str, str]:
         outputs = json.loads(subprocess.check_output(["swaymsg", "-t", "get_outputs"], text=True, timeout=5))
         current_output, = [output for output in outputs if output["active"]]
         changed = json.loads(subprocess.check_output(
-            ["swaymsg", "output", current_output["name"], "mode", "--custom", "920x900"],
+            ["swaymsg", "--", "output", current_output["name"], "mode", "--custom", "920x900"],
             text=True, timeout=5))
         check("labels.private-output-resized", changed and all(item["success"] for item in changed))
     else:

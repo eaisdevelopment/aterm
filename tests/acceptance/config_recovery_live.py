@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import hashlib
+import stat
 import subprocess
 import sys
 import tempfile
@@ -24,6 +26,37 @@ PROJECT_ID = "p_recovery"
 VISIBLE = Terminal("t_recovery", "Synthetic terminal")
 HIDDEN = Terminal("t_retained", "Retained terminal")
 FOREIGN = Terminal("t_foreign", "External terminal")
+
+
+def snapshot_config_tree(root: Path) -> dict[str, tuple[int, str]]:
+    """Compare every private config entry, including nested D30 history."""
+    entries: dict[str, tuple[int, str]] = {}
+    total_bytes = 0
+
+    def visit(path: Path, depth: int) -> None:
+        nonlocal total_bytes
+        if depth > 8 or len(entries) >= 256:
+            raise AssertionError("private configuration snapshot exceeds fixture bounds")
+        mode = path.lstat().st_mode
+        relative = str(path.relative_to(root))
+        if stat.S_ISDIR(mode):
+            entries[relative] = (mode, "directory")
+            for child in sorted(path.iterdir()):
+                visit(child, depth + 1)
+        elif stat.S_ISLNK(mode):
+            entries[relative] = (mode, os.readlink(path))
+        elif stat.S_ISREG(mode):
+            with path.open("rb") as stream:
+                data = stream.read(32 * 1024**2 + 1)
+            total_bytes += len(data)
+            if len(data) > 32 * 1024**2 or total_bytes > 384 * 1024**2:
+                raise AssertionError("private configuration bytes exceed fixture bounds")
+            entries[relative] = (mode, hashlib.sha256(data).hexdigest())
+        else:
+            raise AssertionError(f"unexpected configuration entry type: {relative}")
+
+    visit(root, 0)
+    return entries
 
 
 def startup(stage: str, tmux: str, config: Path) -> None:
@@ -122,10 +155,10 @@ def main() -> None:
             backup = config.with_name("config.json.bak")
             invalid = config.with_name("config.json.pre-v3")
             invalid.write_bytes(b"invalid migration copy")
-            files = {path.name: path.read_bytes() for path in config.parent.iterdir()}
+            files = snapshot_config_tree(config.parent)
             launch("cancelled")
             check("cancelled.files-kept",
-                  files == {path.name: path.read_bytes() for path in config.parent.iterdir()})
+                  files == snapshot_config_tree(config.parent), entries=len(files))
             check("cancelled.panes-kept", panes() == expected_panes)
 
             launch("restored")
