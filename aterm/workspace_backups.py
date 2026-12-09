@@ -49,16 +49,28 @@ class WorkspaceHistory:
 
     @contextmanager
     def _directory(self, *, create: bool = False):
-        if create:
-            self.path.mkdir(mode=0o700, exist_ok=True)
-        descriptor = os.open(self.path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+        parent = os.open(self.path.parent, flags)
+        descriptor = None
         try:
+            if create:
+                try:
+                    os.mkdir(self.path.name, mode=0o700, dir_fd=parent)
+                except FileExistsError:
+                    pass
+            descriptor = os.open(self.path.name, flags, dir_fd=parent)
             info = os.fstat(descriptor)
             if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
                 raise PermissionError("Workspace recovery requires an owned mode-0700 directory")
+            if create:
+                # Sync even on a retry after an earlier failed parent fsync:
+                # the directory may exist without its entry being durable yet.
+                os.fsync(parent)
             yield descriptor
         finally:
-            os.close(descriptor)
+            if descriptor is not None:
+                os.close(descriptor)
+            os.close(parent)
 
     @staticmethod
     def _read_point(directory: int, name: str, digest: str) -> bytes:
@@ -132,7 +144,8 @@ class WorkspaceHistory:
                             return
                         raise FileExistsError("The recovery-point name already exists; it was preserved")
                     write_atomic(Path(f"/proc/self/fd/{directory}") / name, payload,
-                                 mode=0o600, prefix=".workspace-backup-", before_replace=refuse_existing)
+                                 mode=0o600, prefix=".workspace-backup-", before_replace=refuse_existing,
+                                 replace_existing=False)
                     points = (point, *previous.points)
                 # A failed retention pass must never let a late old request
                 # replace the newer durable recovery point.
