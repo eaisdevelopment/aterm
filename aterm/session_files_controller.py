@@ -55,6 +55,7 @@ class SessionFilesController:
                 and generation == self._store.generation)
 
     def _check_path(self, chosen) -> Path:
+        """Resolve filesystem paths on the file worker, never the GTK thread."""
         target = Path(chosen).absolute()
         canonical = target.resolve(strict=False)
         config = self._config_path().resolve(strict=False)
@@ -83,9 +84,13 @@ class SessionFilesController:
             chosen = dialogs.ask_session_path(window, save=save, folder=self._folder or str(Path.home()))
             if chosen is None or not self._active(generation):
                 return False
-            path = self._check_path(chosen)
+            state = self._store.layout
+            payload = snapshot_workspace(state, tabs_in_layout(state, self._state_tabs())) if save else None
+            path = wait_for_startup_work(self._submit_file, lambda: self._check_path(chosen))
+            if not self._active(generation):
+                return False
             self._folder = str(path.parent)
-            return self._save(path, generation) if save else self._load(path, generation)
+            return self._save(path, generation, payload) if save else self._load(path, generation)
         except (ConfigError, WorkspaceDocumentError, OSError, RuntimeError) as exc:
             if self._active(generation):
                 dialogs.show_error(window, "Cannot save session" if save else "Cannot load session",
@@ -98,9 +103,7 @@ class SessionFilesController:
             if not self._closing() and self._window() is window:
                 window.set_sensitive(sensitive)
 
-    def _save(self, path, generation) -> bool:
-        state = self._store.layout
-        payload = snapshot_workspace(state, tabs_in_layout(state, self._state_tabs()))
+    def _save(self, path, generation, payload: bytes) -> bool:
         destination = wait_for_startup_work(self._submit_file, lambda: inspect_destination(path))
         if not self._active(generation):
             return False
