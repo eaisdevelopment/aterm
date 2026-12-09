@@ -294,3 +294,13 @@ Use original server/reader start ticks as well as session/pane IDs, and a raw
 reader plus private clipboard sentinel for every action. Do not treat a passing
 unit suite, API activation or wrong-mounted older worktree as native acceptance.
 The final source/runtime and remaining independent gates are recorded in tasks.
+
+Combined monitoring acceptance grounding: no configured knowledge vault; full
+019 and 015 reread, with existing 018 resource/event implementation and unchanged
+configuration loaders inspected. Spec 015 explicitly permits a controlled clock
+for threshold tests. Rebind only the two activity consumers, leaving resource
+sampling, native input and process deadlines on real time. Actual reader output
+proves the reset path. Use more than twenty real private worker processes and an
+independent comparison oracle over the complete sample before the display limit.
+Native project-menu targeting awaits the post-rebuild painted row and verifies
+its hit identity; no application behavior changes were needed for this probe.

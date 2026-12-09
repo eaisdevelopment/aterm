@@ -5,12 +5,12 @@
 | WM-01 D29 management | Implemented; native milestone verified with an unresolved earlier probe failure; final integrated review open | Dedicated-server inventory, verified detach/open/confirmed close, future-pane history, allowlisted export and complete-scope confirmed stop/restart-empty. See the D29 checkpoint below. |
 | WM-02 D23 creation | Implemented; native milestone verified, final release acceptance open | Real root/folder menu creation, both Cancel choices, literal spaces, collision/invalid-name refusal on X11 and native Wayland. |
 | WM-03 D24 copy | Implemented; native milestone verified, final release acceptance open | Cross-project native Copy/Paste, binary/empty recursive copies, clicked folder, collisions, inaccessible destination, symlink refusal, unchanged clipboard and readers; cleanup repair integrated. |
-| WM-04 D25 indicators | Implemented; integrated/native acceptance pending | Each tab uses its own ActivityStatus color; explicit neutral reset and unchanged attachment text. |
-| WM-05 D26 process sorting | Implemented; integrated/native acceptance pending | Ascending-first/reverse column clicks; stable numeric sorting before display limit; unknown CPU last. |
+| WM-04 D25 indicators | Implemented; combined native milestone verified, final release acceptance open | Actual per-tab threshold colors, real-output reset, aggregate independence and neutral off/ended states on both displays. |
+| WM-05 D26 process sorting | Implemented; combined native milestone verified, final release acceptance open | Native ascending/reverse heading clicks over more than twenty actual processes, mixed known/unknown CPU, arrows and refresh persistence. |
 | WM-06 D27/28 ordering | Implemented; native milestone verified, final integrated release acceptance open | Explicit heading modes, schema-v5 persistence, within-group handle drags and boundary-aware menu moves. Both display native results are recorded below. |
 | WM-07 D30 recovery | Implemented; native milestone verified, final integrated release acceptance open | Accepted configuration/tab capture, serialized bounded snapshots, startup Restore/Fresh/Cancel and preservation of newer canonical configuration. |
 | WM-08 D31 session files | Implemented; native milestone verified, final release acceptance open | Native chosen-path Save/Load, mode-0600 atomic exports, overwrite/revision guards, dirty-viewer and ownership transaction. |
-| WM-09 D32 event names | Implemented; integrated/native acceptance pending | Structured bounded events, observed labels retained, truthful detection wording and explicit raw-ID diagnostics. |
+| WM-09 D32 event names | Implemented; combined native milestone verified, final release acceptance open | Real project rename and reader termination preserve old event names and use freshly observed names for later detection changes. |
 | WM-10 D6 UI text sizing | Implemented; native acceptance in progress | View → Interface Text Size, persisted desktop-relative choices, font-aware process columns and scrolling. Preserve VTE/viewer content fonts. |
 | WM-11 D7 Debian distribution | Candidate prepared; package backend verified, installed GUI/coexistence open | Unpublished 1.5.0 source/deb/checksums at bda3395; actual 1.4→1.5→1.4 install/upgrade/downgrade/remove/reinstall/purge preserves raw readers and metadata. Final candidate replay and publication decision remain open. |
 | UI-01 approved readability | Standalone implementation checkpoint a658010 | Draft PR #188; full X11/Wayland suites each 1,651 passed, further acceptance remains open. |
@@ -675,3 +675,46 @@ without navigating system temp. Receipts remain under
   management probe failure remains disclosed; Files passes do not diagnose it.
 
 This milestone advances the complete owner goal; it does not complete it.
+
+## Combined native monitoring milestone (9 December)
+
+Source HEAD 9528a5469b81a8d7989f09acafa42d347d65b376; application tree remains
+b4f4fa070295b82fa6bf2235883d25febf1b1a6d, identical to runtime bda3395.
+Hosted CI for 9528a54 is SUCCESS. The new monitoring probe changes no application
+source or unit tests. Receipts are in the existing Home evidence directory
+/home/dev/temp/aterm-backlog-delivery-2026-12-08/.
+
+- X11: 85 assertions, one native rename dialog, zero unintended input, exit 0;
+  monitoring-native-x11-painted.log and monitoring-native/x11.json. Guard
+  cleanup verified. Actual GdkX11Display is asserted.
+- Native Wayland: the same 85 assertions/one dialog/zero input, exit 0;
+  monitoring-native-wayland-initial.log and monitoring-native/wayland.json.
+  Actual GdkWaylandDisplay is asserted with DISPLAY absent from the app; native
+  input enters Weston's seat through its X11 backend. Existing pinned image,
+  network disabled, 2 GiB/no swap, 256 tasks and finite 180-second deadline.
+- Native divider drag exposes the process headings. Each heading is clicked
+  ascending then descending, compared with an independent comparator across the
+  actual sample before its twenty-row limit. Twenty-five bounded private worker
+  processes supply mixed names, RAM and known/unknown CPU. Visible direction
+  arrows and preservation across a real five-second refresh are checked.
+- Green/yellow/red tab glyphs use spec-015 controlled monotonic offsets, not a
+  claim of ten minutes of elapsed wall time. Actual new PTY output resets Alpha
+  to blue while Beta and its project aggregate remain red. Off/watching/ended
+  indicators are neutral; timers preserve held resource-table focus, unobserved
+  Enter clocks and zero raw input. Native monitoring-off clears Alpha's color.
+- Native project rename freezes old detected-event labels. After a real sample
+  observes the new label, explicitly ending only Beta's private reader produces
+  the new project/tab name with truthful no-longer-detected wording. The footer
+  excludes raw IDs; explicit diagnostic text includes them. Ring/count bounds
+  and exact surviving server/session/pane/reader start identities are verified.
+- Initial harness failures are preserved: an async-reconciliation dictionary was
+  queried before entries existed, then the project menu targeted a stale
+  pre-paint row after a navigator rebuild. The final probe awaits actual entries
+  and a paint, and checks hit identity. No product assertion was weakened.
+  Wayland logged a nonfatal GDK popup-parent unmap warning during shutdown; all
+  input, identity and final assertions passed. This warning is not called fixed.
+- Probe pyflakes and whitespace checks pass. Final UI/D6 true-scale/backdrop,
+  installed GUI/coexistence, final candidate replay, independent review and owner
+  publication decision remain open. Prior management limitations remain recorded.
+
+The complete owner goal stays active; these are monitoring milestone results.
