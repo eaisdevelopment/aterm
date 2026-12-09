@@ -9,7 +9,27 @@ Earlier backlog implementation deferrals do not override that goal. Provider
 work, automatic warning input and in-place project-folder changes stay outside
 this delivery. The published installation remains 1.4.0.
 
-## Exact source and artifacts
+## Consolidated draft integration
+
+The isolated `integrate/workspace-review-complete-2026-12-09` proposal combines
+the completed source-rollback actors, native resource-scrolling actor,
+copy-budget failure tests and documentation. Its `aterm/` Git tree is
+`2c147afc5d37f9291164ffe86dc02af5a139945e`, identical to the exercised runtime
+below. This is a local draft integration, not a merge of source PRs into `main`.
+The proposal's exact committed source/package markers, hashes, CI and fresh
+verification belong to its generated review provenance and receipts. They are
+separate from the historical checkpoint described below.
+
+[PR #208](https://github.com/eaisdevelopment/aterm/pull/208) adds five WM-03
+failure cases: entry-budget exhaustion, real directory-depth acceptance/refusal,
+mid-stream cancellation and controlled-clock expiry. The file-operation suite
+passes all 22 cases. Four isolated removals of the entry/depth/deadline/cancel
+guards each fail at the expected assertion; original working files remain
+unchanged. Interruption assertions forbid any further source read, including an
+EOF read, without fixing an implementation chunk size. The clock test is not a
+five-minute wall-clock run. No production copy code changes.
+
+## Exact source and artifacts — exercised 0fc94d4 checkpoint
 
 Runtime/source-export pin: `0fc94d4b5d5b14f4830dce409c661d33357ef8c1`,
 [draft PR #203](https://github.com/eaisdevelopment/aterm/pull/203). Source,
