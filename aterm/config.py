@@ -430,7 +430,8 @@ def _load_config_bytes(
 def _prepare_rewrite(path: Path) -> None:
     """Check the current contents before making rollback copies."""
     try:
-        raw = path.read_bytes()
+        with _open_regular_config(path) as source:
+            raw = source.read()
     except FileNotFoundError:
         return
     try:
@@ -442,7 +443,7 @@ def _prepare_rewrite(path: Path) -> None:
     if version < CONFIG_VERSION:
         copy = path.with_name(path.name + pre_migration_suffix(version))
         if not copy.exists():
-            write_atomic(copy, raw)
+            write_atomic(copy, raw, replace_existing=False)
     try:
         write_atomic(_backup_path(path), raw, prefix=".config-bak.")
     except OSError:
