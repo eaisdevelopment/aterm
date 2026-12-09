@@ -17,6 +17,8 @@ def main() -> int:
     require_isolated_environment(__file__)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
+    parser.add_argument('--round-trips', action='store_true',
+                        help='Also verify GUI restarts and a named-layout load in fresh processes')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='aterm-project-order-') as directory:
@@ -65,6 +67,9 @@ def main() -> int:
                  '#{session_id}:#{session_created}:#{pane_id}:#{pane_pid}'],
                 text=True, timeout=3).strip() for project in projects}
         original = identities()
+        original_ticks = {key: int(Path('/proc', value.split(':')[-1], 'stat').read_text()
+                                  .rsplit(')', 1)[1].split()[19])
+                          for key, value in original.items()}
         app = create_application('/usr/bin/tmux')
         checks = []
         def check(name, condition):
@@ -95,6 +100,28 @@ def main() -> int:
             view.connect('event-after', input_event)
             view.connect('drag-begin', lambda *_: events.append(['drag-begin', nav.ordering._source]))
             view.connect('drag-end', lambda *_: events.append(['drag-end']))
+            original_ours, original_destination = nav.ordering._ours, nav.ordering._destination
+            original_place = nav.ordering._place
+            def traced_ours(context):
+                answer = original_ours(context)
+                events.append(['drag-owner', answer, nav.ordering._source, nav.ordering._pending_drop,
+                               int(context.get_selected_action())])
+                return answer
+            def traced_destination(x, y):
+                answer = original_destination(x, y)
+                events.append(['drag-destination', int(x), int(y),
+                               [str(answer[0]), answer[1], answer[2]] if answer else None])
+                return answer
+            def traced_place(*arguments, **keywords):
+                answer = original_place(*arguments, **keywords)
+                events.append(['drag-persist', arguments, keywords, answer])
+                return answer
+            def drag_failed(_view, _context, result):
+                events.append(['drag-failed', int(result)])
+                return False  # Preserve GTK's existing failure handling.
+            nav.ordering._ours, nav.ordering._destination = traced_ours, traced_destination
+            nav.ordering._place = traced_place
+            view.connect('drag-failed', drag_failed)
             nav.select_project('p_a')
             view.expand_all()
             frames = []
@@ -288,10 +315,31 @@ def main() -> int:
             check('long-list order durable', load_config(config).groups[0].projects[-1].id == 'p_b')
             check('all identities unchanged', identities() == original)
             check('zero unintended input', quiet())
+            if args.round_trips:
+                # The named layout is fixture setup; the child observes the real
+                # load controller and confirms its dialog with native input.
+                check('manual roundtrip fixture saved', app.layouts.save('Manual ordering roundtrip'))
+                choose('alphabetical')
+                check('alphabetical restart choice persisted', until(
+                    lambda: app.state.project_order == 'alphabetical'
+                    and load_config(config).project_order == 'alphabetical'))
             app.on_quit()
             check('normal quit completes', until(lambda: app.window is None))
             check('normal quit preserves panes', identities() == original and quiet())
-            report = {'display': backend, 'checks': checks, 'same_panes': True, 'zero_input': True}
+            if args.round_trips:
+                from tests.acceptance.project_ordering_roundtrip_live import run_round_trips
+                expected = {
+                    'manual': ['p_a', 'p_z', *[f'p_more_{index}' for index in range(20)], 'p_b'],
+                    'alphabetical': ['p_a', 'p_b', *[f'p_more_{index}' for index in
+                                                sorted(range(20), key=lambda value: str(value))], 'p_z'],
+                    'identities': original, 'start_ticks': original_ticks,
+                    'paths': {project.id: project.path for project in projects},
+                    'parent_pid': os.getpid(),
+                }
+                run_round_trips(root, args.output, expected)
+                check('roundtrip children preserve original panes', identities() == original and quiet())
+            report = {'display': backend, 'checks': checks, 'same_panes': True, 'zero_input': True,
+                      'ordering_drag_events': events}
             (args.output / (backend + '-ordering.json')).write_text(json.dumps(report, indent=2))
             print(json.dumps(report))
         finally:
