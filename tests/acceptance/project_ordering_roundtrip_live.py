@@ -60,6 +60,8 @@ def worker(root: Path, output: Path, phase: str) -> None:
     app = create_application('/usr/bin/tmux')
 
     def check(name, condition):
+        print(json.dumps({'ordering_roundtrip_check': name, 'passed': bool(condition),
+                          'phase': phase, 'gui_pid': os.getpid()}), flush=True)
         assert condition, name
         checks.append(name)
 
@@ -112,6 +114,14 @@ def worker(root: Path, output: Path, phase: str) -> None:
         x, y = button.translate_coordinates(dialog, button.get_allocated_width() // 2,
                                             button.get_allocated_height() // 2)
         origin = dialog.get_window().get_origin()
+        print(json.dumps({'layout_confirmation_click': [origin[-2] + x, origin[-1] + y],
+                          'dialog_origin': list(origin), 'dialog_size': list(dialog.get_size()),
+                          'focus': dialog.get_focus().__gtype__.name if dialog.get_focus() else None}), flush=True)
+        def pressed(_widget, event):
+            print(json.dumps({'layout_confirmation_button_press': [event.x, event.y]}), flush=True)
+            return False
+        button.connect('button-press-event', pressed)
+        button.connect('clicked', lambda *_: print(json.dumps({'layout_confirmation_button_clicked': True}), flush=True))
         commands.append(subprocess.Popen(['xdotool', 'mousemove', str(origin[-2] + x),
                                           str(origin[-1] + y), 'click', '1'], env=pointer_env))
         return GLib.SOURCE_REMOVE
@@ -138,7 +148,9 @@ def worker(root: Path, output: Path, phase: str) -> None:
         if phase == 'alphabetical':
             saved, = [entry for entry in app.layouts.list_saved() if entry.name == 'Manual ordering roundtrip']
             timer = GLib.timeout_add(30, guarded_confirmation)
+            print(json.dumps({'layout_load_requested': saved.id}), flush=True)
             app.layouts.request_load(saved.id, saved.name)
+            print(json.dumps({'layout_load_request_returned': True}), flush=True)
             check('native load confirmation completed', not failures and bool(commands)
                   and until(lambda: all(p.poll() == 0 for p in commands)))
             check('named layout restored manual mode', until(lambda: app.state.project_order == 'manual'))
