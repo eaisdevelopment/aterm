@@ -1074,3 +1074,28 @@ core-diagnostics-and-startup-focused.log in the Home evidence root. Lint and
 whitespace checks pass. Native diagnostic replay and new exact-head CI remain
 required. Full original release/comprehension, independent review and exact-
 candidate publication gates stay open.
+
+## Native diagnostic result and wheel target correction
+
+The diagnostic replay at ebb0ccfaaa88809608615cdcab4c4edcb7d07d23 completes
+activity and verified-created on both displays, including the explicit logged
+startup responses and original persistence/crash/input assertions. Both viewer
+jobs complete with three literal w bytes in the producer and VTE commit traces.
+That does not reproduce or explain the earlier Wayland append failure; it stays
+an unproven limitation, not a claimed fix. Hosted test/Wayland/launch CI is green
+at ebb0ccf. The diagnostic group itself remains failed: 31 passed / eight failed /
+157 Not run, controller exit 1 and exact container removal verified. Receipts:
+/home/dev/aterm-candidates/core-diagnostics-ebb0ccf/.
+
+The Wayland wheel failure reproduces with decisive geometry: requested window
+point [682,384], VTE origin [235,98], VTE allocation [447,669], actual VTE-relative
+pointer [447,286], no scroll events. x=447 is outside a 447-pixel-wide VTE.
+Replace only the fixture's window-fraction target with the actual mapped VTE
+center. Independently require the real pointer to enter that allocation before
+injecting the unchanged three-wheel sequence. The TUI loop explicitly targets
+each program VTE. Original coalescing, report-byte, no-input and identity checks
+remain; no application code, timeout or expected result changes.
+
+Post-edit guarded replay/controller/summary/invariant checks pass 86 tests,
+zero skips, exit 0 and verified cleanup; core-native-wheel-target-focused.log.
+Lint/whitespace pass. Actual corrected native keys replay remains required.

@@ -63,6 +63,13 @@ option for the same setup. Only its retained restart driver supplies it; the
 exercise, normal launch and separate native recovery probe do not. Both retained
 copies of the verified lifecycle driver use the same lifecycle adapter.
 
+The retained wheel fixture targets the mapped VTE's actual center and waits for
+the native pointer to be inside its allocation before injecting its original
+wheel sequence. Each TUI target uses its own VTE. A window-fraction coordinate
+can land outside the terminal when native window sizes/sidebar allocations
+differ. Coalescing, actual mouse-report bytes, program/history behavior, pane
+identity and unintended-input assertions remain mandatory.
+
 Supply a clean full-history candidate checkout owned/readable by UID 12345,
 with all schema tags at their pinned commits. Run these tools **from that exact
 checkout**; no other installed ATerm import is accepted. Start the fixture's

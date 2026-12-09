@@ -245,6 +245,26 @@ def materialize(output: Path) -> dict[str, str]:
                 '                    f"{backend}-{phase}.log")')
         if str(target_relative) == "inherited/features/diagnostic.py":
             content = replace(content,
+                '''                def wheel(button: str, repeat: str = "1") -> None:
+                    pointer(*move(window.get_allocated_width() * 2 // 3,
+                                  window.get_allocated_height() // 2),
+                            "click", "--repeat", repeat, "--delay", "1", button)''',
+                '''                def wheel(button: str, repeat: str = "1", *, target=None) -> None:
+                    target = tab._vte if target is None else target
+                    check("fixture.wheel-target-mapped", target.get_mapped())
+                    width, height = target.get_allocated_width(), target.get_allocated_height()
+                    x, y = target.translate_coordinates(window, width // 2, height // 2)
+                    pointer(*move(x, y))
+                    def inside():
+                        px, py = target.get_pointer()
+                        return 0 <= px < width and 0 <= py < height
+                    check("fixture.wheel-pointer-inside", until(inside),
+                          pointer=list(target.get_pointer()), size=[width, height],
+                          requested=[x, y])
+                    pointer("click", "--repeat", repeat, "--delay", "1", button)''')
+            content = replace(content, '                    wheel("5")\n',
+                              '                    wheel("5", target=program_tab._vte)\n')
+            content = replace(content,
                 'position=pane_value("#{scroll_position}"), events=scroll_events)',
                 'position=pane_value("#{scroll_position}"), events=scroll_events,\n'
                 '                      pointer=list(tab._vte.get_pointer()),\n'
