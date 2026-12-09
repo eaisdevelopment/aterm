@@ -49,9 +49,10 @@ def prepare(source: Path, output: Path) -> dict:
     from adapt import materialize
     generated = materialize(output / 'core')
     capture_import = ('from tests.acceptance.debian_gui_lifecycle import capture_display\n'
+        'from tests.waiting import iterate_gtk, wait_until\n'
         'def installed_capture(output):\n'
         '    window.get_display().flush()\n'
-        '    until(lambda: False, 0.3)\n'
+        '    wait_until(lambda: False, timeout=0.3, iterate=iterate_gtk)\n'
         '    environment = os.environ.copy()\n'
         '    if environment["GDK_BACKEND"] == "wayland":\n'
         '        environment["DISPLAY"] = environment["AD_TEST_OUTER_DISPLAY"]\n'
