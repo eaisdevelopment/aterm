@@ -1,6 +1,22 @@
 # ATerm delivery ledger
 
-**Current scope — 8 December 2026:** [Owner correction](plan/owner-scope-correction-2026-12-08.md) requires the still-missing Supervisor and resource panels (BL-D14/BL-D18). Automatic warnings and project-folder changes (BL-D19/BL-D8) are explicitly deferred. Earlier release closeouts below describe historical delivery, not completion of these panels.
+## Unpublished 1.5.0 workspace/readability candidate
+
+The owner goal authorizes D29, D23–D28, D30–D32, interface-only D6 and D7 package
+preparation, plus the separately approved UI readability implementation.
+The source and local package candidate is implemented and exercised; it is not
+published or installed on the owner profile. [Exact source/package hashes,
+per-item evidence and remaining gates](plan/workspace-readability-candidate-review.md)
+replace the stale “unassigned” status for this work. D7 public distribution,
+independent/human acceptance, protected integration and exact-candidate release
+approval remain open. No stable move is authorized.
+
+Supervisor/resources already ship in 1.4.0 under specification 018. D19 automatic
+warning input and D8 in-place project-folder changes remain deferred. The older
+scope statement below records the omission from 1.3.2, not missing current 1.4.0
+functionality.
+
+**Historical scope — 8 December 2026:** [Owner correction](plan/owner-scope-correction-2026-12-08.md) requires the still-missing Supervisor and resource panels (BL-D14/BL-D18). Automatic warnings and project-folder changes (BL-D19/BL-D8) are explicitly deferred. Earlier release closeouts below describe historical delivery, not completion of these panels.
 
 ## ATerm 1.3.0 — core release
 
