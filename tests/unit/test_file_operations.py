@@ -256,11 +256,11 @@ def test_streaming_copy_stops_after_interruption_without_publishing(tmp_path, mo
     def interrupt_after_source_read(descriptor, length):
         data = read(descriptor, length)
         info = os.fstat(descriptor)
-        if data and (info.st_dev, info.st_ino) == source_identity:
+        if (info.st_dev, info.st_ino) == source_identity:
             reads.append(len(data))
-            if interruption == "cancel":
+            if data and interruption == "cancel":
                 cancel.set()
-            else:
+            elif data:
                 clock[0] = 301.0
         return data
 
@@ -268,7 +268,7 @@ def test_streaming_copy_stops_after_interruption_without_publishing(tmp_path, mo
     error = InterruptedError if interruption == "cancel" else ValueError
     with pytest.raises(error, match="cancelled" if interruption == "cancel" else "5 minutes"):
         copy_into(str(source), str(destination), cancel)
-    assert reads == [1024 * 1024], "An interrupted copy must stop before reading the next chunk"
+    assert len(reads) == 1 and reads[0] > 0, "An interrupted copy must stop before any further read"
     assert source.read_bytes() == payload
     assert sorted(p.name for p in destination.iterdir()) == ["keep"]
     assert (destination / "keep").read_bytes() == b"existing destination"
