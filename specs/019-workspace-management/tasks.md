@@ -983,3 +983,50 @@ race, result paths/hashes and physical/owner limits are recorded in
 specs/020-interface-readability/tasks.md. This is acceptance-tooling work only;
 it does not diagnose the two retained management failures or satisfy unperformed
 baseline/human/publication gates.
+
+## Fresh retained baseline discovery at 2995b1b
+
+The full-history clean source bundle includes the exact candidate HEAD and
+release tags, with SHA-256 43e46905d2c94950f06259a2c71efdae721e031426452c6b8e5229d56f53abd1.
+The bounded existing-image/systemd controller runs a private UID-12345 checkout,
+disconnects preparation networks before replay, and owns only its nonce-labelled
+container. No owner container or profile is used. Evidence lives under the
+private Home parent /home/dev/aterm-candidates/.
+
+- core-normal-2995b1b: actual unmodified python-module and source launcher
+  mapping/attachment pass on both displays, controller exit 0 and exact container
+  removal verified. Its 196 release rows remain Not run; normal launch is an
+  independent prerequisite, not evidence for those rows.
+- core-baseline-batch2-2995b1b: config-error, f4b, grid, pointer and programs,
+  plus normal launch, complete on both displays. The strict assembler promotes
+  ten requirement/display rows, leaves 186 Not run, no failed rows. Controller
+  exit 0, evidence copied and exact container removal verified. This is a partial
+  baseline replay, never full release acceptance.
+- The first batch's X11 workspace exercise passed its existing layout/input/
+  close checks, then restart blocked in the new WM-07 recovery dialog. Read-only
+  xwininfo on that fixture's actual display confirmed "Recover last workspace?";
+  its original 70-second driver deadline failed honestly. X11 lifecycle's first
+  ordinary close/identity/input checks passed, then the crash child similarly
+  stopped before its ready signal. These failures are retained as failures.
+- Adapt only the two legacy component setups to explicitly answer the actual
+  mapped recovery dialog through Gtk.Dialog.response. Workspace restart chooses
+  Restore Latest. Lifecycle restarts keep the persisted configuration when it
+  differs, otherwise restore the matching backup. SIGKILL can follow config
+  persistence before backup completion, so blindly restoring an older snapshot
+  would invalidate its original created-pane persistence scenario. All original
+  layout/session/process/input/no-recreation assertions and deadlines remain.
+  Logs explicitly identify fixture API setup; it cannot satisfy native D30 or
+  normal-entrypoint acceptance. Separate WM-07 native checks remain required.
+- After both adapter edits, guarded replay/controller/summary/invariant checks
+  pass 86 tests, zero skips, exit 0 and cleanup verified. Lint/whitespace pass.
+  The first focused invocation named a nonexistent test file and collected zero
+  tests (exit 4); that log is retained, not counted as verification. Final log:
+  /home/dev/temp/aterm-backlog-delivery-2026-12-08/core-startup-adapters-final-focused.log.
+  Actual adapted native reruns and the remaining baseline are still required.
+
+Prepared review assets at /home/dev/aterm-candidates/1.5.0-2995b1b36d14/ include
+source, .deb, checksums and provenance at the full 2995b1b pin. A file-by-file
+package comparison with 5653f32 finds only _version.txt and source-revision
+changed; every application byte is identical. These are unpublished review
+bytes, not approval or acceptance of a later pin. All three hosted CI jobs pass
+at 2995b1b; subsequent adapter commits need their own CI and frozen receipts.

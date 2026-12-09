@@ -15,6 +15,26 @@ def replace(source: str, current: str, updated: str) -> str:
 def workspace(source: str) -> str:
     source = replace(source, "from aterm.files import COL_KIND, KIND_ERROR",
                      "from aterm.files import COL_KIND, KIND_ERROR\nfrom aterm.navigator import COL_ID")
+    source = replace(source, "app.do_activate()\nwindow = app.window", '''# This retained component restart predates WM-07's required startup choice.
+# Answer only that actual dialog through fixture API; never call this native
+# D30 acceptance or intercept normal-launch, corrupt-config or other dialogs.
+startup_choice = []
+if phase == "restart":
+    def restore_workspace_fixture():
+        for dialog in Gtk.Window.list_toplevels():
+            if (isinstance(dialog, Gtk.MessageDialog) and dialog.get_mapped()
+                    and dialog.get_title() == "Recover last workspace?"
+                    and dialog.props.text == "Recover last workspace?"):
+                startup_choice.append("restore")
+                dialog.response(Gtk.ResponseType.YES)
+                return GLib.SOURCE_REMOVE
+        return GLib.SOURCE_CONTINUE
+    GLib.timeout_add(20, restore_workspace_fixture)
+app.do_activate()
+if phase == "restart":
+    check("fixture.restore-latest.api", startup_choice == ["restore"],
+          mechanism="Gtk.Dialog.response; component setup, not native recovery acceptance")
+window = app.window''')
     original = '''    check("A2.move", app.layout_editor.move_project_to_group(first.id, group.id))
     check("A2.rename", app.rename_project(first.id, "Renamed project"))
     check("A2.reorder", app.layout_editor.move_project(first.id, -1))
@@ -70,6 +90,35 @@ def owner(source: str) -> str:
     check("C-04.pointer-inside", until(pointer_inside), pointer=list(wrapper.get_pointer()),
           requested=[x, y], allocation=[wrapper.get_allocated_width(), wrapper.get_allocated_height()])
     tooltip = until''')
+
+
+def lifecycle(source: str) -> str:
+    """Keep persisted-config crash assertions while explicitly answering WM-07 setup."""
+    source = replace(source, "from gi.repository import GLib", "from gi.repository import GLib, Gtk")
+    return replace(source, "    app.do_activate()\n    window = app.window", '''    startup_choice = []
+    if phase != "initial":
+        def keep_saved_workspace_fixture():
+            for dialog in Gtk.Window.list_toplevels():
+                if (isinstance(dialog, Gtk.MessageDialog) and dialog.get_mapped()
+                        and dialog.get_title() == "Recover last workspace?"
+                        and dialog.props.text == "Recover last workspace?"):
+                    # A SIGKILL can follow config persistence before its backup.
+                    # Preserve that accepted config, including the created pane;
+                    # do not roll it back to an older automatic snapshot.
+                    response = (Gtk.ResponseType.APPLY
+                                if dialog.get_widget_for_response(Gtk.ResponseType.APPLY) is not None
+                                else Gtk.ResponseType.YES)
+                    startup_choice.append(int(response))
+                    dialog.response(response)
+                    return GLib.SOURCE_REMOVE
+            return GLib.SOURCE_CONTINUE
+        GLib.timeout_add(20, keep_saved_workspace_fixture)
+    app.do_activate()
+    if phase != "initial":
+        check("fixture.keep-saved-workspace.api", len(startup_choice) == 1,
+              response=startup_choice,
+              mechanism="Gtk.Dialog.response; component setup, not native recovery acceptance")
+    window = app.window''')
 
 
 def runner(source: str) -> str:
@@ -181,7 +230,7 @@ def materialize(output: Path) -> dict[str, str]:
         if str(target_relative) == "inherited/owner/owner.py":
             content = owner(content)
         if str(target_relative) == "inherited/lifecycle/lifecycle.py":
-            content = (HERE / "inputs/inherited/lifecycle-live-verified/lifecycle.py.src").read_text()
+            content = lifecycle((HERE / "inputs/inherited/lifecycle-live-verified/lifecycle.py.src").read_text())
         if str(target_relative) == "exact-features/created_recovery.py":
             content = replace(content, 'assert __version__ == "1.0.0"',
                               'assert __version__ == os.environ["ATERM_REPLAY_VERSION"]')

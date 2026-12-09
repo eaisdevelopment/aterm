@@ -42,6 +42,22 @@ private compositor. These are synthetic native display-path events, not
 physical input. Controlled clock/state hooks and direct GTK calls in specific
 retained scripts remain supporting methods, as disclosed in the matrix.
 
+The retained workspace restart predates WM-07's startup recovery choice. Its
+adapter explicitly answers only the actual mapped "Recover last workspace?"
+dialog with Restore Latest through Gtk.Dialog.response, then retains all layout,
+navigator and ordinary-session identity assertions. This setup is logged as
+fixture.restore-latest.api; it is not native D30 acceptance. Normal entry-point
+launches, corrupt-config recovery and other dialogs are not intercepted. The
+separate workspace recovery native probe remains required for 019/WM-07.
+
+The retained lifecycle child restarts likewise answer that exact dialog through
+fixture API. They choose Keep Saved Workspace when available, otherwise Restore
+Latest when config and backup agree. A SIGKILL can follow durable config before
+its automatic backup: restoring an older snapshot would invalidate the original
+persisted-created-pane crash scenario. The existing crash, original identity,
+input-after-restart, and no-recreation assertions remain unchanged. This setup
+is logged as fixture.keep-saved-workspace.api, with its actual response value.
+
 Supply a clean full-history candidate checkout owned/readable by UID 12345,
 with all schema tags at their pinned commits. Run these tools **from that exact
 checkout**; no other installed ATerm import is accepted. Start the fixture's
