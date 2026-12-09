@@ -96,7 +96,6 @@ class ResourceView(Gtk.Box):
         self._compact_controls.set_max_children_per_line(3)
         for key, title in (("name", "Process"), ("cpu", "CPU"), ("rss", "RAM")):
             button = Gtk.Button(label=title)
-            role(button.get_child(), "field")
             button.connect("clicked", self._sort_clicked, key)
             self._compact_controls.add(button)
             self._compact_sort[key] = button
@@ -134,6 +133,7 @@ class ResourceView(Gtk.Box):
         label = Gtk.Label(label=text, xalign=0)
         label.set_line_wrap(True)
         label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        label.set_width_chars(1)
         label.set_max_width_chars(55)
         self.pack_start(label, False, False, 0)
         return label
@@ -302,6 +302,14 @@ class ResourceView(Gtk.Box):
             title = {"name": "Process", "cpu": "CPU", "rss": "RAM"}[key]
             arrow = (" ↓" if self._sort_descending else " ↑") if key == self._sort_column else ""
             button.set_label(title + arrow)
+            # GtkButton.set_label can replace its child; restore the wrapping
+            # and role on that actual label after every sort-arrow change.
+            label = button.get_child()
+            label.set_line_wrap(True)
+            label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+            label.set_width_chars(1)
+            label.set_max_width_chars(10)
+            role(label, "field")
 
     def _render_processes(self) -> None:
         if self._sample is None:

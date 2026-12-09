@@ -1160,9 +1160,13 @@ def mapped_window(width=1440, height=960, scale=100):
     return app, window
 
 
-@pytest.mark.parametrize('width,height,scale', [(1440, 960, 100), (1600, 1000, 125),
-                                               (1920, 1200, 200)])
-def test_sidebar_caps_width_and_stacks_complete_process_details(width, height, scale):
+@pytest.mark.parametrize('width,height,scale,font', [(1440, 960, 100, 'Sans 10'),
+    (1600, 1000, 125, 'Sans 10'), (1920, 1200, 200, 'Sans 10'),
+    (1100, 900, 200, 'Sans 12')])
+def test_sidebar_caps_width_and_stacks_complete_process_details(width, height, scale, font):
+    settings = Gtk.Settings.get_default()
+    previous_font = settings.get_property('gtk-font-name')
+    settings.set_property('gtk-font-name', font)
     app, window = mapped_window(width, height, scale)
     try:
         scroll = app.resources._process_scroll
@@ -1180,10 +1184,14 @@ def test_sidebar_caps_width_and_stacks_complete_process_details(width, height, s
         assert all(str(value) in details for value in view.model[row])
         assert wait_until(lambda: all(button.get_mapped() for button in view._compact_sort.values()),
                           iterate=iterate_gtk)
+        for button in [app.supervisor.button, *view._compact_sort.values()]:
+            x, _y = button.translate_coordinates(app.right_panel, 0, 0)
+            assert x >= 0 and x + button.get_allocated_width() <= app.right_panel.get_allocated_width()
         if window.get_display().__gtype__.name == 'GdkX11Display':
             assert window.get_size() == (width, height)
     finally:
         window.destroy()
+        settings.set_property('gtk-font-name', previous_font)
 
 
 def test_sidebar_adapts_to_resize_and_text_size_without_moving_focus():

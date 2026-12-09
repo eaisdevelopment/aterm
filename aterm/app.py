@@ -1307,6 +1307,7 @@ def _section_title(text: str) -> Gtk.Label:
     label.set_xalign(0.0)
     label.set_line_wrap(True)
     label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+    label.set_width_chars(1)
     label.set_margin_start(8)
     label.set_margin_top(6)
     label.set_margin_bottom(2)
