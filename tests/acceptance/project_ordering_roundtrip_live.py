@@ -24,11 +24,15 @@ def run_round_trips(root: Path, output: Path, expected: dict) -> None:
     document = root / 'ordering-roundtrip.json'
     document.write_text(json.dumps(expected))
     bus = Path(__file__).with_name('isolated-session.conf')
+    gui_pids = []
     for phase in ('alphabetical', 'manual'):
         with (output / f'{os.environ["GDK_BACKEND"]}-ordering-{phase}.log').open('w') as log:
             subprocess.run(['dbus-run-session', f'--config-file={bus}', '--', sys.executable,
                             '-B', str(Path(__file__)), str(root), str(output), phase],
                            stdout=log, stderr=subprocess.STDOUT, check=True, timeout=45)
+        report = json.loads((output / f'{os.environ["GDK_BACKEND"]}-ordering-{phase}.json').read_text())
+        gui_pids.append(report['gui_pid'])
+    assert len(set(gui_pids)) == 2 and expected['parent_pid'] not in gui_pids
 
 
 def worker(root: Path, output: Path, phase: str) -> None:
@@ -125,6 +129,7 @@ def worker(root: Path, output: Path, phase: str) -> None:
     timer = None
     try:
         check('fresh private application registration', app.register(None) and not app.get_is_remote())
+        check('new GUI process', os.getpid() != expected['parent_pid'])
         activate_saved_workspace_fixture(app)
         check('actual native backend', Gdk.Display.get_default().__gtype__.name == {
             'x11': 'GdkX11Display', 'wayland': 'GdkWaylandDisplay'}[backend])
@@ -144,7 +149,7 @@ def worker(root: Path, output: Path, phase: str) -> None:
         app.on_quit()
         check('normal quit completes', until(lambda: app.window is None))
         check('normal quit preserves raw readers', preserved())
-        report = {'phase': phase, 'display': backend, 'checks': checks, 'same_panes': True,
+        report = {'phase': phase, 'display': backend, 'gui_pid': os.getpid(), 'checks': checks, 'same_panes': True,
                   'same_process_births': True, 'zero_input': True,
                   'startup': 'explicit component fixture API; not normal launch/recovery acceptance',
                   'named_load': 'production controller plus native confirmation' if phase == 'alphabetical' else None}
