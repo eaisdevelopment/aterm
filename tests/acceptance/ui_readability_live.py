@@ -24,6 +24,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("output", type=Path)
     parser.add_argument("--theme", choices=("light", "dark", "highcontrast"), default="light")
+    parser.add_argument("--desktop-font", help="Explicit desktop font baseline for a reproducible layout trial")
     parser.add_argument("--text-scale", type=int, choices=(100, 150, 200), default=100)
     parser.add_argument("--width", type=int, default=1440)
     parser.add_argument("--height", type=int, default=900)
@@ -56,6 +57,8 @@ def main() -> int:
         from aterm.ui_style import palette
 
         settings = Gtk.Settings.get_default()
+        if args.desktop_font:
+            settings.set_property("gtk-font-name", args.desktop_font)
         settings.set_property("gtk-theme-name", "HighContrast" if args.theme == "highcontrast" else "Adwaita")
         settings.set_property("gtk-application-prefer-dark-theme", args.theme == "dark")
         settings.set_property("gtk-xft-dpi", int(96 * 1024 * args.text_scale / 100))
@@ -328,6 +331,36 @@ def main() -> int:
                     assert colors.field in app.resources.host.get_label()
                 assert "<b>" in app.resources.host.get_label()
                 assert app.add_terminal_button.get_allocation().width >= app.add_terminal_button.get_preferred_width()[0]
+                # A toplevel allocation alone does not prove that GTK's child
+                # minimum sizes fit the compositor viewport. Check fixed
+                # controls, while allowing resource contents to scroll.
+                chrome_bounds = {}
+                for name, widget in (("right sidebar", app.right_panel),
+                                     ("Start Supervisor", app.supervisor.button),
+                                     ("Add Group", app.add_group_button),
+                                     ("Add Project", app.add_project_button),
+                                     ("Add terminal", app.add_terminal_button)):
+                    x, y = widget.translate_coordinates(app.window, 0, 0)
+                    width, height = widget.get_allocated_width(), widget.get_allocated_height()
+                    chrome_bounds[name] = [x, y, width, height]
+                    parent = widget.get_parent()
+                    while parent is not None and parent is not app.window:
+                        if isinstance(parent, Gtk.Paned):
+                            px, py = widget.translate_coordinates(parent, 0, 0)
+                            assert (0 <= px and 0 <= py
+                                    and px + width <= parent.get_allocated_width()
+                                    and py + height <= parent.get_allocated_height()), (
+                                'Visible control clipped by a panel', name,
+                                [px, py, width, height],
+                                [parent.get_allocated_width(), parent.get_allocated_height()])
+                        parent = parent.get_parent()
+                report['chrome_bounds'] = chrome_bounds
+                window_width, window_height = app.window.get_size()
+                for name, (x, y, width, height) in chrome_bounds.items():
+                    assert (0 <= x and 0 <= y and x + width <= window_width
+                            and y + height <= window_height), (
+                        'Visible chrome lies outside the window', name,
+                        [x, y, width, height], [window_width, window_height])
                 assert app.window.get_focus() is app.navigator.view
                 if args.backdrop:
                     if inactive_window is None:
@@ -362,6 +395,7 @@ def main() -> int:
                               field_color=colors.field if colors else "native HighContrast",
                               heading_color=colors.heading if colors else "native HighContrast",
                               text_scale=args.text_scale, requested_width=args.width,
+                              desktop_font=settings.get_property("gtk-font-name"),
                               scale_factor=app.window.get_scale_factor(),
                               interface_zoom=args.zoom, viewer_font_unchanged=True,
                               native_menu_input=args.native_input,
