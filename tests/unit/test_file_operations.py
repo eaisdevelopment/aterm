@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import threading
+from types import SimpleNamespace
 
 import pytest
 
@@ -191,3 +192,83 @@ def test_cleanup_removes_inaccessible_staged_directory(tmp_path, monkeypatch):
         copy_into(str(source), str(destination))
     assert list(destination.iterdir()) == []
     assert (source / "file").read_bytes() == b"source"
+
+
+def test_entry_budget_failure_removes_partial_staging_and_keeps_other_files(tmp_path, monkeypatch):
+    source = tmp_path / "source"
+    source.mkdir()
+    originals = {"first": b"first bytes", "second": b"second bytes"}
+    for name, payload in originals.items():
+        (source / name).write_bytes(payload)
+    destination = tmp_path / "destination"
+    destination.mkdir()
+    (destination / "keep").write_bytes(b"existing destination")
+    # Use a small fixture budget to cross the entry boundary with real files,
+    # rather than creating 100,001 entries for this display-free check.
+    monkeypatch.setattr(operations, "MAX_COPY_ENTRIES", 2)
+    with pytest.raises(ValueError, match="limit"):
+        copy_into(str(source), str(destination))
+    assert sorted(p.name for p in destination.iterdir()) == ["keep"]
+    assert (destination / "keep").read_bytes() == b"existing destination"
+    assert {p.name: p.read_bytes() for p in source.iterdir()} == originals
+
+
+@pytest.mark.parametrize("nested_directories, accepted", [(63, True), (65, False)])
+def test_real_directory_depth_budget_keeps_sources_and_never_publishes_partial_trees(
+    tmp_path, nested_directories, accepted,
+):
+    source = tmp_path / "source"
+    source.mkdir()
+    leaf = source
+    for _ in range(nested_directories):
+        leaf /= "nested"
+        leaf.mkdir()
+    (leaf / "data").write_bytes(b"deep original")
+    destination = tmp_path / "destination"
+    destination.mkdir()
+    if accepted:
+        result = Path(copy_into(str(source), str(destination)))
+        assert (result / leaf.relative_to(source) / "data").read_bytes() == b"deep original"
+        assert sorted(p.name for p in destination.iterdir()) == ["source"]
+    else:
+        with pytest.raises(ValueError, match="64 levels"):
+            copy_into(str(source), str(destination))
+        assert list(destination.iterdir()) == []
+    assert (leaf / "data").read_bytes() == b"deep original"
+
+
+@pytest.mark.parametrize("interruption", ["cancel", "deadline"])
+def test_streaming_copy_stops_after_interruption_without_publishing(tmp_path, monkeypatch, interruption):
+    source = tmp_path / "source"
+    payload = bytes(range(256)) * 8192
+    source.write_bytes(payload)
+    source_identity = source.stat().st_dev, source.stat().st_ino
+    destination = tmp_path / "destination"
+    destination.mkdir()
+    (destination / "keep").write_bytes(b"existing destination")
+    cancel = threading.Event()
+    clock, reads = [0.0], []
+    # This is a controlled-clock unit check of the specified five-minute
+    # boundary, not a claim that a five-minute wall-clock workload was run.
+    monkeypatch.setattr(operations, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    read = os.read
+
+    def interrupt_after_source_read(descriptor, length):
+        data = read(descriptor, length)
+        info = os.fstat(descriptor)
+        if data and (info.st_dev, info.st_ino) == source_identity:
+            reads.append(len(data))
+            if interruption == "cancel":
+                cancel.set()
+            else:
+                clock[0] = 301.0
+        return data
+
+    monkeypatch.setattr(operations.os, "read", interrupt_after_source_read)
+    error = InterruptedError if interruption == "cancel" else ValueError
+    with pytest.raises(error, match="cancelled" if interruption == "cancel" else "5 minutes"):
+        copy_into(str(source), str(destination), cancel)
+    assert reads == [1024 * 1024], "An interrupted copy must stop before reading the next chunk"
+    assert source.read_bytes() == payload
+    assert sorted(p.name for p in destination.iterdir()) == ["keep"]
+    assert (destination / "keep").read_bytes() == b"existing destination"
