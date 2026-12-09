@@ -84,8 +84,8 @@ def main() -> None:
                 pointer_env['DISPLAY'] = os.environ['AD_TEST_OUTER_DISPLAY']
 
             def action_sequence(*steps):
-                # xdotool type consumes the remaining argv. Keep location text
-                # and the subsequent Return as separate ordered invocations.
+                # xdotool type consumes the remaining argv, so execute each
+                # native action as its own ordered invocation.
                 script = ('import json,subprocess,sys\n'
                           'for step in json.loads(sys.argv[1]):\n'
                           ' subprocess.run(["xdotool",*step],check=True,timeout=3)\n')
@@ -96,8 +96,8 @@ def main() -> None:
 
             folder_hint = [str(Path.home())]
             def request(*, save, path, answers=(), cancel=False):
-                pending, seen, focused, submitted = list(answers), set(), set(), set()
-                failures, completed, opened, main_focus = [], [], [], []
+                pending, seen, focused, submitted, typed = list(answers), set(), set(), set(), set()
+                failures, completed, opened, main_focus, menu_committed, menu_waiting = [], [], [], [], [], []
                 file_item = app.menu_bar.get_children()[0]
                 file_menu = file_item.get_submenu()
                 target = next(item for item in file_menu.get_children() if item.get_label() == (
@@ -113,6 +113,14 @@ def main() -> None:
                                    and w.get_mapped()), None)
                     if time.monotonic() - started > 10:
                         failures.append('native chooser/decision deadline exceeded')
+                        if dialog is not None:
+                            control = dialog.get_focus()
+                            print(json.dumps({'native_timeout': dialog.get_title(),
+                                'has_focus': dialog.has_toplevel_focus(),
+                                'control': control.__gtype__.name if control else None,
+                                'control_text': control.get_text() if isinstance(control, Gtk.Entry) else None,
+                                'selected_path': dialog.get_filename() if isinstance(dialog, Gtk.FileChooserDialog) else None,
+                                'menu_committed': bool(menu_committed)}), flush=True)
                         if dialog is not None:
                             dialog.response(Gtk.ResponseType.CANCEL)  # failure cleanup only
                         return GLib.SOURCE_REMOVE
@@ -133,24 +141,51 @@ def main() -> None:
                             action_sequence(['mousemove', str(origin[-2] + x), str(origin[-1] + y)],
                                             ['click', '1'])
                             opened.append(True)
-                        elif file_menu.get_mapped():
+                        elif file_menu.get_mapped() and not menu_committed:
+                            if not target.get_mapped():
+                                return GLib.SOURCE_CONTINUE
+                            rows = [item for item in file_menu.get_children()
+                                    if item.get_visible() and item.get_sensitive()
+                                    and not isinstance(item, Gtk.SeparatorMenuItem)]
                             selected = file_menu.get_selected_item()
-                            if selected is target:
-                                interactions.append('File menu: ' + target.get_label())
-                                action('key', 'Return')
-                            else:
-                                rows = file_menu.get_children()
-                                key = 'Up' if selected in rows and rows.index(selected) > rows.index(target) else 'Down'
-                                action('key', key)
+                            if menu_waiting:
+                                if selected is not menu_waiting[0]:
+                                    return GLib.SOURCE_CONTINUE
+                                menu_waiting.clear()
+                            if selected is not target:
+                                expected = rows[(rows.index(selected) + 1) % len(rows)] if selected in rows else rows[0]
+                                menu_waiting.append(expected)
+                                action('key', 'Down')
+                                return GLib.SOURCE_CONTINUE
+                            interactions.append('File menu: ' + target.get_label())
+                            print(json.dumps({'menu_native_target': target.get_label(),
+                                'activation': 'selection-acknowledged Down, single Return'}), flush=True)
+                            menu_committed.append(True)
+                            # A command exiting does not mean GTK consumed its
+                            # key. Wait for the selected row before the next key.
+                            action('key', 'Return')
                         return GLib.SOURCE_CONTINUE
                     if dialog in seen:
                         if (isinstance(dialog, Gtk.FileChooserDialog) and not cancel
-                                and dialog not in submitted and dialog.has_toplevel_focus()
-                                and dialog.get_filename() == str(path)):
-                            # Location-entry Return selects the path in the Save
-                            # chooser; its separate Save/Open action commits it.
-                            action('key', '--clearmodifiers', 'alt+s' if save else 'alt+o')
-                            submitted.add(dialog)
+                                and dialog not in submitted and dialog.has_toplevel_focus()):
+                            entry = dialog.get_focus()
+                            if (not isinstance(entry, Gtk.Entry) or not entry.get_mapped()
+                                    or entry.__gtype__.name != 'GtkFileChooserEntry'
+                                    or not entry.has_focus()):
+                                return GLib.SOURCE_CONTINUE
+                            if dialog not in typed:
+                                check('native location field focused before typing', entry.has_focus())
+                                action_sequence(['key', '--clearmodifiers', 'ctrl+a'],
+                                                ['type', '--clearmodifiers', '--delay', '1', str(path)])
+                                typed.add(dialog)
+                            elif entry.get_text() == str(path) and dialog.get_filename() == str(path):
+                                check('native chosen path matches before single commit',
+                                      entry.get_text() == dialog.get_filename() == str(path))
+                                print(json.dumps({'native_path_ready': str(path), 'save': save,
+                                    'entry_type': entry.__gtype__.name, 'commit': 'single location Return',
+                                    'extra_accept_shortcut_sent': False}), flush=True)
+                                action('key', 'Return')
+                                submitted.add(dialog)
                         return GLib.SOURCE_CONTINUE
                     if dialog not in focused:
                         Gdk.Display.get_default().sync()
@@ -177,10 +212,9 @@ def main() -> None:
                         if cancel:
                             action('key', 'Escape')
                         else:
-                            action_sequence(['key', '--clearmodifiers', 'ctrl+l'],
-                                            ['key', '--clearmodifiers', 'ctrl+a'],
-                                            ['type', '--clearmodifiers', '--delay', '1', str(path)],
-                                            ['key', 'Return'])
+                            # Open Location first; type only after GTK confirms
+                            # that its actual location entry has keyboard focus.
+                            action('key', '--clearmodifiers', 'ctrl+l')
                     else:
                         text, key = pending.pop(0)
                         check('expected native decision: ' + text, dialog.props.text.startswith(text))
