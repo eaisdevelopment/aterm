@@ -34,6 +34,8 @@ def main() -> None:
     parser.add_argument('--candidate-sha', required=True)
     parser.add_argument('--backend', choices=('x11', 'wayland'), required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--historical-rows', action='store_true',
+                        help='Also run installed continuity, labels/rename and Files rows on this server')
     args = parser.parse_args()
     if (os.getuid() != 0 or not Path('/.dockerenv').is_file()
             or Path('/proc/1/comm').read_text().strip() != 'systemd'
@@ -64,9 +66,11 @@ def main() -> None:
     args.output.mkdir(mode=0o700)
     os.chown(args.output, 1000, 1000)
     records, compositor, xserver = [], None, None
+    historical_original = None
     with tempfile.TemporaryDirectory(prefix='aterm-source-rollback-') as temporary:
         root = Path(temporary)
-        root.chmod(0o755)
+        os.chown(root, 1000, 1000)
+        root.chmod(0o700)
         for name in ('home', 'data', 'config', 'runtime', 'tmux', 'project'):
             path = root / name
             path.mkdir(mode=0o700)
@@ -87,9 +91,9 @@ def main() -> None:
         def tmux(*argv):
             return command(user('/usr/bin/tmux', '-N', '-L', 'aterm', *argv)).stdout.strip()
 
-        def identities():
+        def identities(names=('fixture', 'hidden')):
             answer = {}
-            for name in ('fixture', 'hidden'):
+            for name in names:
                 values = tmux('display-message', '-p', '-t', '=aterm_t_' + name + ':',
                               '#{pid}:#{session_id}:#{session_created}:#{pane_id}:#{pane_pid}').split(':')
                 assert len(values) == 5
@@ -99,6 +103,8 @@ def main() -> None:
 
         def preserved(phase):
             assert identities() == original, phase + ': process identity changed'
+            if historical_original is not None:
+                assert identities(historical_original) == historical_original, phase + ': historical actor panes changed'
             assert all((root / 'project' / (name + '.input')).read_bytes() == b''
                        for name in ('fixture', 'hidden')), phase + ': unexpected input'
             deadline = time.monotonic() + 5
@@ -191,6 +197,49 @@ def main() -> None:
                 assert backup.read_bytes() == original_config and layout.read_bytes() == original_layout
                 gui('candidate-restart', args.candidate, 'read', candidate_version, 'Project updated')
                 assert config.read_bytes() == upgraded
+                historical = None
+                if args.historical_rows:
+                    from tests.acceptance.installed_historical_rows import prepare
+                    directory = args.output / 'historical'
+                    actors = prepare(args.candidate, directory)
+                    os.chown(directory, 1000, 1000)
+                    historical = []
+                    for name in ('continuity', 'terminal', 'files'):
+                        profile = root / (name + '-config')
+                        profile.mkdir(mode=0o700)
+                        os.chown(profile, 1000, 1000)
+                        geometry = profile / 'aterm'
+                        geometry.mkdir(mode=0o700)
+                        os.chown(geometry, 1000, 1000)
+                        window = geometry / 'window.json'
+                        window.write_text(json.dumps({'width': 1500, 'height': 950, 'x': 0, 'y': 0}))
+                        os.chown(window, 1000, 1000)
+                        overrides = {'XDG_CONFIG_HOME': str(profile),
+                            'PYTHONPATH': str(args.candidate) + ':' + str(args.candidate / 'tests/acceptance'),
+                            'ATERM_INSTALLED_SOURCE': str(args.candidate), 'ATERM_INSTALLED_SHA': args.candidate_sha}
+                        if args.backend == 'wayland':
+                            command(user('xdotool', 'windowsize', private['AD_TEST_OUTER_WINDOW'], '1600', '1000',
+                                         overrides={'DISPLAY': outer}))
+                        phases = ('initial', 'restart') if name == 'continuity' else (name,)
+                        for phase in phases:
+                            argv = ([phase, str(root), '--pointer-evidence', str(directory),
+                                     *(['--saved-workspace-fixture'] if phase == 'restart' else [])]
+                                    if name == 'continuity' else [str(root)])
+                            result = command(user('dbus-run-session',
+                                '--config-file=' + str(REPO / 'tests/acceptance/isolated-session.conf'), '--',
+                                '/usr/bin/python3', '-B', actors[name]['path'], *argv,
+                                overrides=overrides), timeout=120, check=False)
+                            (directory / (name + '-' + phase + '.log')).write_text(result.stdout + result.stderr)
+                            assert result.returncode == 0, 'Installed historical row failed: ' + name + '/' + phase
+                            preserved('historical-' + name + '-' + phase)
+                            historical.append({'actor': name, 'phase': phase, 'exit': result.returncode,
+                                               'same_original_births': True, 'zero_input': True})
+                    assert config.read_bytes() == upgraded and layout.read_bytes() == original_layout
+                    historical_original = identities(('workspace', 'workspace_other', 'active', 'inactive'))
+                    preserved('historical-rows-complete')
+                    if args.backend == 'wayland':
+                        command(user('xdotool', 'windowsize', private['AD_TEST_OUTER_WINDOW'], '1600', '1000',
+                                     overrides={'DISPLAY': outer}))
                 assert installed(args.baseline) == baseline_entry
                 result = command(user('/usr/bin/python3', '-IB', worker, '--worker', args.baseline,
                     'reject', '1.0.0', root / 'project', 'Project', args.output / 'refusal.png'))
@@ -214,7 +263,8 @@ def main() -> None:
                     'actual_source_installers': True, 'zero_input': True,
                     'same_private_server': True, 'native_candidate_rename': True,
                     'normal_entrypoint_mapping': 'not covered by this supporting fixture',
-                    'installed_new_row_coverage': 'separate and not established here',
+                    'installed_new_row_coverage': historical or 'separate and not established here',
+                    'historical_actor_identities_through_rollback': historical_original,
                     'release_row_promoted': False}
                 (args.output / 'result.json').write_text(json.dumps(report, indent=2) + '\n')
                 print(json.dumps({'backend': args.backend, 'source_rollback': 'pass', 'phases': len(records)}), flush=True)
