@@ -283,6 +283,62 @@ def main() -> None:
                   and ActivityStatus.RECENT.colour in entries['t_alpha'].status_label.get_label())
             row = app.navigator._find_project_iter(project.id)
             check('project aggregate does not recolor Alpha', ActivityStatus.QUIET_10M.colour in app.navigator.store.get_value(row, COL_ACTIVITY))
+
+            # Exercise the existing grid glyphs in the integrated application,
+            # with two different observations and one unmonitored terminal.
+            view = app.navigator.view
+            painted(view)
+            group = app.navigator._find_group_iter('g_work')
+            area = view.get_cell_area(app.navigator.store.get_path(group), app.navigator._grid_column)
+            point(view, at=view.convert_bin_window_to_widget_coords(
+                area.x + area.width // 2, area.y + area.height // 2))
+            check('native group grid opens', until(lambda: app.workspace.grid_active()
+                  and len(app.workspace._grid.cells) == len(terminals)))
+
+            def grid_labels():
+                return {terminal.id: app.workspace._grid._cell_labels[
+                    entries[terminal.id].tab.widget.get_parent()].status for terminal in terminals}
+
+            expected_colours = {'t_alpha': ActivityStatus.RECENT.colour,
+                                't_beta': ActivityStatus.QUIET_10M.colour}
+
+            def own_grid_colours():
+                labels = grid_labels()
+                return (all(labels[key].get_mapped() and colour in labels[key].get_label()
+                            for key, colour in expected_colours.items())
+                        and 'foreground=' not in labels['t_off'].get_label())
+
+            check('mapped grid uses each terminal activity', until(own_grid_colours))
+            check('grid retains state and activity text', all(
+                label.get_accessible().get_name() == 'Attached' for label in grid_labels().values())
+                and ActivityStatus.RECENT.label in grid_labels()['t_alpha'].get_tooltip_text()
+                and ActivityStatus.QUIET_10M.label in grid_labels()['t_beta'].get_tooltip_text())
+            point(app.resources.compact_table, at=(30, 40))
+            grid_focus = app.window.get_focus()
+            # This is the production observation callback, deliberately invoked
+            # as a component seam; it is not a simulated detach/reattach.
+            for terminal in terminals:
+                app.workspace.set_terminal_state(project.id, terminal.id, entries[terminal.id].state)
+            check('state refresh retains tab and grid activity', own_grid_colours() and all(
+                colour in entries[key].status_label.get_label() for key, colour in expected_colours.items()))
+            check('state refresh preserves focus and input', app.window.get_focus() is grid_focus and quiet())
+            settings = Gtk.Settings.get_default()
+            original_theme = settings.get_property('gtk-theme-name')
+            try:
+                settings.set_property('gtk-theme-name', 'HighContrast')
+                check('mapped grid respects HighContrast', until(lambda: all(
+                    label.get_mapped() and 'foreground=' not in label.get_label()
+                    for label in grid_labels().values())))
+                settings.set_property('gtk-theme-name', original_theme)
+                check('mapped grid restores unchanged activity colours', until(own_grid_colours))
+            finally:
+                settings.set_property('gtk-theme-name', original_theme)
+            check('grid theme refresh preserves focus and input', app.window.get_focus() is grid_focus and quiet())
+            point(app.workspace._grid.close_button)
+            check('native Back to tabs leaves grid', until(lambda: not app.workspace.grid_active()))
+            check('grid roundtrip preserves original readers', all(
+                identity(terminal) == original[terminal.id] for terminal in terminals) and quiet())
+
             point(entries['t_alpha'].label, 3)
             check('native terminal menu', until(lambda: isinstance(Gtk.grab_get_current(), Gtk.Menu)))
             menu_choice(Gtk.grab_get_current(), 'Monitor activity')
