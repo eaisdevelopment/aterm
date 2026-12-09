@@ -47,7 +47,7 @@ the evidence below; it does not replace remaining human/independent gates.
 | D30 / WM-07 | Atomic serialized recovery snapshots, latest 30 distinct valid entries, startup Restore/Start fresh; declining preserves ownership/history and subsequent tracking. | Five installed recovery phases and 58 checks per display. |
 | D31 / WM-08 | Native Save Session As / Load Session at chosen paths; Home/last-folder chooser, validated metadata, atomic private save, overwrite/errors and dirty-file decisions. | 114 installed checks and 28 native interactions per display; original pane identity and zero input. |
 | D32 / WM-09 | Retained observed project/tab event labels, truthful detected/no-longer-detected wording, bounded ring/count; raw IDs in explicit diagnostics. | Installed monitoring reports plus management diagnostic export. |
-| D6 / WM-10 | Persisted ATerm interface zoom and desktop-default reset; system scaling respected. VTE and file-content fonts remain outside the controls. | Twelve installed UI cases exercise native zoom/reset, 100/125/200% zoom and scale factors 1/2. Twelve additional desktop-DPI 150/200% cases have validated reports; the original controller manifest mismatch is disclosed below. Owner reading trial remains unperformed. |
+| D6 / WM-10 | Persisted ATerm interface zoom and desktop-default reset; system scaling respected. VTE and file-content fonts remain outside the controls. | Twelve installed UI cases exercise native zoom/reset, 100/125/200% zoom and scale factors 1/2. Twelve additional desktop-DPI 150/200% cases pass native scrolling to the process table/events and back to the top; the earlier controller manifest mismatch is retained below. Owner reading trial remains unperformed. |
 | D7 / WM-11 | Release-pinned Debian artifact/checksum and installation/publication text; package lifecycle and source coexistence prepared. | Six backend lifecycle phases and eleven GUI/coexistence phases per display. Package publication still requires the exact-candidate owner decision. |
 | Standalone UI-01 | Approved blue headings, teal field names/table headers, semibold values, selected text/backgrounds and visible **+ in [project]**. Styling is confined to ATerm chrome. | Twelve installed light/dark/HighContrast cases and 24 captures, active/backdrop/focus and contrast. Same pane/input, 32 ANSI cells/background/font and viewer-byte/font comparisons are retained. Owner reading trial remains unperformed. |
 
@@ -62,7 +62,8 @@ than used to rewrite earlier rows or failed probes.
 | `installed-combined-context-minimal-tools-0fc94d4/` | 24/24 installed feature/UI cases. Every case checks the actual installed import path, version and full marker. Native XTEST is routed through X11 or the private native Wayland compositor; APIs used for setup are identified by each actor. |
 | `package-lifecycle-offline-0fc94d4/` | Six backend phases and eleven GUI/coexistence phases per display against published 1.4.0. Nine GUI phases use native controls and two separately observe normal launch/forced GUI exit. A package downgrade is distinct from restoring older config bytes. |
 | `source-rollback-historical-all-panes-0fc94d4/` | Exact original 1.0 installers plus installed continuity/labels/Files rows and rollback on each display: 155 X11 / 158 Wayland checks. All six original/actor pane-process identities survive; raw readers receive zero input, exact original config/layout bytes return. |
-| `installed-desktop-dpi-0fc94d4/` | Twelve additional native light/dark/HighContrast cases at 150/200% desktop text DPI, 1440×900, app zoom 100 and display scale 1. Every child exits 0; copied-evidence validation checks12 reports / 24 captures, contrast≥5.155, native menus, chrome bounds, same pane, zero input and unchanged ANSI/viewer invariants. The raw outer controller exits 1 because its final check still expects the earlier 24-case feature/UI list. `dpi-evidence-validation.json` is a separate verified receipt; the failed original is retained unchanged. |
+| `installed-resource-scroll-dpi-matrix-0fc94d4/` | Twelve native light/dark/HighContrast cases at 150/200% desktop text DPI, 1440×900, app zoom 100 and scale 1. Native wheel reaches the process table and event footer, then restores the top without stealing focus or sending input. All children and the corrected exact-plan controller exit 0; 12 reports/48 captures independently validated, contrast ≥5.155. Same pane and ANSI/viewer invariants remain. No production layout change was needed: content below the viewport was reachable through the existing outer scroller. |
+| `installed-desktop-dpi-0fc94d4/` | Earlier twelve DPI children exit 0, but the copied controller retains the old 24-case feature/UI list and exits 1. Separate copied-report validation passes without changing that raw verdict. The later scrolling matrix adds native reachability assertions and an exact predeclared 12-case plan; it does not erase the earlier mismatch. |
 | `core-teardown-combined-context-0fc94d4/` | Twelve real process cases against 1.0; current close leaves no known descendants, baseline direct/wrapped leaves two/four, subsequently reaped. Adjacent processes survive. This is one display-independent process comparison plus separate normal-launch checks on both displays, not two native close-dialog trials. |
 
 The original 1.0 pin is `b6ab9d17711b4870f40b42bfc5917b231e114e01`.
@@ -84,6 +85,9 @@ helper, and all seven mutation faults are caught. The full consented spec-010
 advisory checks 58 claims: zero DRIFT/unknown, 49 review and nine ok. Its paired
 source review is reused from unchanged excerpts; it is not independent approval.
 PR #205's test/launch/Wayland checks are also green at its exact fixture head.
+The additional scrolling actor in [PR #207](https://github.com/eaisdevelopment/aterm/pull/207)
+is `b44a2891ad5c3e7923c14c6404e070b0d895aa5e`, with all three hosted checks
+green. Only test code changes; the installed application stays pinned to 0fc94d4.
 
 ## Retained failures and required disposition
 
@@ -98,13 +102,16 @@ PR #205's test/launch/Wayland checks are also green at its exact fixture head.
 
 ## Remaining completion gates
 
-- Associate supplemental evidence with every required row and run the unchanged
-  strict summariser; do not replace the original 44 not-run rows with blanket
-  passes. Retained 016 conditions need explicit review of native/process method
+- The home review artifact `acceptance-review-scroll.json` associates 28 rows
+  with current supplemental receipts while preserving every original verdict.
+  The unchanged strict summariser still reports 152 pass / 44 not run / zero
+  stale and exits 1. Qualify each method and remaining condition explicitly;
+  supplemental automated receipts do not supply human answers or approval. Retained 016 conditions need explicit review of native/process method
   boundaries even though installed new-row and 1.0 rollback evidence now exists.
 - Retain the additional desktop-DPI case validation alongside its original
-  failed outer-controller verdict; independent review must assess that disclosed
-  manifest mismatch rather than treating the raw controller as green.
+  failed outer-controller verdict. The expanded scrolling run has an exact
+  12-case plan, exit zero and independent copied-evidence validation. Neither
+  result changes the older raw verdict.
 - Record fresh C-01–C-04 comprehension, conditional 008/SC-005 participation or
   owner usage observation, and the approved readability reading trial. Neither
   preview approval nor automated contrast supplies those answers.
