@@ -8,8 +8,8 @@
 | WM-04 D25 indicators | Implemented; integrated/native acceptance pending | Each tab uses its own ActivityStatus color; explicit neutral reset and unchanged attachment text. |
 | WM-05 D26 process sorting | Implemented; integrated/native acceptance pending | Ascending-first/reverse column clicks; stable numeric sorting before display limit; unknown CPU last. |
 | WM-06 D27/28 ordering | Implemented; native gestures and full regression pending | Explicit heading modes, schema-v5 persistence, within-group handle drags and boundary-aware menu moves. |
-| WM-07 D30 recovery | Not implemented | Atomic retained snapshots and startup flow |
-| WM-08 D31 session files | Not implemented | File chooser export/import and ownership |
+| WM-07 D30 recovery | Storage checkpoint; automatic capture/startup UI unfinished | Bounded versioned snapshots, thirty-point retention and stale-write protection. Not wired into app activation. |
+| WM-08 D31 session files | Metadata reader implemented; Save/Load UI unfinished | Strict bounded document format. Choosers, atomic chosen-path writes and ownership transaction remain. |
 | WM-09 D32 event names | Implemented; integrated/native acceptance pending | Structured bounded events, observed labels retained, truthful detection wording and explicit raw-ID diagnostics. |
 | WM-10 D6 UI text sizing | Implemented; native acceptance in progress | View → Interface Text Size, persisted desktop-relative choices, font-aware process columns and scrolling. Preserve VTE/viewer content fonts. |
 | WM-11 D7 Debian distribution | Not implemented | Exact tested artifact and publication decision |
@@ -221,3 +221,34 @@ Re-run the complete candidate on both displays at the original task limit.
 - Source and new native probe pass pyflakes and whitespace checks. Full D29,
   D30/D31, D7, other feature-specific acceptance and final integrated review
   remain unfinished. This checkpoint is not a release or goal completion.
+
+## Workspace recovery storage checkpoint (9 December)
+
+New workspace_document and workspace_backups modules implement WM-07/08's
+metadata foundation without changing the running app. Full grounding is in the
+plan. Documents freeze model fields and tab references as immutable bytes before
+worker submission. UTF-8/JSON/schema/duplicate/unknown-field/ref validation and
+the 10-MiB cap apply to chosen-file reads. A FIFO cannot block the reader. Regular
+short reads are assembled; files changed during reading are refused.
+
+Recovery keeps thirty distinct valid snapshots, makes revisiting an old state
+latest, and rejects late lower-sequence work within the single history writer.
+Failed publication preserves all prior points. Corrupt, unsupported and linked
+points are preserved/reported, with no traversal. A new snapshot never replaces
+an unknown same-name file; retention revalidates a point before removal. A failed
+retention pass cannot let an older request replace a newer durable state.
+
+Focused X11 document/history/workspace/invariant checks: **67 passed, zero
+skips**, exit 0. Initial pure storage replay: 27 passed; final expanded pure
+replay: 31 passed, followed by the additional collision case in the 67-test run.
+A mistakenly named test-file argument caused a no-tests collection failure;
+that receipt remains workspace-history-final.log, not a pass. Final component
+receipt: /home/dev/temp/aterm-backlog-delivery-2026-12-08/workspace-history-x11-final.log.
+Pyflakes and whitespace checks pass. Neither new module is mapped to spec 010;
+ownership integration will require its mapped-file review when implemented.
+
+Automatic capture, activation/shutdown ordering, the startup restore/fresh
+choice, Save/Load choosers, dirty-buffer/ownership transactions and real native
+acceptance remain unfinished. Full integrated regression remains required.
+This storage checkpoint is not delivery of D30 or D31 and does not complete the
+full owner goal.

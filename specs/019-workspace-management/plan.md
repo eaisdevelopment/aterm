@@ -80,3 +80,34 @@ project-label click/double-click behavior. Do not use automatic TreeStore row
 reordering: persistence must succeed before the navigator is rebuilt. Keep
 within-group validation in the model/controller, with Move Up/Down as keyboard
 alternatives. Header mode choices and boundary sensitivity remain to implement.
+
+WM-07/08 implementation grounding (9 December): no configured knowledge vault.
+Read full 019, saved-sets 002 and ownership 010; reuse configuration validation,
+the existing atomic writer and workspace tab-reference shape. No credentials,
+live profile or terminal content is needed. Freeze allowlisted metadata as
+immutable bytes before submitting background writes. A versioned document holds
+configuration metadata, selected project and file/terminal references only;
+unknown fields/versions and references outside the document are refused.
+Decoding is inert: it must not be used as ownership/adoption authority.
+
+Recovery storage lives beside config.json in an owned mode-0700 recovery
+directory. Individual snapshots are mode 0600, bounded to 10 MiB. A single
+WorkspaceHistory instance receives increasing UI-thread sequence numbers; its
+serialized writes reject late lower sequences. Keep the latest thirty distinct
+valid states, treating a return to an older state as a new latest point. Preserve
+corrupt/unknown files and report their names; never prune before a replacement
+is durable. Pinned directories and no-follow regular-file reads keep operations
+within that selected history directory. Cap directory scans at 256 entries and
+report overflow without deleting unknown files. Clock rollback must not reorder
+accepted snapshots. A post-publication cleanup failure cannot make older work
+current again.
+
+Remaining integration: start the controller only in the application activation
+lifecycle; freeze each accepted structural/tab change and serialize one writer
+through the existing file pool. Await startup inspection before snapshotting
+the initial workspace. Offer Restore latest / Start fresh for valid prior state;
+Fresh retains ownership/history and preserves running processes. External Load
+must resolve dirty buffers and filter unverified ownership through the existing
+load transaction before durable replacement, reset and reconciliation. Native
+Save/Load choosers, explicit overwrite decisions and truthful paths remain part
+of WM-08. No startup flow or chooser is implemented by the storage checkpoint.
