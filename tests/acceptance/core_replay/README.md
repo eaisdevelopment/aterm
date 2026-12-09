@@ -58,6 +58,11 @@ persisted-created-pane crash scenario. The existing crash, original identity,
 input-after-restart, and no-recreation assertions remain unchanged. This setup
 is logged as fixture.keep-saved-workspace.api, with its actual response value.
 
+The activity component's restart has an explicit --restore-workspace-fixture
+option for the same setup. Only its retained restart driver supplies it; the
+exercise, normal launch and separate native recovery probe do not. Both retained
+copies of the verified lifecycle driver use the same lifecycle adapter.
+
 Supply a clean full-history candidate checkout owned/readable by UID 12345,
 with all schema tags at their pinned commits. Run these tools **from that exact
 checkout**; no other installed ATerm import is accepted. Start the fixture's

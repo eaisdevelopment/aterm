@@ -1030,3 +1030,47 @@ package comparison with 5653f32 finds only _version.txt and source-revision
 changed; every application byte is identical. These are unpublished review
 bytes, not approval or acceptance of a later pin. All three hosted CI jobs pass
 at 2995b1b; subsequent adapter commits need their own CI and frozen receipts.
+
+## Explicit startup setup replay and further baseline findings
+
+At 43e31d4de2ebdf400bb62bb4eeba84fca2fd6153, actual normal launch, workspace
+and lifecycle replay complete on both displays: 34 passed requirement/display
+rows, no failed rows and 162 Not run in that partial matrix. Controller exit 0,
+evidence copied and exact container removal verified. Receipts are under
+/home/dev/aterm-candidates/core-startup-adapters-43e31d4/. Logs prove both
+Restore Latest and Keep Saved Workspace were actually selected by the disclosed
+fixture API; all original crash/session/input assertions remain. Hosted test,
+Wayland and launch CI also pass at this head.
+
+The first 2995b1b batch remains failed (22 passed / 34 failed / 140 Not run),
+with both restart setups failing on each display and clipboard/Files completing
+on both. Do not relabel those old receipts. The third discovery batch remains
+failed (14 passed / 30 failed / 152 Not run), with exact container removal:
+/home/dev/aterm-candidates/core-baseline-batch3-2995b1b/.
+
+- Verified-created uses a second copy of the same verified lifecycle script;
+  it reproduced the same missing recovery answer. Apply the existing lifecycle
+  adapter to both copies, retaining the separate job/receipt oracles.
+- Activity exercise passed its clock/input/history/opt-in checks on each
+  display; restart blocked before application.visible. Add an explicit
+  --restore-workspace-fixture option, permitted only for restart and supplied
+  only by the retained component restart driver. Its response is logged as API
+  setup; this is not native WM-07 acceptance or an application behavior change.
+- Native Wayland keys failed wheel.coalesced-up with no captured wheel events.
+  Add actual VTE-relative pointer position, VTE allocation/origin and the old
+  requested window-relative point to the failed-check diagnostics. Preserve
+  actual seat input, coalescing/PTY/identity assertions and deadlines.
+- Native Wayland viewer failed append.producer-wrote: its disk and clean buffer
+  still contained the preceding replacement. Add private fixture byte/commit
+  tracing to distinguish missing/wrong input from a producer or monitor error.
+  Do not turn the earlier partial viewer checks into a passing viewer job.
+- X11 keys/viewer, both feature-unit/key-policy/policy-unit jobs completed.
+  The two Wayland failures remain unexplained until the diagnostic replay; a
+  passing replay alone will not be called a causal fix.
+
+After these fixture/diagnostic edits, the guarded materialization/controller/
+summary/invariant suite passes 86 tests, zero skips, exit 0 and verified cleanup;
+core-diagnostics-and-startup-focused.log in the Home evidence root. Lint and
+whitespace checks pass. Native diagnostic replay and new exact-head CI remain
+required. Full original release/comprehension, independent review and exact-
+candidate publication gates stay open.

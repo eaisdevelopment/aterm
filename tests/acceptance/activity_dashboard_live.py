@@ -22,6 +22,7 @@ from aterm.config import load_config, resolve_config_path, save_config  # noqa: 
 from aterm.model import AppState, Group, Project, Terminal  # noqa: E402
 from aterm.navigator import COL_ACTIVITY_LABEL, COL_STATUS_SUMMARY  # noqa: E402
 from aterm.terminal import Gtk, Vte  # noqa: E402
+from gi.repository import GLib  # noqa: E402
 from aterm.tmux import resolve_tmux_path  # noqa: E402
 from tests.waiting import iterate_gtk, wait_until  # noqa: E402
 
@@ -106,7 +107,11 @@ def main() -> None:
     parser.add_argument("--keys", required=True, help="Display's keyboard injector argv")
     parser.add_argument("--agent", help="Optional live agent probe command argv")
     parser.add_argument("--agent-expect", default="ATerm activity probe ok")
+    parser.add_argument("--restore-workspace-fixture", action="store_true",
+                        help="Explicit restart component setup via dialog API, not native D30 acceptance")
     args = parser.parse_args()
+    if args.restore_workspace_fixture and args.phase != "restart":
+        parser.error("--restore-workspace-fixture requires the restart phase")
     backend = os.environ["GDK_BACKEND"]
     if backend == "wayland":
         runtime = Path(os.environ["XDG_RUNTIME_DIR"]).resolve()
@@ -163,7 +168,26 @@ def main() -> None:
 
     app = app_module.create_application(tmux_path)
     check("application.register", app.register(None))
+    startup_choice = []
+    if args.restore_workspace_fixture:
+        def keep_saved_workspace_fixture():
+            for dialog in Gtk.Window.list_toplevels():
+                if (isinstance(dialog, Gtk.MessageDialog) and dialog.get_mapped()
+                        and dialog.get_title() == "Recover last workspace?"
+                        and dialog.props.text == "Recover last workspace?"):
+                    response = (Gtk.ResponseType.APPLY
+                                if dialog.get_widget_for_response(Gtk.ResponseType.APPLY) is not None
+                                else Gtk.ResponseType.YES)
+                    startup_choice.append(int(response))
+                    dialog.response(response)
+                    return GLib.SOURCE_REMOVE
+            return GLib.SOURCE_CONTINUE
+        GLib.timeout_add(20, keep_saved_workspace_fixture)
     app.do_activate()
+    if args.restore_workspace_fixture:
+        check("fixture.keep-saved-workspace.api", len(startup_choice) == 1,
+              response=startup_choice,
+              mechanism="Gtk.Dialog.response; component setup, not native recovery acceptance")
     check("application.visible", app.window is not None and app.window.get_mapped())
 
     def row(who: str):

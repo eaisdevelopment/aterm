@@ -229,13 +229,29 @@ def materialize(output: Path) -> dict[str, str]:
             content = workspace(content)
         if str(target_relative) == "inherited/owner/owner.py":
             content = owner(content)
-        if str(target_relative) == "inherited/lifecycle/lifecycle.py":
+        if str(target_relative) in ("inherited/lifecycle/lifecycle.py",
+                                    "inherited/lifecycle-live-verified/lifecycle.py"):
             content = lifecycle((HERE / "inputs/inherited/lifecycle-live-verified/lifecycle.py.src").read_text())
         if str(target_relative) == "exact-features/created_recovery.py":
             content = replace(content, 'assert __version__ == "1.0.0"',
                               'assert __version__ == os.environ["ATERM_REPLAY_VERSION"]')
         if target.name in ("run.py", "direct-run.py"):
             content = contract(content) if str(target_relative) == "switcher-contract/run.py" else runner(content)
+        if str(target_relative) == "inherited/features/run.py":
+            content = replace(content,
+                'run([script, phase, str(root), "--keys", keyboard, *options], f"{backend}-{phase}.log")',
+                'run([script, phase, str(root), "--keys", keyboard, *options,\n'
+                '                     *(["--restore-workspace-fixture"] if phase == "restart" else [])],\n'
+                '                    f"{backend}-{phase}.log")')
+        if str(target_relative) == "inherited/features/diagnostic.py":
+            content = replace(content,
+                'position=pane_value("#{scroll_position}"), events=scroll_events)',
+                'position=pane_value("#{scroll_position}"), events=scroll_events,\n'
+                '                      pointer=list(tab._vte.get_pointer()),\n'
+                '                      vte_size=[tab._vte.get_allocated_width(), tab._vte.get_allocated_height()],\n'
+                '                      vte_origin=list(tab._vte.translate_coordinates(window, 0, 0)),\n'
+                '                      requested_pointer=[window.get_allocated_width() * 2 // 3,\n'
+                '                                         window.get_allocated_height() // 2])')
         content = content.replace('Path(__file__).parent / "wayland-frames-tools/usr/bin/grim"', 'Path("/usr/bin/grim")')
         compile(content, str(target), "exec")
         target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)

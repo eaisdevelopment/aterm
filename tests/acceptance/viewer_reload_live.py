@@ -24,18 +24,24 @@ APPENDED_LINE = "appended from terminal é\n"
 
 def write_from_terminal(target: Path) -> None:
     tty.setraw(0)
+    def read_fixture_byte() -> bytes:
+        data = os.read(0, 1)
+        with target.with_suffix(".pty-input").open("ab") as trace:
+            trace.write(data)
+        return data
+
     os.write(1, b"Press w to write the test file\r\n")
     for mode, text in (
         ("w", "from terminal\n"),
         ("w", "after replacement\n"),
         ("a", APPENDED_LINE),
     ):
-        while (data := os.read(0, 1)) != b"w":
+        while (data := read_fixture_byte()) != b"w":
             if not data:
                 return
         with target.open(mode, encoding="utf-8") as stream:
             stream.write(text)
-    while os.read(0, 1):
+    while read_fixture_byte():
         pass
 
 
@@ -101,6 +107,9 @@ def main() -> None:
                     ).strip()
 
                 original_pane = pane_identity()
+                terminal_commits = []
+                tab()._vte.connect("commit", lambda _widget, text, _size:
+                                   terminal_commits.append(list(text.encode("utf-8"))))
                 app.viewers.open_file(path)
                 check("viewer.opened", until(lambda: app.workspace.tab_for_viewer(project.id, path) is not None))
                 viewer = app.workspace.tab_for_viewer(project.id, path)
@@ -202,7 +211,9 @@ def main() -> None:
                       dirty=viewer.is_dirty(), reload_count=viewer.reload_count,
                       read_pending=viewer._read_future is not None,
                       conflict_pending=viewer.conflict_pending,
-                      terminal_focused=window.get_focus() is tab()._vte)
+                      terminal_focused=window.get_focus() is tab()._vte,
+                      window_active=window.is_active(), terminal_commits=terminal_commits,
+                      producer_input=list(target.with_suffix(".pty-input").read_bytes()))
                 check("append.live-monitor", appended)
                 check("append.tail-only", changes == [APPENDED_LINE] and not viewer.is_dirty())
                 check("append.history-cleared", not viewer.undo() and not viewer.redo())
