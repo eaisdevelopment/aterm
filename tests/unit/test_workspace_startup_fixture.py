@@ -44,7 +44,8 @@ def test_explicit_setup_chooses_saved_state_and_cannot_answer_later_dialogs(
     received = []
     try:
         app = SimpleNamespace(do_activate=lambda: received.append(ask(parent, saved=saved, timeout=1500)))
-        activate_saved_workspace_fixture(app)
+        chosen = activate_saved_workspace_fixture(app)
+        assert chosen == int(expected)
         assert received == [expected]
         record = json.loads(capsys.readouterr().out)
         assert record["responses"] == [int(expected)] and record["native_recovery_acceptance"] is False
@@ -61,7 +62,7 @@ def test_setup_does_not_answer_a_different_dialog_or_leave_a_timer(
     received = []
     try:
         app = SimpleNamespace(do_activate=lambda: received.append(ask(parent, title=title, text=text)))
-        activate_saved_workspace_fixture(app)
+        assert activate_saved_workspace_fixture(app) is None
         assert received == [Gtk.ResponseType.CANCEL]
         assert json.loads(capsys.readouterr().out)["responses"] == []
         assert ask(parent) == Gtk.ResponseType.CANCEL

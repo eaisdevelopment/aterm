@@ -1136,3 +1136,52 @@ new exact-head CI remain required. Spec-010 preview selects zero claims for
 these acceptance-only files (outside the pilot; no external send), recorded in
 spec010-startup-fixture-scope.json in the same Home evidence root. This is not
 a full spec or release acceptance claim.
+
+## Ownership completion and remaining panel/continuity fixture contracts
+
+At 86922e35dfd6ef4bda325d98862952c2a12ed6cb, created ownership, ownership
+lifecycle, manual marks, their focused unit job and strict schema compatibility
+complete on both displays. Actual dialog API setup is disclosed; original
+failure/rollback/adoption/persist-before-attach, same-pane and input assertions
+remain. Continuity fails separately: the X11 restart restores the deliberately
+saved project choice, while its old assertion expected None; Wayland's pointer
+drag targets a hidden tab. The partial group is 20 passed / four failed / 172
+Not run, controller exit 1 and exact container removal verified:
+/home/dev/aterm-candidates/core-owner-86922e3/. Hosted X11/Wayland/launch CI passes.
+
+The panel group at the same pin completes overview/history-find on both
+displays and terminal-menu on X11. Files-menu's old five-item-only assertion
+fails on both because WM-02/03 intentionally add file operations. Wayland
+terminal-menu fails labels.normal; retain its failure and add allocation/
+visibility diagnostics. Group: five passed / three failed / 188 Not run, exit 1,
+exact container removal; /home/dev/aterm-candidates/core-panels-86922e3/.
+
+- The Files adapter preserves the exact original five clipboard actions/order
+  and all ten native clipboard/selection/no-open checks. It separately requires
+  the exact new file/directory operation group, separator and total count under
+  the explicit WM-02/03 extension. No generic subset or extra-item waiver.
+- Continuity records the accepted project selection before quitting. When the
+  explicit startup fixture chooses Restore Latest, the strict no-background-
+  focus oracle now requires that recorded selection to survive asynchronous
+  restoration. Keep Saved/no recovery retains the old None expectation. This
+  follows the WM-07 selected_project_id document contract, not the failed output.
+- The failed Wayland drag screenshot shows the hidden terminal source's stale
+  coordinate at the navigator splitter. Dragging it moved the splitter from
+  x=233 to x=634 instead of a tab. The nested compositor default was 1024x768,
+  despite its 1600x1000 Xvfb host. Make the baseline roomy output explicitly
+  1600x1000, and require both tab labels to be mapped before calculating drag
+  input. Do not change active-tab, reorder, persistence or pane assertions.
+- Terminal-label acceptance now requires a real roomy width for its original
+  short-name/inactive-rename checks, then explicitly switches to 920px and
+  checks the selected long label, full tooltip, close/status controls and
+  unchanged panes. Original assertions remain. The independent UI/D6
+  scale/theme/constrained-width matrix remains required and separately pinned.
+
+Post-edit guarded real-dialog/replay/controller/summary/isolation/invariant
+checks pass 112 tests, zero skips, exit 0, cleanup verified; lint/whitespace
+pass. Receipt: core-roomy-constrained-final-focused.log in the Home evidence
+root. New native panel/continuity replays and exact-head CI are still required.
+No application or installed owner code changed in this follow-up.
+
+Sway's exact output-mode syntax was checked against its 1.9 manual:
+https://raw.githubusercontent.com/swaywm/sway/1.9/sway/sway-output.5.scd .

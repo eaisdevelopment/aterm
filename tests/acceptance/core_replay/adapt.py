@@ -284,6 +284,69 @@ def materialize(output: Path) -> dict[str, str]:
                 '                      vte_origin=list(tab._vte.translate_coordinates(window, 0, 0)),\n'
                 '                      requested_pointer=[window.get_allocated_width() * 2 // 3,\n'
                 '                                         window.get_allocated_height() // 2])')
+        if str(target_relative) == "newer/files_probe.py":
+            content = replace(content,
+                '''    check("files.same-five-actions", [i.get_label() for i in items] == [
+        "Copy File Name", "Copy Relative Path", "Copy Absolute Path",
+        "Copy Directory Path", "Copy File URI",
+    ])''',
+                '''    # WM-02/03 add file operations before the original clipboard group.
+    # Keep all five original actions, order, ten clipboard results and selection
+    # assertions; independently require the exact authorized added group.
+    check("files.same-five-actions", [i.get_label() for i in items[-5:]] == [
+        "Copy File Name", "Copy Relative Path", "Copy Absolute Path",
+        "Copy Directory Path", "Copy File URI",
+    ])
+    operations = ["Copy"] + (["Paste", "Add new folder", "Add new file"] if path.is_dir() else [])
+    check("files.approved-file-operations",
+          len(items) == len(operations) + 6
+          and [i.get_label() for i in items[:len(operations)]] == operations
+          and isinstance(items[len(operations)], Gtk.SeparatorMenuItem))''')
+        if str(target_relative) == "newer/terminal_probe.py":
+            content = replace(content, '    check("labels.normal",',
+                '    check("labels.roomy-width", until(lambda: window.get_allocated_width() >= 1400),\n'
+                '          width=window.get_allocated_width())\n    check("labels.normal",')
+            content = replace(content,
+                '''    check("labels.normal", until(lambda: all(e.label.get_mapped() and e.close_button.get_mapped()
+          and e.status_label.get_mapped() and not e.label.get_layout().is_ellipsized()
+          for e in (first, target))))''',
+                '''    normal_labels = until(lambda: all(e.label.get_mapped() and e.close_button.get_mapped()
+          and e.status_label.get_mapped() and not e.label.get_layout().is_ellipsized()
+          for e in (first, target)))
+    check("labels.normal", normal_labels,
+          window=[window.get_allocated_width(), window.get_allocated_height()],
+          notebook_width=notebook.get_allocated_width(),
+          labels=[dict(name=e.label.get_text(), mapped=e.label.get_mapped(),
+                       close=e.close_button.get_mapped(), status=e.status_label.get_mapped(),
+                       ellipsized=e.label.get_layout().is_ellipsized(),
+                       label_width=e.label.get_allocated_width(),
+                       label_preferred=list(e.label.get_preferred_width()),
+                       text_width=e.label.create_pango_layout(e.label.get_text()).get_pixel_size()[0],
+                       tab_width=e.label_box.get_allocated_width(),
+                       preferred=list(e.label_box.get_preferred_width()))
+                  for e in (first, target)])''')
+            content = replace(content, '    capture("long-terminal-label")',
+                '''    capture("long-terminal-label")
+    notebook.set_current_page(notebook.page_num(target.page))
+    if backend == "wayland":
+        import json
+        outputs = json.loads(subprocess.check_output(["swaymsg", "-t", "get_outputs"], text=True, timeout=5))
+        current_output, = [output for output in outputs if output["active"]]
+        changed = json.loads(subprocess.check_output(
+            ["swaymsg", "output", current_output["name"], "mode", "--custom", "920x900"],
+            text=True, timeout=5))
+        check("labels.private-output-resized", changed and all(item["success"] for item in changed))
+    else:
+        window.resize(920, 900)
+    check("labels.constrained-width", until(lambda: window.get_allocated_width() <= 920),
+          width=window.get_allocated_width())
+    check("labels.constrained-controls", until(lambda: target.label.get_mapped()
+          and target.close_button.get_mapped() and target.status_label.get_mapped()
+          and target.label.get_layout().is_ellipsized()),
+          full_name=target.label.get_tooltip_text() == name)
+    check("labels.constrained-full-name", target.label.get_tooltip_text() == name)
+    check("labels.constrained-same-panes", [identity(t) for t in (active, inactive)] == identities)
+    capture("constrained-terminal-label")''')
         content = content.replace('Path(__file__).parent / "wayland-frames-tools/usr/bin/grim"', 'Path("/usr/bin/grim")')
         compile(content, str(target), "exec")
         target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -293,6 +356,6 @@ def materialize(output: Path) -> dict[str, str]:
     newer.write_text(newer_driver((output / "inherited/workspace/run.py").read_text()))
     compile(newer.read_text(), str(newer), "exec")
     generated["newer/run.py"] = digest(newer)
-    (output / "sway.conf").write_text("xwayland disable\ndefault_border none\n")
+    (output / "sway.conf").write_text("xwayland disable\ndefault_border none\noutput * mode --custom 1600x1000\n")
     generated["sway.conf"] = digest(output / "sway.conf")
     return generated

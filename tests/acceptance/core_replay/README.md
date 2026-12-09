@@ -80,6 +80,28 @@ finished a backup. All original persistence, input, identity and action checks
 remain. The timer is removed after activation and cannot answer later dialogs.
 Normal launch and the separate native WM-07 probe do not use this helper.
 
+The retained Files-menu adapter accounts for the explicit WM-02/03 addition:
+Copy on files, plus Paste/Add new folder/Add new file on directories, followed
+by a separator and the original five clipboard actions in their original order.
+Both groups and the total count are exact. All ten native clipboard-value,
+selection-preservation and no-open/expand checks remain. Presence of the new
+group does not establish creation/copy behavior; native WM-02/03 probes are
+separate requirements.
+
+The nested Sway baseline output explicitly uses 1600x1000, matching its private
+Xvfb host. Its default 1024x768 mode is not evidence of a roomy window. Before
+a continuity drag, both actual tab labels must be mapped; stale hidden-label
+coordinates can instead drag a pane splitter. Terminal-menu retains its original
+roomy/inactive-rename assertions and additionally checks a real 920px window
+(private output resize on Wayland), selected long-label controls/tooltip and
+same panes. Separate UI/D6 constrained/scaling evidence remains required.
+
+Continuity's explicit Restore Latest setup includes the project choice recorded
+before ordinary Quit. Its strict no-background-focus assertion compares against
+that independent fixture record. Keep Saved/no recovery retains None, and
+background tab loading cannot change either expected choice. No runtime app
+state is used to manufacture the expected restart selection.
+
 Supply a clean full-history candidate checkout owned/readable by UID 12345,
 with all schema tags at their pinned commits. Run these tools **from that exact
 checkout**; no other installed ATerm import is accepted. Start the fixture's

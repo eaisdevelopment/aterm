@@ -13,7 +13,7 @@ from typing import Any
 from tests.acceptance.isolation import require_isolated_environment
 
 
-def activate_saved_workspace_fixture(app: Any) -> None:
+def activate_saved_workspace_fixture(app: Any) -> int | None:
     """Activate one isolated component app, disclosing any dialog API response."""
     require_isolated_environment(__file__)
     import gi
@@ -45,3 +45,4 @@ def activate_saved_workspace_fixture(app: Any) -> None:
     # record describes setup, not a passing assertion that a backup existed.
     print(json.dumps({"component_startup_fixture": "Gtk.Dialog.response",
                       "responses": responses, "native_recovery_acceptance": False}), flush=True)
+    return responses[0] if responses else None
