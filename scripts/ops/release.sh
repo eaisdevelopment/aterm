@@ -66,8 +66,9 @@ release=$(gh release view "$tag" -R "$OPS_REPO" --json isDraft,assets,url)
 download="$bundle/download"
 mkdir -- "$download"
 archive="aterm-$version.tar.gz"
+package="aterm_${version}_all.deb"
 gh release download "$tag" -R "$OPS_REPO" --pattern "$archive" \
-  --pattern SHA256SUMS --dir "$download"
+  --pattern "$package" --pattern SHA256SUMS --dir "$download"
 (
   cd -- "$download"
   sha256sum --strict --check SHA256SUMS
