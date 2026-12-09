@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-import os
 import hashlib
+import json
+import os
 import stat
 import subprocess
 import sys
@@ -93,9 +94,13 @@ def startup(stage: str, tmux: str, config: Path) -> None:
     app.do_activate()
     if stage == "cancelled":
         detail, = previews
+        # The preview must describe the selected backup's declared schema,
+        # which can differ from the current loader's schema after migration.
+        # Read that independent document, not the preview/loader metadata.
+        version = json.loads(config.with_name("config.json.bak").read_bytes())["version"]
         check("preview.valid-copy", str(config.with_name("config.json.bak")) in detail
-              and "Version 4 · Groups 1 · Projects 1 · Terminals 1 · Outside layout 1" in detail
-              and "Modified " in detail and ".pre-v3" not in detail)
+              and f"Version {version} · Groups 1 · Projects 1 · Terminals 1 · Outside layout 1" in detail
+              and "Modified " in detail and ".pre-v3" not in detail, preview=detail)
         check("cancelled.no-workspace", app.window is None)
         return
 

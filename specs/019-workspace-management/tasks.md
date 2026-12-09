@@ -1220,3 +1220,18 @@ zero skips, exit 0; guarded cleanup, lint and whitespace checks pass. Receipt:
 Spec-010's free preview selects zero claims for the three changed acceptance
 files, with no warnings or external send. Native corrected replays remain
 required. No application, owner checkout, installed app or live session changed.
+
+Native follow-up at 6842f71062af8d9cbe9148f694a265911c2485fd completes terminal
+labels and viewer navigation/wrap on both displays. Actual 920px short/long
+controls and unchanged panes pass; wrap narrows 882→672px/9→12 display rows on
+X11, 1023→813px/9→11 rows on Wayland. Copy/save/reload, unchanged logical lines,
+and zero viewer input followed by exact terminal Ctrl+F/Ctrl+G bytes all pass.
+Config recovery gets past its directory snapshot, then fails its historical
+hard-coded Version 4 preview. WM-06 intentionally writes schema 5. Derive the
+expected displayed version from the fixture's backup JSON (independent of the
+preview loader), preserving exact group/project/terminal/outside counts, path,
+modification label and exclusion of the invalid copy. Report preview text on
+failure. Partial group: six passed / two failed / 188 Not run; exit 1, exact
+container removal; /home/dev/aterm-candidates/core-config-wrap-labels-6842f71/.
+Corrected config native replay remains required, without rerunning the completed
+label/viewer jobs merely for green output.
