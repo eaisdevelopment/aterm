@@ -304,3 +304,15 @@ proves the reset path. Use more than twenty real private worker processes and an
 independent comparison oracle over the complete sample before the display limit.
 Native project-menu targeting awaits the post-rebuild painted row and verifies
 its hit identity; no application behavior changes were needed for this probe.
+
+UI/D6 final-native grounding: no configured knowledge vault. Reused unchanged
+full 019/020 and inspected the existing GTK role provider, interface controller,
+preference loader and native render probe. Read full 018 and the release
+checklist. Installed Weston 13 --help confirms actual output --scale support;
+private xfwm4 supplies X11 active/backdrop states absent from plain Xvfb.
+Resolved GTK contrast exposed native HighContrast muted enabled headings and
+inactive text below the required threshold. Use the theme's own semantic
+foreground/disabled/selected colors on tagged chrome only; preserve its native
+background and all content exclusions. Keep the 4.5:1 oracle and distinguish
+actual native input/state/screenshots from direct widget activation, DPI-only
+scaling, occluded compositor captures and the still-required owner reading trial.

@@ -11,9 +11,9 @@
 | WM-07 D30 recovery | Implemented; native milestone verified, final integrated release acceptance open | Accepted configuration/tab capture, serialized bounded snapshots, startup Restore/Fresh/Cancel and preservation of newer canonical configuration. |
 | WM-08 D31 session files | Implemented; native milestone verified, final release acceptance open | Native chosen-path Save/Load, mode-0600 atomic exports, overwrite/revision guards, dirty-viewer and ownership transaction. |
 | WM-09 D32 event names | Implemented; combined native milestone verified, final release acceptance open | Real project rename and reader termination preserve old event names and use freshly observed names for later detection changes. |
-| WM-10 D6 UI text sizing | Implemented; native acceptance in progress | View → Interface Text Size, persisted desktop-relative choices, font-aware process columns and scrolling. Preserve VTE/viewer content fonts. |
+| WM-10 D6 UI text sizing | Implemented; native scaling/reset milestone verified, final release acceptance open | View → Interface Text Size, persisted desktop-relative choices, font-aware process columns and scrolling. Preserve VTE/viewer content fonts. |
 | WM-11 D7 Debian distribution | Candidate prepared; package backend verified, installed GUI/coexistence open | Unpublished 1.5.0 source/deb/checksums at bda3395; actual 1.4→1.5→1.4 install/upgrade/downgrade/remove/reinstall/purge preserves raw readers and metadata. Final candidate replay and publication decision remain open. |
-| UI-01 approved readability | Standalone implementation checkpoint a658010 | Draft PR #188; full X11/Wayland suites each 1,651 passed, further acceptance remains open. |
+| UI-01 approved readability | Native scaling/backdrop milestone verified; HighContrast repair pending final regression | Six native input/scale/theme cases per display; measured contrast and actual inactive windows. Owner reading trial and final release review remain open. |
 | Integrated/native/regression acceptance | In progress | bda3395 full suites: 1,795 passed/zero skips each; Files native 208 assertions each. Remaining WM/UI/installed-app gates open. |
 | Release documentation/publication | Unpublished 1.5.0 review candidate prepared | Changelog, draft notes and local source/deb/checksums; final owner decision after complete candidate |
 
@@ -718,3 +718,60 @@ source or unit tests. Receipts are in the existing Home evidence directory
   publication decision remain open. Prior management limitations remain recorded.
 
 The complete owner goal stays active; these are monitoring milestone results.
+
+## Native UI/D6 scaling and HighContrast repair (9 December)
+
+Application follow-up is limited to HighContrast chrome in aterm/ui_style.py:
+SHA-256 c58e5ee2c373ae5bfc5485144f5801d0e4ce907a598d3e9fd7178de75b8f9018.
+The existing full 1,795-test bda3395 results remain bound to that older source;
+they are not final verification of this new repair. Prepared bda3395 source/deb
+artifacts likewise need a new pinned export. All receipts below are under
+/home/dev/temp/aterm-backlog-delivery-2026-12-08/.
+
+- Actual native HighContrast exposed enabled Process headings at 2.981:1 on
+  white; a heading-only correction then exposed inactive resource text at
+  2.773:1. The independent 4.5:1 check was retained. The final provider resolves
+  explicitly tagged ATerm labels/fields through native theme_fg_color, disabled
+  labels through insensitive_fg_color and selected menus through the native
+  selected foreground. It imposes no fixed HighContrast RGB/background or VTE/
+  TextView rule. The focused style suite passes five tests, zero skips;
+  ui-highcontrast-field-and-label-green.log. The visible-heading red regression
+  is ui-highcontrast-heading-visible-red.log; the first unit fixture forgot to
+  show its custom column widget and is not claimed as the correct red oracle.
+- Final native matrices: **six cases on X11 and six on native Wayland**, exits
+  0; ui-final-v4-x11-matrix.log and ui-final-v4-wayland-matrix.log. Each covers
+  real View/menu input, actual backend type, persisted mode-0600 preference,
+  exact window width, actual scale factor, active then true BACKDROP state,
+  selected/context colors, unchanged VTE/file-content fonts and bytes, exact
+  server/reader start ticks and zero unintended input. 100% cases first choose
+  125% and then reset through the menu; no direct item activation in this mode.
+- Cases (theme, interface zoom, logical width, actual display scale): light/100/
+  920/1; dark/200/1100/1; HighContrast/125/920/1; light/125/1440/2; dark/200/
+  1100/2; HighContrast/100/920/2. Height is 900 logical pixels. X11 uses a private
+  xfwm4 inside Xvfb/private D-Bus; native Wayland uses existing Weston 13's X11
+  backend, native seat input and --scale, not font-DPI emulation or XWayland.
+- All measured enabled samples exceed 4.5:1: minima are 6.059 light, 7.247 dark
+  and 5.155 HighContrast (selected text). Repaired HighContrast headings measure
+  14.132 active / 13.775 inactive; resource values 13.885 / 12.978. Headers and
+  selection are read from resolved GTK contexts, not only palette constants.
+  Reports and active/inactive PNGs are in ui-final-native/ and ui-final-wayland/.
+  Representative dark scale-2 and HighContrast inactive images were inspected.
+- Native Wayland PNGs capture the actual private Weston output via its outer
+  X11 display. Its inactive fixture partially occludes the app; active images
+  and resolved inactive contrasts remain separately recorded. This is not a
+  claim of every inactive glyph being visually inspected or of a human trial.
+  The actual large-text viewport/scrolling and shortened titles remain visible
+  in the screenshots, with + in Website intact.
+- Harness failures are retained in separately named logs: initial keyboard
+  assumptions did not select the first top-level menu entry; native navigation
+  now checks actual selected items and sends bounded Down keys until the named
+  target before Right/Return. Plain Xvfb lacked a WM for true backdrop. Initial
+  Weston width doubled logical dimensions at scale 2 and is excluded. A local
+  screenshot-helper name collision was caught by lint and one diagnostic run.
+  Early per-case matrix names were reused before separate v2/v3/v4 log names;
+  preserved-heading-fix-* and red unit logs retain the failures, and no earlier
+  partial matrix is counted as the final twelve-case result.
+- Probe/style/unit lint and whitespace checks pass. Full post-repair regression,
+  exact final source/package and installed GUI/coexistence, remaining runbook
+  acceptance, owner reading trial, independent review and publication remain
+  open. The overall goal is active; no installed owner app or terminal changed.

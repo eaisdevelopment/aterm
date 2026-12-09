@@ -1,7 +1,7 @@
 """Render the real app on a private display without changing terminal presentation.
 
-This verifies mapped GTK rendering, model values and zero unintended input. It
-does not substitute for native pointer/keyboard acceptance of new feature menus.
+The optional native-input mode drives the text-size menu with actual seat input
+and verifies real inactive-window styling, rather than setting BACKDROP by hand.
 """
 
 from __future__ import annotations
@@ -27,6 +27,9 @@ def main() -> int:
     parser.add_argument("--width", type=int, default=1440)
     parser.add_argument("--height", type=int, default=900)
     parser.add_argument("--zoom", type=int, choices=(80, 100, 125, 150, 200), default=100)
+    parser.add_argument("--native-input", action="store_true")
+    parser.add_argument("--expected-scale", type=int, choices=(1, 2))
+    parser.add_argument("--backdrop", action="store_true")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     report, errors = {}, []
@@ -46,6 +49,7 @@ def main() -> int:
         from aterm.app import create_application
         from aterm.config import resolve_config_path, save_config
         from aterm.model import AppState, Group, Project, Terminal
+        from aterm.interface_preferences import load_preferences
         from aterm.tmux import create_session_argv
         from aterm.ui_style import palette
 
@@ -67,10 +71,14 @@ def main() -> int:
         project = Project("p_readability", "Website", str(root), [terminal])
         save_config(resolve_config_path(), AppState([Group("g_work", "Work", [project])]))
         def identity():
-            return subprocess.check_output(
+            native = subprocess.check_output(
                 ["/usr/bin/tmux", "-N", "-L", "aterm", "display-message", "-p",
-                 "-t", "=" + terminal.session_name + ":", "#{session_id} #{session_created} #{pane_id} #{pane_pid}"],
+                 "-t", "=" + terminal.session_name + ":", "#{pid}:#{start_time}:#{session_id}:#{session_created}:#{pane_id}:#{pane_pid}"],
                 text=True, timeout=3).strip()
+            parts = native.split(':')
+            births = tuple(int(Path('/proc', parts[index], 'stat').read_text().rsplit(')', 1)[1].split()[19])
+                           for index in (0, -1))
+            return native, births
         subprocess.run(create_session_argv("/usr/bin/tmux", terminal.session_name, str(root))
                        + [sys.executable, str(actor)], check=True, capture_output=True, timeout=5)
         original = identity()
@@ -81,13 +89,102 @@ def main() -> int:
         observed_at = None
         focused_at = None
         viewer_font = None
+        native_phase = 0
+        native_target = 125 if args.zoom == 100 else args.zoom
+        selection_steps = 0
+        native_commands = []
+        paint_requests = {}
+        inactive_window = None
+        active_contrast = None
+        environment = os.environ.copy()
+        backend = os.environ.get("GDK_BACKEND")
+        if args.native_input and backend == "x11":
+            gi.require_version("GdkX11", "3.0")
+            from gi.repository import GdkX11
+        elif args.native_input:
+            environment["DISPLAY"] = os.environ["AD_TEST_OUTER_DISPLAY"]
+
+        def native_sequence(*steps):
+            script = ('import json,subprocess,sys\nfor step in json.loads(sys.argv[1]):\n'
+                      ' subprocess.run(["xdotool",*step],check=True,timeout=3)\n')
+            native_commands.append(subprocess.Popen([sys.executable, '-c', script, json.dumps(steps)],
+                                                    env=environment))
+
+        def drained():
+            for child in native_commands:
+                assert child.poll() in (None, 0), "Native input command failed"
+            return all(child.poll() == 0 for child in native_commands)
+
+        def painted(widget):
+            if widget not in paint_requests:
+                seen = []
+                frame_clock = widget.get_frame_clock()
+                handler = frame_clock.connect('after-paint', lambda *_: seen.append(True))
+                paint_requests[widget] = frame_clock, handler, seen
+                widget.queue_draw()
+                return False
+            frame_clock, handler, seen = paint_requests[widget]
+            if not seen:
+                return False
+            frame_clock.disconnect(handler)
+            del paint_requests[widget]
+            return True
+
+        def compositor_picture(path):
+            capture_env = environment.copy()
+            capture_env['GDK_BACKEND'] = 'x11'
+            capture_env.pop('GDK_SCALE', None)
+            script = ('import gi,sys\ngi.require_version("Gdk","3.0")\n'
+                      'from gi.repository import Gdk\nGdk.init([])\nw=Gdk.get_default_root_window()\n'
+                      'p=Gdk.pixbuf_get_from_window(w,0,0,w.get_width(),w.get_height())\n'
+                      'assert p is not None\np.savev(sys.argv[1],"png",[],[])\n')
+            subprocess.run([sys.executable, '-c', script, str(path)], env=capture_env,
+                           check=True, timeout=5, capture_output=True)
+
+        def picture(path):
+            width, height = app.window.get_allocated_width(), app.window.get_allocated_height()
+            if backend == 'x11':
+                image = Gdk.pixbuf_get_from_window(app.window.get_window(), 0, 0, width, height)
+                assert image is not None
+                image.savev(str(path), 'png', [], [])
+                return 'X11 mapped window pixels'
+            if args.native_input:
+                compositor_picture(path)
+                return 'Private Weston compositor output; native Wayland app, X11 backend capture'
+            gi.require_foreign('cairo')
+            import cairo
+            image = cairo.ImageSurface(cairo.FORMAT_ARGB32, width, height)
+            app.window.draw(cairo.Context(image))
+            image.write_to_png(str(path))
+            return 'GTK widget draw on native Wayland, not compositor capture'
+
+        def focus_and_point(widget, at=None, *, focus=True, click=True):
+            window = widget.get_toplevel()
+            Gdk.Display.get_default().sync()
+            x, y = at if at is not None else (widget.get_allocated_width() // 2,
+                                              widget.get_allocated_height() // 2)
+            x, y = widget.translate_coordinates(window, x, y)
+            origin = window.get_window().get_origin()
+            scale = window.get_scale_factor()
+            steps = []
+            if focus:
+                xid = (str(GdkX11.X11Window.get_xid(window.get_window())) if backend == "x11"
+                       else os.environ["AD_TEST_OUTER_WINDOW"])
+                steps.append(['windowactivate', '--sync', xid] if backend == "x11" else ['windowfocus', xid])
+            steps.append(['mousemove', str((origin[-2] + x) * scale), str((origin[-1] + y) * scale)])
+            if click:
+                steps.append(['click', '1'])
+            native_sequence(*steps)
+
         def observe():
-            nonlocal baseline, observed_at, focused_at, viewer_font
+            nonlocal baseline, observed_at, focused_at, viewer_font, native_phase, native_target, selection_steps, inactive_window, active_contrast
             try:
                 if time.monotonic() > deadline:
                     raise AssertionError("UI rendering deadline")
                 if app.window is None or not app.window.get_mapped():
                     return GLib.SOURCE_CONTINUE
+                actual_backend = Gdk.Display.get_default().__gtype__.name
+                assert actual_backend == {'x11': 'GdkX11Display', 'wayland': 'GdkWaylandDisplay'}[backend]
                 tab = app.workspace.tab_for(project.id, terminal.id)
                 if tab is None or not tab._attached or app.resources._sample is None:
                     return GLib.SOURCE_CONTINUE
@@ -106,17 +203,87 @@ def main() -> int:
                     entries = list(app.workspace.viewer_entries())
                     if len(entries) != 1:
                         return GLib.SOURCE_CONTINUE
-                    viewer_font = entries[0][2].text_view.get_style_context().get_font(
-                        Gtk.StateFlags.NORMAL).to_string()
-                    app.interface_text._items[args.zoom].activate()
-                    app.navigator.view.grab_focus()
+                    if viewer_font is None:
+                        viewer_font = entries[0][2].text_view.get_style_context().get_font(
+                            Gtk.StateFlags.NORMAL).to_string()
+                    if args.native_input:
+                        if not drained():
+                            return GLib.SOURCE_CONTINUE
+                        view_menu = app.interface_text.menu_item.get_parent()
+                        submenu = app.interface_text.menu_item.get_submenu()
+                        if native_phase == 0:
+                            if not painted(app.window):
+                                return GLib.SOURCE_CONTINUE
+                            focus_and_point(view_menu.get_attach_widget())
+                            native_phase = 1
+                            return GLib.SOURCE_CONTINUE
+                        if native_phase == 1:
+                            if Gtk.grab_get_current() is not view_menu:
+                                return GLib.SOURCE_CONTINUE
+                            if not painted(view_menu):
+                                return GLib.SOURCE_CONTINUE
+                            items = [item for item in view_menu.get_children() if item.get_visible()
+                                     and item.get_sensitive() and not isinstance(item, Gtk.SeparatorMenuItem)]
+                            assert app.interface_text.menu_item in items
+                            selection_steps = 0
+                            native_sequence(['key', '--clearmodifiers', 'Home'])
+                            native_phase = 5
+                            return GLib.SOURCE_CONTINUE
+                        if native_phase == 5:
+                            selected = view_menu.get_selected_item()
+                            if selected is not app.interface_text.menu_item:
+                                assert selection_steps < len(view_menu.get_children()), 'Native submenu unreachable'
+                                selection_steps += 1
+                                native_sequence(['key', '--clearmodifiers', 'Down'])
+                                return GLib.SOURCE_CONTINUE
+                            native_sequence(['key', '--clearmodifiers', 'Right'])
+                            native_phase = 2
+                            return GLib.SOURCE_CONTINUE
+                        if native_phase == 2:
+                            if not submenu.get_mapped():
+                                return GLib.SOURCE_CONTINUE
+                            if not painted(submenu):
+                                return GLib.SOURCE_CONTINUE
+                            selection_steps = 0
+                            native_sequence(['key', '--clearmodifiers', 'Home'])
+                            native_phase = 6
+                            return GLib.SOURCE_CONTINUE
+                        if native_phase == 6:
+                            if submenu.get_selected_item() is not app.interface_text._items[native_target]:
+                                assert selection_steps < len(app.interface_text._items), 'Native text size unreachable'
+                                selection_steps += 1
+                                native_sequence(['key', '--clearmodifiers', 'Down'])
+                                return GLib.SOURCE_CONTINUE
+                            native_sequence(['key', '--clearmodifiers', 'Return'])
+                            native_phase = 3
+                            return GLib.SOURCE_CONTINUE
+                        if native_phase == 3:
+                            if submenu.get_mapped() or app.interface_text._busy:
+                                return GLib.SOURCE_CONTINUE
+                            assert app.window._aterm_chrome_style.text_scale == native_target, (
+                                'Native requested/actual zoom', native_target, app.window._aterm_chrome_style.text_scale)
+                            if native_target != args.zoom:
+                                native_target, native_phase = args.zoom, 0
+                                return GLib.SOURCE_CONTINUE
+                            # Blank tree space focuses navigation without typing into a terminal.
+                            focus_and_point(app.navigator.view, (40, 200))
+                            native_phase = 4
+                            return GLib.SOURCE_CONTINUE
+                    else:
+                        app.interface_text._items[args.zoom].activate()
+                        app.navigator.view.grab_focus()
                     focused_at = time.monotonic()
                     return GLib.SOURCE_CONTINUE
                 if time.monotonic() - focused_at < .3:
                     return GLib.SOURCE_CONTINUE
                 if app.interface_text._busy:
                     return GLib.SOURCE_CONTINUE
+                if args.expected_scale is not None:
+                    assert app.window.get_scale_factor() == args.expected_scale
                 assert app.window._aterm_chrome_style.text_scale == args.zoom
+                if args.native_input:
+                    assert load_preferences(app.interface_text.path).preferences.text_scale == args.zoom
+                    assert app.interface_text.path.stat().st_mode & 0o777 == 0o600
                 assert tab._vte.get_font().to_string() == baseline
                 assert identity() == original
                 assert trace.read_bytes() == b""
@@ -134,23 +301,34 @@ def main() -> int:
                 assert "<b>" in app.resources.host.get_label()
                 assert app.add_terminal_button.get_allocation().width >= app.add_terminal_button.get_preferred_width()[0]
                 assert app.window.get_focus() is app.navigator.view
+                if args.backdrop:
+                    if inactive_window is None:
+                        assert app.window.has_toplevel_focus(), "Active-window precondition"
+                        active_contrast = contrast_samples(app, colors)
+                        variant = (f"{args.theme}-{args.text_scale}-{args.width}-zoom{args.zoom}"
+                                   f"-scale{app.window.get_scale_factor()}-active")
+                        picture(args.output / f'native-{variant}.png')
+                        inactive_window = Gtk.Window(title="Private inactive-window fixture")
+                        inactive_window.set_transient_for(app.window)
+                        inactive_window.set_default_size(300, 160)
+                        inactive_window.add(Gtk.Label(label="Focus fixture"))
+                        inactive_window.show_all()
+                        inactive_window.present()
+                        if args.native_input and backend == "x11":
+                            native_sequence(['windowactivate', '--sync', str(GdkX11.X11Window.get_xid(inactive_window.get_window()))])
+                        return GLib.SOURCE_CONTINUE
+                    if (not drained() or app.window.has_toplevel_focus()
+                            or not app.window.get_state_flags() & Gtk.StateFlags.BACKDROP):
+                        return GLib.SOURCE_CONTINUE
+                    assert inactive_window.has_toplevel_focus(), "Actual alternate-window focus"
                 width, height = app.window.get_allocated_width(), app.window.get_allocated_height()
-                backend = os.environ.get("GDK_BACKEND")
-                variant = f"{args.theme}-{args.text_scale}-{args.width}-zoom{args.zoom}"
+                assert width <= args.width, ('Constrained window width', width, args.width)
+                variant = (f"{args.theme}-{args.text_scale}-{args.width}-zoom{args.zoom}"
+                           f"-scale{app.window.get_scale_factor()}-backdrop{int(args.backdrop)}")
                 image_path = args.output / f"native-{variant}.png"
-                if backend == "x11":
-                    image = Gdk.pixbuf_get_from_window(app.window.get_window(), 0, 0, width, height)
-                    assert image is not None
-                    image.savev(str(image_path), "png", [], [])
-                    capture = "X11 mapped window pixels"
-                else:
-                    gi.require_foreign("cairo")
-                    import cairo
-                    image = cairo.ImageSurface(cairo.FORMAT_ARGB32, width, height)
-                    app.window.draw(cairo.Context(image))
-                    image.write_to_png(str(image_path))
-                    capture = "GTK widget draw on native Wayland, not compositor capture"
+                capture = picture(image_path)
                 report.update(theme=args.theme, display=backend, window_mapped=True,
+                              display_type=actual_backend,
                               size=[width, height], capture=capture, terminal_font=baseline,
                               same_pane=True, zero_input=True, viewer_bytes_unchanged=True,
                               field_color=colors.field if colors else "native HighContrast",
@@ -158,16 +336,42 @@ def main() -> int:
                               text_scale=args.text_scale, requested_width=args.width,
                               scale_factor=app.window.get_scale_factor(),
                               interface_zoom=args.zoom, viewer_font_unchanged=True,
-                              contrast=contrast_samples(app, colors),
+                              native_menu_input=args.native_input,
+                              backdrop=bool(app.window.get_state_flags() & Gtk.StateFlags.BACKDROP),
+                              active_contrast=active_contrast,
+                              contrast=contrast_samples(app, colors, backdrop=args.backdrop),
                               add_terminal=app.add_terminal_button.get_label())
                 app.on_quit()
+                if inactive_window is not None:
+                    inactive_window.destroy()
                 return GLib.SOURCE_REMOVE
             except Exception as error:
                 import traceback
                 traceback.print_exc()
+                print(json.dumps({"native_phase": native_phase,
+                                  "actual_scale": app.window.get_scale_factor() if app.window else None,
+                                  "backdrop_fixture": inactive_window is not None,
+                                  "main_focus": app.window.has_toplevel_focus() if app.window else None,
+                                  "main_active": app.window.is_active() if app.window else None,
+                                  "main_flags": int(app.window.get_state_flags()) if app.window else None,
+                                  "other_focus": inactive_window.has_toplevel_focus() if inactive_window else None,
+                                  "focus": str(app.window.get_focus()) if app.window else None}), flush=True)
+                if app.window and backend == "x11":
+                    window = app.window.get_window()
+                    failure_image = Gdk.pixbuf_get_from_window(window, 0, 0, window.get_width(), window.get_height())
+                    if failure_image is not None:
+                        failure_image.savev(str(args.output / 'native-input-failure.png'), 'png', [], [])
+                elif app.window and args.native_input:
+                    compositor_picture(args.output / 'native-input-failure.png')
                 errors.append(repr(error))
+                for menu in (app.interface_text.menu_item.get_submenu(), app.interface_text.menu_item.get_parent()):
+                    menu.popdown()  # Failure cleanup only; never a successful interaction.
+                if inactive_window is not None:
+                    inactive_window.destroy()
                 if app.window:
-                    app.window.destroy()
+                    app.on_quit()  # Failed probes still shut down owned workers normally.
+                else:
+                    Gtk.main_quit()
                 return GLib.SOURCE_REMOVE
         try:
             assert app.register(None) and not app.get_is_remote()
@@ -178,7 +382,8 @@ def main() -> int:
             GLib.timeout_add(100, observe)
             Gtk.main()
             report["errors"] = errors
-            variant = f"{args.theme}-{args.text_scale}-{args.width}-zoom{args.zoom}"
+            variant = (f"{args.theme}-{args.text_scale}-{args.width}-zoom{args.zoom}"
+                       f"-scale{report.get('scale_factor', 'unknown')}-backdrop{int(args.backdrop)}")
             (args.output / f"native-{variant}.json").write_text(json.dumps(report, indent=2))
             if errors:
                 raise AssertionError(errors)
@@ -189,16 +394,17 @@ def main() -> int:
     return 0
 
 
-def contrast_samples(app, colors) -> list[dict]:
+def contrast_samples(app, colors, *, backdrop=False) -> list[dict]:
     """Measure resolved GTK colors; this is not a glyph/physical-display audit."""
     from gi.repository import Gdk, Gtk
     def channels(color):
         return [color.red, color.green, color.blue]
 
+    state = Gtk.StateFlags.BACKDROP if backdrop else Gtk.StateFlags.NORMAL
     def background(widget):
         if widget is None:
             raise AssertionError("No opaque GTK background for contrast sample")
-        color = widget.get_style_context().get_background_color(Gtk.StateFlags.NORMAL)
+        color = widget.get_style_context().get_background_color(state)
         if color.alpha >= .999:
             return channels(color)
         base = background(widget.get_parent())
@@ -215,8 +421,19 @@ def contrast_samples(app, colors) -> list[dict]:
         return dict(role=name, foreground=foreground, background=back, ratio=round(ratio, 3))
 
     label = app.resources.host
-    normal = label.get_style_context().get_color(Gtk.StateFlags.NORMAL)
+    normal = label.get_style_context().get_color(state)
     samples = [sample("resource value", channels(normal), background(label))]
+    selected_state = state | Gtk.StateFlags.SELECTED
+    view = app.navigator.view
+    context = view.get_style_context()
+    selected_back = context.get_background_color(selected_state)
+    assert selected_back.alpha >= .999, "Opaque selected project background"
+    samples.append(sample("resolved selected project", channels(context.get_color(selected_state)),
+                          channels(selected_back)))
+    for name, column in app.resources._sort_columns.items():
+        heading = column.get_widget()
+        samples.append(sample("resolved " + name + " heading",
+                              channels(heading.get_style_context().get_color(state)), background(heading)))
     if colors is not None:
         field = Gdk.RGBA()
         field.parse(colors.field)
