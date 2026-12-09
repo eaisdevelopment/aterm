@@ -12,9 +12,9 @@
 | WM-08 D31 session files | Implemented; native milestone verified, final release acceptance open | Native chosen-path Save/Load, mode-0600 atomic exports, overwrite/revision guards, dirty-viewer and ownership transaction. |
 | WM-09 D32 event names | Implemented; combined native milestone verified, final release acceptance open | Real project rename and reader termination preserve old event names and use freshly observed names for later detection changes. |
 | WM-10 D6 UI text sizing | Implemented; native scaling/reset milestone verified, final release acceptance open | View → Interface Text Size, persisted desktop-relative choices, font-aware process columns and scrolling. Preserve VTE/viewer content fonts. |
-| WM-11 D7 Debian distribution | Candidate prepared; package backend verified, installed GUI/coexistence open | Unpublished 1.5.0 source/deb/checksums at bda3395; actual 1.4→1.5→1.4 install/upgrade/downgrade/remove/reinstall/purge preserves raw readers and metadata. Final candidate replay and publication decision remain open. |
-| UI-01 approved readability | Native scaling/backdrop milestone verified; HighContrast repair pending final regression | Six native input/scale/theme cases per display; measured contrast and actual inactive windows. Owner reading trial and final release review remain open. |
-| Integrated/native/regression acceptance | In progress | bda3395 full suites: 1,795 passed/zero skips each; Files native 208 assertions each. Remaining WM/UI/installed-app gates open. |
+| WM-11 D7 Debian distribution | Unpublished candidate; installed GUI/coexistence verified on both displays | Actual 5653f32 package/source: eleven GUI phases each, including native save/reopen, installed downgrade with explicit config rollback, desktop precedence and source launch after purge. Exact-candidate publication remains open. |
+| UI-01 approved readability | Native scaling/backdrop milestone and HighContrast regression verified; owner reading trial open | Six native input/scale/theme cases per display; measured contrast and actual inactive windows. Owner reading trial and final release review remain open. |
+| Integrated/native/regression acceptance | In progress | 5653f32 full suites: 1,796 passed/zero skips each; mutation gate 7/7 caught. Files 208 checks each, monitoring 85 each, UI six cases each. Installed-feature replays and final runbook/human review remain open. |
 | Release documentation/publication | Unpublished 1.5.0 review candidate prepared | Changelog, draft notes and local source/deb/checksums; final owner decision after complete candidate |
 
 ## Batch 1 verification
@@ -775,3 +775,122 @@ artifacts likewise need a new pinned export. All receipts below are under
   exact final source/package and installed GUI/coexistence, remaining runbook
   acceptance, owner reading trial, independent review and publication remain
   open. The overall goal is active; no installed owner app or terminal changed.
+
+
+## Installed GUI and source coexistence checkpoint (9 December)
+
+Actual artifact source: **5653f32a140b0bca3680757bd04a3193eeab7dc2**, version
+1.5.0; unchanged application tree 8f0b4db51b926b8d844bf56306a08b10a2a1b392.
+The post-HighContrast full suites pass **1,796 tests / zero skips each** on X11
+and native Wayland. Hosted test/launch/Wayland checks are successful for this
+pin. The isolated mutation gate catches **all seven documented mutations**,
+exit 0; mutation-5653f32.log. It runs against an archive of the exact commit and
+restores every mutated file; it never edits the working candidate or owner tree.
+
+Fresh, checksum-verified source/deb assets are under
+/home/dev/aterm-candidates/1.5.0-5653f32a140b/ (unpublished). The actual package's
+six-phase backend lifecycle passes; debian-candidate-lifecycle-5653f32.log.
+Full-suite receipts: combined-x11-5653f32.log/xml and
+combined-wayland-5653f32.log. All receipt names below are relative to
+/home/dev/temp/aterm-backlog-delivery-2026-12-08/.
+
+The new reusable tests/acceptance/debian_gui_lifecycle.py requires a network-none
+explicitly opted-in disposable container. Only apt runs as root; GUI, source
+installer and raw readers run as UID 1000 with private XDG/runtime/tmux state.
+The actual baseline is published 1.4.0 at
+3fc5c1919b96bd27a41a161717b1787fa999133d. No host install or owner preview changed.
+
+- **X11: eleven phases, exit 0**, debian-gui-x11-reinstall.log and its directory.
+- **Native Wayland: eleven phases, exit 0**, debian-gui-wayland-shared-uid.log
+  and its directory. Worker logs assert GdkWaylandDisplay, with DISPLAY absent
+  from ATerm and physical input entering Weston's native seat, not XWayland.
+- Nine instrumented installed/source GUI phases per display use actual native
+  Rename Project and File → Quit controls. They cover baseline read, candidate
+  save/restart, installed older-code refusal of schema 5 with byte preservation,
+  explicit documented schema-4 backup restoration/reopen, source-install save,
+  package reading the same saved metadata, source after remove, package reinstall
+  and source after purge. The original named layout remains byte-identical.
+- Two additional normal-entry-point phases per display launch the unmodified
+  /usr/bin/aterm and exported source bin/aterm. Native mapping plus actual
+  attachment is checked before ending only that GUI via pidfd SIGTERM. These
+  forced exits are explicitly not counted as ordinary native Quit. The normal
+  source phase uses a fresh metadata clone to exclude a startup recovery prompt;
+  the separate instrumented source phases prove shared-config interoperability.
+- Startup recovery in instrumented phases uses the existing explicit fixture
+  API choice; it is not claimed as native recovery acceptance. Nine native Quit
+  actions are separate. Native recovery decisions have their own D30 probe.
+- GIO resolves desktop entries system → user/source → system → user/source;
+  source entry and eight user icons survive remove/reinstall/purge byte-for-byte.
+  All system package files disappear after purge. Every transition preserves
+  exact server/session/pane identities, server/reader start ticks, the hidden
+  owned reader and **zero unintended input**. result.json records both full pins.
+- Actual normal-launch and native-GUI screenshots were inspected. Wayland
+  screenshots are the private composited output; a rename dialog may still be
+  in its repaint/closing transition, so screenshots alone do not establish the
+  saved rename. Durable configuration and subsequent native reopen assertions
+  independently establish that result.
+- Failed probes are preserved: the first screenshot helper depended on a missing
+  test-only gi._gi_cairo bridge; actual Gdk root-window capture removes that
+  dependency. A later purge followed complete apt removal and had no installed
+  package to purge; the final sequence reinstalls and GUI-reopens before purge,
+  matching the existing lifecycle gate. Neither failure changed app behavior.
+- First Wayland compositor startup failed before ATerm: Pixman could not attach
+  MIT-SHM to root-owned Xvfb from UID 1000 (xcb_shm_attach error 10). The diagnostic
+  startup-trace log preserves this. The final probe starts its private outer
+  Xvfb as the GUI user and retains compositor/console logs on failure. The
+  application and compositor are still unprivileged; the assertions are intact.
+- An early normal-launch preflight used an incorrect window class and timed out.
+  Its trace showed the app in its main loop. The corrected same-PID/title check
+  proved mapping/attachment without any app patch; it is not a startup defect.
+
+Final installed-feature replay, release-row/comprehension acceptance, independent
+review and the exact-candidate publication decision remain open. Prior unexplained
+management-probe limitations remain disclosed; other passes do not diagnose them.
+The complete owner goal remains active, with no release or stable movement.
+
+
+## Installed feature replay and release-row audit (9 December)
+
+The actual 5653f32 .deb, not /work application code, was installed into bounded
+network-none containers. Every phase logs /usr/lib/aterm/aterm/__init__.py,
+version 1.5.0 and checks the independent full pin. UID-1000 GUI children and
+D30 child workers inherit /usr/lib/aterm before the read-only test checkout;
+physical XTEST/native-seat input and private buses/state remain separate.
+Receipts: /home/dev/temp/aterm-backlog-delivery-2026-12-08/
+installed-features-5653f32/{x11,wayland}/.
+
+- Ordering: **82 checks each**, exits 0. Recovery: **58 checks / five phases
+  each**, exits 0. Session files: **98 checks / 28 interactions each**, exits 0.
+  These are fresh installed-code replays, not relabeled historical passes.
+- X11 management: **248 checks / twelve interactions**, exit 0, including
+  unknown-scope refusal, detach/reattach, cancelled/confirmed close, future-pane
+  history, diagnostic export, cancelled restart, restart-empty and final stop.
+- Native Wayland management initially failed at the second history dialog with
+  a native-dialog deadline. That complete run is not acceptance. Added failure-
+  only dialog/focus/pending-action diagnostics without changing native inputs,
+  deadlines or assertions. The diagnostic replay passed **254 checks / twelve
+  interactions**, exit 0 (management-trace.log). It did not reproduce or explain
+  the earlier timeout, so no product fix or causally resolved failure is claimed.
+  The older creation identity-or-input failure also remains unexplained.
+- Weston recorded an unmapped-surface/view warning in the private compositor;
+  this is retained and not called fixed. Feature reports establish their own
+  actual-input/process assertions, not compositor-wide absence of warnings.
+- Full fresh spec-010 advisory at 5653f32: **58 checked; zero DRIFT / zero ??,
+  49 review / nine ok**, complete. Read all **23 higher-risk groups / 26 claims**,
+  skimmed the other 23 review claims and spot-checked ok ownership/hints/limits/
+  menu claims. All seventeen mapped source files are unchanged since the prior
+  bda3395 review. Actual persist-before-reset, capacity/absence, adoption identity,
+  worker generation and reset invalidation were reread; no confirmed mismatch.
+  The validator warns of one overlong generation pairing; complete local callbacks
+  were inspected. Raw/spec review receipts: spec010-combined-5653f32.json and
+  spec010-combined-5653f32-review.json in the same evidence directory.
+- New GUI probe lint/whitespace pass. The guarded current-tree invariant suite
+  passes **13 tests / zero skips**, exit 0, with service cleanup verified.
+- After the diagnostic/gate edits, guarded invariants plus acceptance-summary
+  checks pass **21 tests / zero skips**, exit 0, with verified cleanup;
+  debian-gui-gate-invariants.log. Probe lint and whitespace checks also pass.
+- The release gate now explicitly requires all eleven 019 rows plus 020/UI-01
+  on both displays. This adds requirements; it does not invent passing evidence.
+  Full baseline release/comprehension rows, remaining exact-candidate native
+  replays, unresolved management failures, independent review, owner reading and
+  publication decisions remain open. No source/feature PR is merged or published.

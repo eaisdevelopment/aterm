@@ -316,3 +316,21 @@ foreground/disabled/selected colors on tagged chrome only; preserve its native
 background and all content exclusions. Keep the 4.5:1 oracle and distinguish
 actual native input/state/screenshots from direct widget activation, DPI-only
 scaling, occluded compositor captures and the still-required owner reading trial.
+
+
+Installed-GUI acceptance grounding (9 December): no knowledge vault is configured.
+Reused full WM-11, Debian lifecycle/install guide, release checklist, actual
+config/model/save-set loaders and entry points. Use the actual exported 5653f32
+artifacts with independent full pins. Root is confined to disposable apt; installed
+GUI/source installer/readers use the normal UID and private state. Native save/Quit
+controls, explicit fixture startup decisions and unmodified launcher forced exits
+are reported separately. Pin process births and verify zero bytes at each phase.
+Keep source desktop/data bytes across package removal and check GIO precedence.
+
+The private Weston Pixman backend requires its outer Xvfb to share the GUI UID
+for MIT-SHM. Startup diagnostics established the cross-UID failure before ATerm;
+start only that disposable outer display as the GUI user. Retain startup logs
+outside the temporary fixture so future failures remain inspectable. Offline apt
+removal may unregister a package completely; reinstall before exercising purge,
+retaining all package-path and user-data preservation assertions. No credential,
+provider account, host profile or host package operation is involved.
