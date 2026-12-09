@@ -13,6 +13,7 @@ its own PR), then use it.
 | `retarget-pr.sh N BASE` | Change a PR's base through the REST API (`gh pr edit --base` fails here) |
 | `describe-pr.sh N TITLE BODY_FILE` | Update a PR's concrete title/body through REST, preserving body-file newlines |
 | `trial-merge.sh [--test] BRANCH...` | Merge branches onto origin/main in a throwaway worktree, report conflicts, and optionally run the suite as CI does |
+| `integrate-worktree.sh WT BRANCH...` | Merge explicit remote pins into a clean isolated integrate/ or release/ worktree; preserve conflicts for resolution, never push or change main/tags |
 | `watch-remote.sh [MIN]` | Wait until a branch or the PR list changes on origin |
 | `new-worktree.sh BRANCH [BASE]` | Start a branch in its own worktree from origin/main; refuses a branch that already exists on origin |
 | `open-worktree.sh BRANCH` | Check out an existing remote branch in its own worktree (for rebases and fix-ups) |
