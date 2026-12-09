@@ -72,6 +72,56 @@ def test_high_contrast_does_not_override_native_colors():
         window.destroy()
 
 
+def test_high_contrast_enabled_heading_uses_native_foreground():
+    """An actionable column heading must not inherit the native muted header color."""
+    from tests.waiting import iterate_gtk, wait_until
+    window = Gtk.Window()
+    table = Gtk.TreeView(model=Gtk.ListStore(str))
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    window.add(box)
+    box.add(table)
+    value = Gtk.Label(label="Host CPU 25%")
+    box.add(value)
+    heading = Gtk.Label(label="Process")
+    role(heading, "field")
+    column = Gtk.TreeViewColumn("Process", Gtk.CellRendererText(), text=0)
+    column.set_widget(heading)
+    column.set_clickable(True)
+    table.append_column(column)
+    heading.show()
+    settings = window.get_settings()
+    original = settings.get_property("gtk-theme-name")
+    settings.set_property("gtk-theme-name", "HighContrast")
+    ChromeStyle(window)
+    window.show_all()
+    try:
+        assert wait_until(heading.get_mapped, iterate=iterate_gtk)
+        context = heading.get_style_context()
+        found, expected = context.lookup_color("theme_fg_color")
+        assert found and heading.is_sensitive()
+        def matches():
+            actual = context.get_color(Gtk.StateFlags.NORMAL)
+            return all(abs(getattr(actual, channel) - getattr(expected, channel)) < 0.001
+                       for channel in ("red", "green", "blue", "alpha"))
+        assert wait_until(matches, iterate=iterate_gtk)
+        def inactive_value_matches():
+            actual = value.get_style_context().get_color(Gtk.StateFlags.BACKDROP)
+            return all(abs(getattr(actual, channel) - getattr(expected, channel)) < 0.001
+                       for channel in ("red", "green", "blue", "alpha"))
+        assert wait_until(inactive_value_matches, iterate=iterate_gtk)
+        heading.set_sensitive(False)
+        found, disabled = context.lookup_color("insensitive_fg_color")
+        assert found
+        def disabled_matches():
+            actual = context.get_color(Gtk.StateFlags.INSENSITIVE)
+            return all(abs(getattr(actual, channel) - getattr(disabled, channel)) < 0.001
+                       for channel in ("red", "green", "blue", "alpha"))
+        assert wait_until(disabled_matches, iterate=iterate_gtk)
+    finally:
+        settings.set_property("gtk-theme-name", original)
+        window.destroy()
+
+
 def test_interface_zoom_uses_one_desktop_baseline_and_excludes_content_fonts():
     from tests.waiting import iterate_gtk, wait_until
     window = Gtk.Window()

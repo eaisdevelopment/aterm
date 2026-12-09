@@ -91,6 +91,17 @@ For the 1.4.0 sidebar release, apply [SR-01–SR-08](../specs/018-supervisor-res
       full manual/human catalogue; retain original methods, dates, versions and
       unperformed rows. Do not relabel historical evidence as fresh execution.
 
+For the 1.5.0 workspace/readability milestone, also complete every
+[019 WM-01–WM-11](../specs/019-workspace-management/spec.md) row and
+[020 UI-01](../specs/020-interface-readability/spec.md) on both displays. These
+IDs are mandatory in the additional release-row list; earlier release passes
+do not satisfy them. Record native controls separately from fixture setup,
+normal entry-point mapping separately from API activation, and configuration
+rollback separately from package downgrade. Preserve unexplained failed probes
+and their review disposition, even if a later diagnostic passes. Include the
+actual installed package/source coexistence receipts and the owner's reading
+trial; automated contrast or a rendered preview does not establish that trial.
+
 ## Publish and verify
 
 - [ ] Obtain the release decision and run the documented

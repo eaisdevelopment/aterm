@@ -112,3 +112,24 @@ icons and docs. Slim-image documentation exclusions are overridden only for
 ATerm's docs so those assertions still execute. This backend gate explicitly
 does not cover GUI mapping, native input, reattachment or pinned-source
 coexistence; those remain separate installed-app checks on both displays.
+
+
+## Disposable installed-GUI and coexistence gate
+
+`tests/acceptance/debian_gui_lifecycle.py` complements that backend gate. In the
+same explicitly opted-in network-none container boundary, supply the baseline
+package, candidate package and matching source archive under `/packages`, both
+independent full source pins, `--backend x11` or `--backend wayland`, and a new
+`--output /evidence/NAME`. Mount only a private evidence directory at `/evidence`.
+The fixture expects the existing unprivileged Ubuntu UID 1000 user, native GTK3,
+VTE, tmux, Xvfb, xdotool and (for Wayland) Weston. It never installs on the host.
+
+It exercises real installed-code GUI save/restart, documented configuration
+rollback, source-desktop precedence and source operation after remove/reinstall/
+purge. Native input/ordinary Quit is distinguished from explicit startup fixture
+choices and unmodified entry-point mapping followed by forced GUI exit. Wayland
+uses a private same-UID Xvfb/Weston pair for native seat input, with DISPLAY absent
+from ATerm. Each phase verifies original reader births and zero PTY input;
+reports and screenshots retain the exact package/source pins. These automated
+checks supplement the release checklist and owner comprehension/sign-off rows;
+they do not authorize publication or replace that independent review.

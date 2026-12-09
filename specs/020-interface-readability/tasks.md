@@ -74,3 +74,62 @@ Final nine-case X11 replay is ui-x11-matrix-final.log. Native Wayland desktop
 shell replay is ui-wayland-matrix-desktop.log; kiosk had forced 1600px, so its
 920px request was not constrained-width proof. Both final matrices cover all
 three appearances and text scales; inspect their exit results before acceptance.
+
+## Combined packaged native UI checkpoint (9 December)
+
+The unchanged application payload is pinned to
+5653f32a140b0bca3680757bd04a3193eeab7dc2. Hosted full X11/native-Wayland and
+launch jobs are SUCCESS at aceeb795aef73bf001251a23328ddfc9ffffa56c after the
+inner/outer catalogue corrections. This follow-up changes only the acceptance
+probe and records; it does not relabel the package's full pin.
+
+- Twelve fresh native cases pass: light/dark/HighContrast on both backends,
+  actual scales 1/2, interface zoom 100/125/200%, reset through native menus,
+  constrained widths 920/1100/1440 and actual active/BACKDROP states. Preferences
+  persist at mode 0600; + in Website, focus and original process identities
+  remain checked. X11 imports the extracted .deb payload with private xfwm4;
+  native Wayland imports the apt-installed payload under UID 1000 in the bounded
+  existing image/private Weston. Neither imports /work application code.
+- The private silent reader displays sixteen standard/bright foreground and
+  sixteen background ANSI samples. VTE's HTML range export supplies all 32
+  actual color attributes; exact before/after equality includes the drawn
+  terminal background. Terminal/viewer fonts, viewer bytes and zero reader
+  input remain independent assertions. Missing samples cannot pass.
+- Initial absolute row 1/2 reads exported an empty range. A diagnostic captured
+  cursor row 28 despite the visible sample occupying the first three lines.
+  VTE's cursor coordinates are absolute; the export now reads the two complete
+  fixed sample lines preceding that silent reader's cursor. Failed fixed-row/
+  viewport attempts and passing cursor-based cases remain preserved. No
+  terminal settings or application behavior were changed.
+- The earlier native Wayland submenu deadline was reproduced with bounded
+  menu/focus traces: the child popup mapped and immediately dismissed after
+  a short synthetic key tap. Weston 13 updates its grab serial on release.
+  Holding Right until the submenu has painted, then releasing it, preserves
+  the triggering serial. Twelve held-key cases passed before the ANSI extension;
+  twelve final color cases pass with the same native interaction, original
+  deadlines and assertions. Protocol logging is not enabled in the final matrix.
+  This does not resolve either unexplained D29 management failure.
+- Resolved enabled UI role samples meet 4.5:1 in active and inactive states;
+  matrix minimum 5.155:1. Screenshots capture mapped X11 or the actual private
+  Weston compositor; the deliberate inactive-window fixture partly occludes
+  the latter. This is not a physical display/owner reading trial, complete
+  accessibility audit or arbitrary user palette verification.
+
+Evidence root: /home/dev/temp/aterm-backlog-delivery-2026-12-08/
+installed-ui-5653f32/. Final cases: x11-color-cursor/ and wayland-color-cursor/;
+color-checkpoint.json records twelve result hashes and the exact probe hash.
+Prior held cases and failed color diagnostics remain separately named. Owner
+reading, full release acceptance and publication remain open. No installed
+owner app, owner terminal, tag or release was changed.
+
+After the final probe edit, guarded UI-style/interface-control/preferences/
+invariant checks pass 37 tests, zero skips, exit 0 with cleanup verified;
+packaged-ui-color-final-focused.log in the Home evidence root. Probe pyflakes
+and whitespace checks pass. New hosted CI is required after committing this
+acceptance-only follow-up; the earlier green head is not its result.
+
+Sources: VTE cursor/range API and the exact Weston 13 implementation:
+https://gnome.pages.gitlab.gnome.org/vte/gtk3/method.Terminal.get_cursor_position.html
+https://raw.githubusercontent.com/GNOME/vte/0.76.0/src/vtegtk.cc
+https://raw.githubusercontent.com/wayland-mirror/weston/13.0.0/libweston/input.c
+https://raw.githubusercontent.com/wayland-mirror/weston/13.0.0/libweston/desktop/seat.c

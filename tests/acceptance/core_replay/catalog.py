@@ -1,10 +1,10 @@
-"""Complete 74+12 row plan; driver receipts never replace people or live agents."""
+"""Complete release inventory; driver receipts never replace missing milestone evidence."""
 
 from __future__ import annotations
 
 from typing import NamedTuple
 
-from common import HERE, NEW_IDS, load_json
+from common import HERE, MILESTONE_IDS, NEW_IDS, load_json
 
 
 FEATURE_FILTER = (
@@ -119,7 +119,7 @@ def rules() -> dict:
         "BL-A3/Type-ahead": [("navigator", "navigator", ("navigator.prefix", "navigator.duplicate-next", "navigator.duplicate-previous", "terminal.no-prefix-bytes", "terminal.input-after-activation"))],
         "BL-D3/Viewer navigation": [("viewer-navigation", "viewer-navigation", ("viewer.find-first", "viewer.find-next", "viewer.find-previous", "viewer.line-jump", "viewer.navigation-keeps-edits", "terminal.no-viewer-bytes"))],
         "BL-D12/Viewer wrap": [("viewer-navigation", "viewer-navigation", ("viewer.wrap-default", "viewer.wrap-enabled", "viewer.wrap-first-line", "viewer.wrap-reflow", "viewer.wrap-logical-gutter", "viewer.wrap-copy", "viewer.save-original-bytes", "viewer.wrap-reset-on-reopen"))],
-        "BL-P2/Startup restore": [("config-recovery", "config-recovery", ("cancelled.files-kept", "cancelled.panes-kept", "restored.unreadable-kept", "restored.exact-copy", "restored.panes-kept"))],
+        "BL-P2/Startup restore": [("config-recovery", "config-recovery", ("cancelled.files-kept", "cancelled.panes-kept", "restored.unreadable-kept", "restored.exact-copy", "restored.backup-exact-fixture", "restored.panes-kept"))],
     }
     for name, cases in newer.items():
         matrix[name] = {"paths": ["aterm/app.py", "aterm/workspace.py", "aterm/config.py", "aterm/model.py"],
@@ -130,6 +130,13 @@ def rules() -> dict:
         matrix[name]["pending_condition"] = "Authenticated live Claude/Codex terminal cases were not run; no credentials, login automation or provider exception supplied"
     matrix["016/SC-005"]["pending_condition"] = "Actual comparable v1.0 success/cancel/failure/timeout teardown evidence is not supplied; current containment is supporting only"
     matrix["016/SC-006"]["pending_condition"] = "Needs exact-candidate installed/new-row evidence plus actual pinned v1.0 rollback receipt; no v1.2 substitution"
-    if len(matrix) != 86 or not NEW_IDS <= set(matrix):
-        raise ValueError("incomplete 172-pair replay plan")
+    # These retained 1.3 drivers do not exercise the 1.5 workspace/readability
+    # requirements. Keep each new requirement visible and unperformed; only
+    # independently recorded exact-candidate feature evidence can satisfy it.
+    for name in sorted(MILESTONE_IDS):
+        matrix[name] = {"paths": ["aterm", "specs/019-workspace-management", "specs/020-interface-readability"],
+                        "sources": [],
+                        "pending_condition": "Requires separate exact-candidate workspace/readability native and installed-app receipts on this display; retained core jobs do not satisfy this requirement"}
+    if len(matrix) != 98 or not (NEW_IDS | MILESTONE_IDS) <= set(matrix):
+        raise ValueError("incomplete 196-pair replay plan")
     return matrix

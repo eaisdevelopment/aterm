@@ -150,6 +150,19 @@ def main() -> None:
                     return drive()
                 except Exception as exc:
                     failures.append(str(exc))
+                    diagnostic = []
+                    for window in Gtk.Window.list_toplevels():
+                        if isinstance(window, Gtk.Dialog) and window.get_mapped():
+                            control = window.get_focus()
+                            diagnostic.append({
+                                'title': window.get_title(), 'focused': window.has_toplevel_focus(),
+                                'control': type(control).__name__,
+                                'text': control.get_text() if isinstance(control, Gtk.Entry) else None,
+                                'answered': window in seen, 'focus_requested': window in focused,
+                            })
+                    print(json.dumps({'native_failure': str(exc), 'pending': pending,
+                                      'completed': completed, 'dialogs': diagnostic,
+                                      'recent_checks': checks[-12:], 'interactions': interactions}), flush=True)
                     for window in Gtk.Window.list_toplevels():
                         if isinstance(window, Gtk.Dialog) and window.get_mapped():
                             window.response(Gtk.ResponseType.CANCEL)  # failure cleanup only

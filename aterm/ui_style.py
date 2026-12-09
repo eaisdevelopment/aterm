@@ -151,6 +151,15 @@ treeview.aterm-list:selected {{ color: {colors.selected_text}; background-color:
 notebook.aterm-tabs header tabs tab:checked label.aterm-tab-name {{ color: {colors.selected_text}; font-weight: 600; }}
 notebook.aterm-tabs header tabs tab:checked {{ background-color: {colors.selected}; }}
 """
+        else:
+            # HighContrast mutes enabled headings and inactive-window labels.
+            # Resolve these roles from its own palette, including menu selection
+            # and disabled colors; never impose the light/dark RGB palette.
+            css += """
+label.aterm-label, label.aterm-field { color: @theme_fg_color; }
+label.aterm-label:disabled, label.aterm-field:disabled { color: @insensitive_fg_color; }
+menuitem:hover label.aterm-label { color: @theme_selected_fg_color; }
+"""
         self._provider.load_from_data(css.encode())
         for widget in list(self._widgets):
             if isinstance(widget, Gtk.Label) and hasattr(widget, "_aterm_key_values"):

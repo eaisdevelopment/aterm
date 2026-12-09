@@ -277,3 +277,82 @@ oracle, using the documented ordered filters rather than skipping that check:
 https://manpages.debian.org/bookworm/dpkg/dpkg.1.en.html
 Docker --network none remains the network boundary; apt --no-download also
 prevents local-file acquisition and is not used as a substitute for isolation.
+
+Combined acceptance grounding: no configured knowledge vault. Reused unchanged
+full 019/020/010 and runbook, and inspected current FileTree/menu/write/scan,
+name dialogs, project selection, copy cleanup and native input probes. Private
+XDG/tmux/runtime fixtures are explicit; no credentials or live profiles are read.
+The draft 1.5.0 candidate combines the cleanup branch without merging any source
+PR. Prepare assets from a committed full pin before owner review. Preserve the
+exporter's secure-ancestor check: /home/dev/temp is group-writable, so publish
+local review bytes only under the new private /home/dev/aterm-candidates parent.
+
+Native Files acceptance keeps native menu and dialog input separate from read-
+only widget queries and fixture setup. Await painted, expanded fixture rows and
+the completed post-write directory scan before calculating pointer positions.
+Use original server/reader start ticks as well as session/pane IDs, and a raw
+reader plus private clipboard sentinel for every action. Do not treat a passing
+unit suite, API activation or wrong-mounted older worktree as native acceptance.
+The final source/runtime and remaining independent gates are recorded in tasks.
+
+Combined monitoring acceptance grounding: no configured knowledge vault; full
+019 and 015 reread, with existing 018 resource/event implementation and unchanged
+configuration loaders inspected. Spec 015 explicitly permits a controlled clock
+for threshold tests. Rebind only the two activity consumers, leaving resource
+sampling, native input and process deadlines on real time. Actual reader output
+proves the reset path. Use more than twenty real private worker processes and an
+independent comparison oracle over the complete sample before the display limit.
+Native project-menu targeting awaits the post-rebuild painted row and verifies
+its hit identity; no application behavior changes were needed for this probe.
+
+UI/D6 final-native grounding: no configured knowledge vault. Reused unchanged
+full 019/020 and inspected the existing GTK role provider, interface controller,
+preference loader and native render probe. Read full 018 and the release
+checklist. Installed Weston 13 --help confirms actual output --scale support;
+private xfwm4 supplies X11 active/backdrop states absent from plain Xvfb.
+Resolved GTK contrast exposed native HighContrast muted enabled headings and
+inactive text below the required threshold. Use the theme's own semantic
+foreground/disabled/selected colors on tagged chrome only; preserve its native
+background and all content exclusions. Keep the 4.5:1 oracle and distinguish
+actual native input/state/screenshots from direct widget activation, DPI-only
+scaling, occluded compositor captures and the still-required owner reading trial.
+
+
+Installed-GUI acceptance grounding (9 December): no knowledge vault is configured.
+Reused full WM-11, Debian lifecycle/install guide, release checklist, actual
+config/model/save-set loaders and entry points. Use the actual exported 5653f32
+artifacts with independent full pins. Root is confined to disposable apt; installed
+GUI/source installer/readers use the normal UID and private state. Native save/Quit
+controls, explicit fixture startup decisions and unmodified launcher forced exits
+are reported separately. Pin process births and verify zero bytes at each phase.
+Keep source desktop/data bytes across package removal and check GIO precedence.
+
+The private Weston Pixman backend requires its outer Xvfb to share the GUI UID
+for MIT-SHM. Startup diagnostics established the cross-UID failure before ATerm;
+start only that disposable outer display as the GUI user. Retain startup logs
+outside the temporary fixture so future failures remain inspectable. Offline apt
+removal may unregister a package completely; reinstall before exercising purge,
+retaining all package-path and user-data preservation assertions. No credential,
+provider account, host profile or host package operation is involved.
+
+Packaged UI follow-up grounding: no knowledge vault is configured. Reread full
+019/020 requirements, operations/test containment runbooks and the native UI
+probe; reused unchanged chrome/font ownership code. Configuration/credentials
+are N/A beyond explicit private test roots. Preserve all 32 actual ANSI samples,
+font/byte/process/input assertions and deadlines. VTE 0.76 HTML export uses
+absolute buffer rows; locate the fixed silent reader sample from its cursor,
+not a guessed viewport origin. Native submenu input holds its triggering key
+until the popup paints, preserving Weston 13's grab serial. Failed diagnostics
+remain separate from final native matrix receipts in the task records.
+
+Retained component restart grounding: no knowledge vault is configured. Reused
+unchanged full WM-07/010/016 rules and read the complete pinned created-recovery,
+ownership and mark actors plus current continuity actor. Their restart assertions
+require the saved layout/ownership/marks; explicit Keep Saved (or the matching
+backup when config agrees) preserves that scenario while respecting the new
+startup decision. Actual native WM-07 remains separate. A shared test-only
+activation helper avoids a global dialog interception; real GTK negative tests
+prove it cannot consume unrelated or later decisions. Private fixture roots,
+bounded services and the existing exact-image controller remain mandatory;
+configuration/credentials outside those roots are N/A. Source-only spec-010
+preview selects no claims for this test scope, not a zero-drift full review.
