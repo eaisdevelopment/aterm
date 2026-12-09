@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 
 import pytest
 
@@ -38,3 +39,28 @@ def test_a_failed_write_leaves_the_previous_file_intact(tmp_path):
 
     assert target.read_bytes() == b"previous"
     os.chmod(readonly, 0o700)
+
+
+def test_exclusive_publication_has_no_fallible_unlink_after_commit(tmp_path, monkeypatch):
+    """An exclusive save cannot report failure solely while deleting its staging name."""
+    target = tmp_path / 'published.json'
+    unlink = Path.unlink
+
+    def refuse_post_commit_cleanup(path, *args, **kwargs):
+        if path.name.startswith('.publish-') and target.exists():
+            raise OSError('injected cleanup failure after publication')
+        return unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, 'unlink', refuse_post_commit_cleanup)
+    write_atomic(target, b'complete metadata', prefix='.publish-', replace_existing=False)
+    assert target.read_bytes() == b'complete metadata'
+    assert list(tmp_path.iterdir()) == [target]
+
+
+def test_exclusive_publication_preserves_an_existing_destination(tmp_path):
+    target = tmp_path / 'existing.json'
+    target.write_bytes(b'preserve')
+    with pytest.raises(FileExistsError):
+        write_atomic(target, b'replacement', replace_existing=False)
+    assert target.read_bytes() == b'preserve'
+    assert list(tmp_path.iterdir()) == [target]

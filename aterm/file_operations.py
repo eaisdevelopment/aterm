@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-import ctypes
 from dataclasses import dataclass
 import errno
 import os
@@ -13,7 +12,7 @@ import tempfile
 import threading
 import time
 
-from aterm.atomicfile import fsync_directory, new_file_mode
+from aterm.atomicfile import fsync_directory, new_file_mode, rename_noreplace
 
 MAX_COPY_ENTRIES = 100_000
 MAX_COPY_BYTES = 16 * 2**30
@@ -114,15 +113,7 @@ def _copy_entry(parent: int, name: str, target: Path, budget: _CopyBudget, depth
 
 def _publish(parent: int, staged: str, name: str) -> None:
     """Linux RENAME_NOREPLACE refuses even a racing destination creation."""
-    # Ubuntu's libc provides renameat2. There is no overwrite-capable fallback.
-    rename = getattr(ctypes.CDLL(None, use_errno=True), "renameat2", None)
-    if rename is None:
-        raise OSError(errno.ENOSYS, "This system cannot safely publish a copied directory")
-    rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
-    rename.restype = ctypes.c_int
-    if rename(parent, os.fsencode(staged), parent, os.fsencode(name), 1):
-        error = ctypes.get_errno()
-        raise OSError(error, os.strerror(error), name)
+    rename_noreplace(staged, name, directory_fd=parent)
 
 
 def _remove_staging(parent: int, name: str) -> None:
