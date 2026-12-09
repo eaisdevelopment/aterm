@@ -50,7 +50,9 @@ class WorkspaceHistory:
     @contextmanager
     def _directory(self, *, create: bool = False):
         flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
-        parent = os.open(self.path.parent, flags)
+        # Configuration directories may be explicitly linked. Pin their target;
+        # the recovery directory itself still must be a real owned directory.
+        parent = os.open(self.path.parent, flags & ~os.O_NOFOLLOW)
         descriptor = None
         try:
             if create:

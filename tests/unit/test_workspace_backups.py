@@ -10,6 +10,7 @@ import threading
 import pytest
 
 from aterm import workspace_backups as backups
+from aterm.config import load_config, save_config
 from aterm.model import AppState, Group
 from aterm.workspace_backups import WorkspaceHistory
 from aterm.workspace_document import decode_workspace, snapshot_workspace
@@ -23,6 +24,29 @@ def test_new_history_is_empty_and_does_not_create_a_directory(tmp_path):
     history = WorkspaceHistory(tmp_path / 'config.json')
     assert history.inspect().latest is None
     assert not history.path.exists()
+
+
+@pytest.mark.parametrize('linked_component', ['config-directory', 'xdg-ancestor'])
+def test_history_keeps_supported_configuration_directory_links(tmp_path, linked_component):
+    real = tmp_path / 'real'
+    real.mkdir(mode=0o700)
+    link = tmp_path / 'linked'
+    link.symlink_to(real, target_is_directory=True)
+    config_directory = link
+    if linked_component == 'xdg-ancestor':
+        (real / 'aterm').mkdir(mode=0o700)
+        config_directory /= 'aterm'
+    config = config_directory / 'config.json'
+    layout = AppState([Group('g_one', 'Accepted')])
+    save_config(config, layout)
+    assert load_config(config).groups[0].name == 'Accepted'
+
+    history = WorkspaceHistory(config)
+    payload = snapshot('Accepted')
+    point = history.record(1, payload)
+    assert point.read_bytes() == history.inspect().latest == payload
+    assert point.resolve().parent == config_directory.resolve() / 'recovery'
+    assert link.is_symlink()
 
 
 def test_retains_latest_thirty_distinct_states_and_revisiting_old_state_becomes_latest(tmp_path):
