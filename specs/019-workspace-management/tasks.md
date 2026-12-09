@@ -560,3 +560,44 @@ D7 disposable lifecycle follow-up:
   of published-source baseline fixtures, not installed GUI/coexistence evidence
   and not acceptance of the new combined candidate. Repeat them with the final
   versioned candidate; the remaining WM-11 gates above are still required.
+## File-copy cleanup follow-up (9 December)
+
+WM-03 failure probe reproduced a defect: after copying read-only directories,
+an injected publication failure left staging behind and masked the original
+error with a PermissionError. The regression failed before the production fix;
+the failing receipt is retained as file-copy-readonly-red.log under
+/home/dev/temp/aterm-backlog-delivery-2026-12-08/.
+
+Cleanup now pins staged directories with O_PATH/O_NOFOLLOW, restores owner
+access through the pinned inode and removes entries relative to directory
+descriptors. Links are unlinked without chmod/traversal; a changed directory
+identity refuses cleanup. The source and published destination are never
+chmodded or removed by cleanup. This uses the existing Linux-only copy contract.
+
+Final focused X11 Files/copy/invariant run: 45 passed, zero skips, exit 0.
+Coverage includes nested read-only trees after failed publication, an
+inaccessible staged directory, external symlink targets retaining contents and
+permissions, collisions and cancellation. Log: file-copy-cleanup-x11-final.log
+in the same evidence directory. Source lint and whitespace checks pass.
+No configured knowledge vault; unchanged WM-02/03 and existing file-operation
+worker/configuration boundaries provide the task grounding. No credentials or
+live profiles are read. Integrated D23/D24 acceptance and final-candidate full
+regressions remain required; this is not a release or goal completion.
+
+## Combined-candidate assembly (9 December)
+
+The isolated integrate/backlog-candidate-2026-12-09 branch starts from Debian
+checkpoint 62d84f045c062bc45bc9047a57bd5741c7f22b5a and merges the separately
+reviewable file-copy cleanup d4f81365d9ad742bde8e88b1a18a407b9a6fbe47. Application
+and test files merged cleanly. The sole conflict was the appended task evidence;
+both complete sections were preserved. No protected/source PR was merged.
+
+The new runbook helper's first use refused an untracked source branch because
+this release repository has narrow fetch refspecs. Its follow-up fetches only
+explicit requested source heads without changing configured refspecs. Missing
+arguments, the owner checkout and a non-integration feature branch were refused
+before mutation. A real merge then preserved this document conflict for repair.
+
+Guarded combined Files/copy/invariant replay passed 37 tests, zero skips, exit
+0 with cleanup verified; integration-file-copy.log in the existing evidence
+directory. This is a focused integration check, not full candidate acceptance.

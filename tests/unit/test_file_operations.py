@@ -124,3 +124,70 @@ def test_cancel_and_copy_budget_failures_leave_no_published_tree(tmp_path, monke
         copy_into(str(source), str(destination))
     assert list(destination.iterdir()) == []
     assert source.read_bytes() == b"12345"
+
+
+def test_publish_failure_removes_read_only_staging_without_changing_source(tmp_path, monkeypatch):
+    source = tmp_path / "source"
+    nested = source / "read-only"
+    nested.mkdir(parents=True)
+    (nested / "file").write_bytes(b"keep source")
+    (nested / "file").chmod(0o444)
+    nested.chmod(0o500)
+    source.chmod(0o500)
+    destination = tmp_path / "destination"
+    destination.mkdir()
+    def fail_publish(*_args):
+        raise OSError("injected publish failure")
+    monkeypatch.setattr(operations, "_publish", fail_publish)
+    try:
+        with pytest.raises(OSError, match="injected publish failure"):
+            copy_into(str(source), str(destination))
+        assert list(destination.iterdir()) == []
+        assert (nested / "file").read_bytes() == b"keep source"
+        assert source.stat().st_mode & 0o777 == 0o500
+        assert nested.stat().st_mode & 0o777 == 0o500
+        assert (nested / "file").stat().st_mode & 0o777 == 0o444
+    finally:
+        source.chmod(0o700)
+        nested.chmod(0o700)
+
+
+def test_staging_cleanup_unlinks_links_without_chmod_or_traversal(tmp_path, monkeypatch):
+    source = tmp_path / "source"
+    source.write_bytes(b"source")
+    destination = tmp_path / "destination"
+    destination.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir(mode=0o700)
+    (outside / "keep").write_bytes(b"untouched")
+    outside.chmod(0o500)
+    def fail_publish(parent, staged, _name):
+        stage = Path(f"/proc/self/fd/{parent}") / Path(staged).parent
+        (stage / "link").symlink_to(outside, target_is_directory=True)
+        raise OSError("injected publication failure")
+    monkeypatch.setattr(operations, "_publish", fail_publish)
+    try:
+        with pytest.raises(OSError, match="injected publication failure"):
+            copy_into(str(source), str(destination))
+        assert list(destination.iterdir()) == []
+        assert outside.stat().st_mode & 0o777 == 0o500
+        assert (outside / "keep").read_bytes() == b"untouched"
+        assert source.read_bytes() == b"source"
+    finally:
+        outside.chmod(0o700)
+
+
+def test_cleanup_removes_inaccessible_staged_directory(tmp_path, monkeypatch):
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "file").write_bytes(b"source")
+    destination = tmp_path / "destination"
+    destination.mkdir()
+    def fail_publish(parent, staged, _name):
+        Path(f"/proc/self/fd/{parent}", staged).chmod(0o000)
+        raise OSError("injected publication failure")
+    monkeypatch.setattr(operations, "_publish", fail_publish)
+    with pytest.raises(OSError, match="injected publication failure"):
+        copy_into(str(source), str(destination))
+    assert list(destination.iterdir()) == []
+    assert (source / "file").read_bytes() == b"source"
