@@ -1,6 +1,15 @@
 # ATerm product backlog: deferred, rejected and parked
 
-**Current scope correction — 8 December 2026:** BL-D14 Supervisor and BL-D18 resource panels are required in the remaining delivery and are not delivered in 1.3.2. BL-D19 automatic warnings and BL-D8 project-folder changes are explicitly deferred by the owner. [Decision and correction](plan/owner-scope-correction-2026-12-08.md) supersedes conflicting historical planning statements below.
+**Current delivery — 9 December 2026:** The owner goal authorizes D29,
+D23–D28, D30–D32, interface-only D6 and preparation of D7, plus the standalone
+approved readability implementation. These are implemented in an unpublished
+1.5.0 candidate; publication and complete release acceptance remain open.
+[Exact candidate, evidence and remaining gates](plan/workspace-readability-candidate-review.md).
+The published 1.4.0 already delivers Supervisor/resources. D19 warning input
+and D8 in-place folder changes remain deferred. Historical requests and gates
+below retain their original context; current status overrides old scheduling text.
+
+**Historical scope correction — 8 December 2026:** BL-D14 Supervisor and BL-D18 resource panels are required in the remaining delivery and are not delivered in 1.3.2. BL-D19 automatic warnings and BL-D8 project-folder changes are explicitly deferred by the owner. [Decision and correction](plan/owner-scope-correction-2026-12-08.md) supersedes conflicting historical planning statements below.
 
 **Updated:** 30 November 2026, at `main` `72bb482` (ATerm 0.2.0 released, `v0.2.0` and `stable` at `2691df8`).
 **Companion to:** [`docs/product/plan/product_plan.html`](plan/product_plan.html), the finalised product plan.
@@ -63,7 +72,7 @@ Where the owner stated no gate, the gate shown is the plan's proposal for confir
 | BL-D3 | Viewer Find and Go to Line in the open buffer, with a line and column readout | Integrated under the follow-up goal in [PR #167](https://github.com/eaisdevelopment/aterm/pull/167). | Shipped in 1.2.0. [Spec 003](../../specs/003-file-editing/spec.md) | Former plan FP-16; Claude FEAT-12, Claude FP-14; audit EDIT-11 |
 | BL-D4 | Clickable URLs and paths, OSC 8 hyperlinks first, regex paths later | *Proposed gate:* "Open project folder" (FP-12 / FEAT-50) settles the outbound launch path. | Its own spec (number assigned when drafted) and a D-13 line | Former plan FP-17; Claude FEAT-15, Claude FP-13; audit COMP-01 (medium) |
 | BL-D5 | Image paste to agents | **Closed 2026-11-30 by RSH-01:** Ctrl+Shift+V delivered 0x16 and Claude Code read the clipboard image on X11 and native Wayland (tests/acceptance/rsh01-probes.md). Nothing to build. | None | Claude FEAT-13, Claude FP-12. The Ctrl+Shift+C half stays in the plan as FP-15. |
-| BL-D6 | Font size and zoom (font follows the desktop by default) | *Proposed gate:* an accessibility need or trial evidence. | A D-13 line (touches constitution I's "settings" clause) | Claude FEAT-17; audit UI-04 |
+| BL-D6 | ATerm interface size/zoom with desktop default/reset | Owner goal authorizes WM-10; implemented in the unpublished candidate. | Native evidence and remaining reading trial in the [candidate review](plan/workspace-readability-candidate-review.md). Terminal/content fonts remain excluded. | Claude FEAT-17; audit UI-04 |
 | BL-D7 | Debian (`.deb`) package | Release-pinned Ubuntu 24.04 pilot completed in [PR #176](https://github.com/eaisdevelopment/aterm/pull/176). | Publication has a separate approval. | Claude REL-06 |
 | BL-D8 | Change a project's folder in place | Owner explicitly deferred in-place folder changes to future releases on 8 December 2026. Current removal still requires terminal tabs to be closed; re-adding creates a new identity. | A D-13 line | Claude FEAT-19; audit CRIT-11 |
 | BL-D9 | Per-session systemd scopes | *Proposed gate:* a startup-cost measurement. The server-level scope (STB-15) stays in the plan. | A D-13 line | Claude FEAT-20; audit CRIT-01 (per-session half) |
@@ -76,10 +85,11 @@ Where the owner stated no gate, the gate shown is the plan's proposal for confir
 
 ### BL-D23 · Create folders and empty files from the Files tree
 
-**Status:** Backlog; no release assigned. Requested by the owner on 7 December
-2026. This addition does not change the frozen current release candidate.
-**Owner:** Unassigned; Codex maintains the backlog record. **Next action:** Draft
-and schedule the Files-pane creation behavior for a future release.
+**Status:** Implemented in the unpublished 1.5.0 candidate. **Owner:** Codex.
+**Requested:** Owner request, 7 December 2026.
+**Evidence:** WM-02; installed file-operation checks on both displays.
+**Next action:** Complete the independent/human release gates and exact-candidate
+review; see the [candidate review](plan/workspace-readability-candidate-review.md).
 
 Right-clicking a folder in the Files tree should offer **Add new folder** and
 **Add new file**. Each action asks for a name and creates the new item directly
@@ -100,9 +110,11 @@ Proposed acceptance checks for implementation:
 
 ### BL-D24 · Copy files and folders between projects
 
-**Status:** Backlog; no release assigned. Requested by the owner on 7 December
-2026. **Owner:** Unassigned; Codex maintains the record. **Next action:** Specify
-and schedule cross-project Copy/Paste in the Files tree for a future release.
+**Status:** Implemented in the unpublished 1.5.0 candidate. **Owner:** Codex.
+**Requested:** Owner request, 7 December 2026.
+**Evidence:** WM-03; installed cross-project copy checks on both displays.
+**Next action:** Complete the independent/human release gates and exact-candidate
+review; see the [candidate review](plan/workspace-readability-candidate-review.md).
 
 Right-click a file or folder in one project's Files panel and choose **Copy**.
 Switch to another project, right-click the destination folder in its Files
@@ -128,11 +140,11 @@ Proposed acceptance checks for implementation:
 
 ### BL-D25 · Match terminal-tab circles to navigator status colours
 
-**Status:** Backlog; no release assigned. Requested by the owner on 8 December
-2026 after the 1.4.0 release. **Owner:** Unassigned; Codex maintains the record.
-**Next action:** Specify and schedule the existing terminal-tab circle's status
-colouring. The owner reports that the small circles currently appear white.
-This records the owner's observation; no screenshot is attached to this request.
+**Status:** Implemented in the unpublished 1.5.0 candidate. **Owner:** Codex.
+**Requested:** Owner request, 8 December 2026. The owner reported white tab circles; no screenshot accompanied that original request.
+**Evidence:** WM-04; installed monitoring/status checks on both displays.
+**Next action:** Complete the independent/human release gates and exact-candidate
+review; see the [candidate review](plan/workspace-readability-candidate-review.md).
 
 Colour each terminal tab's existing small circle using the same activity/status
 palette and meanings as the left navigator. Derive the colour from that tab's
@@ -157,8 +169,11 @@ Proposed acceptance checks for implementation:
 
 ### BL-D26 · Sort the resource process table by its column headings
 
-**Status:** Backlog; no release assigned. **Owner request:** 8 December 2026.
-**Owner:** Unassigned; Codex maintains the record.
+**Status:** Implemented in the unpublished 1.5.0 candidate. **Owner:** Codex.
+**Requested:** Owner request, 8 December 2026.
+**Evidence:** WM-05; installed numeric sorting checks on both displays.
+**Next action:** Complete the independent/human release gates and exact-candidate
+review; see the [candidate review](plan/workspace-readability-candidate-review.md).
 
 Make **Process**, **CPU** and **RAM** column headings in the lower-right
 Resources & Events panel clickable. The first click sorts ascending (process
@@ -184,8 +199,11 @@ the 20 largest RSS processes in `aterm/resource_view.py`. Proposed acceptance:
 
 ### BL-D27 · Offer alphabetical project sorting from the navigator heading
 
-**Status:** Backlog; no release assigned. **Owner request:** 8 December 2026.
-**Owner:** Unassigned; Codex maintains the record.
+**Status:** Implemented in the unpublished 1.5.0 candidate. **Owner:** Codex.
+**Requested:** Owner request, 8 December 2026.
+**Evidence:** WM-06; installed explicit alphabetical/manual mode checks.
+**Next action:** Complete the independent/human release gates and exact-candidate
+review; see the [candidate review](plan/workspace-readability-candidate-review.md).
 
 Provide an explicit alphabetical sorting action for the left project list.
 Working interpretation of the owner's wording “click on project on left panel”:
@@ -203,8 +221,11 @@ identity and focus on X11 and native Wayland.
 
 ### BL-D28 · Allow manual project and group ordering
 
-**Status:** Backlog; no release assigned. **Owner request:** 8 December 2026.
-**Owner:** Unassigned; Codex maintains the record.
+**Status:** Implemented in the unpublished 1.5.0 candidate. **Owner:** Codex.
+**Requested:** Owner request, 8 December 2026.
+**Evidence:** WM-06; installed native drag/menu and persistence checks.
+**Next action:** Complete the independent/human release gates and exact-candidate
+review; see the [candidate review](plan/workspace-readability-candidate-review.md).
 
 Allow projects to be moved within their current group to set a manual order.
 Support drag reordering and **Move Up** / **Move Down** from the clicked
@@ -230,16 +251,18 @@ Proposed acceptance:
 
 ### BL-D17 follow-up · Recheck tab dragging inside a project
 
-**Status:** Owner-requested recheck; no regression reproduced by this request.
-**Requested:** 8 December 2026. **Owner:** Unassigned; Codex maintains the record.
-BL-D17 remains recorded as delivered; this is a follow-up check, not a duplicate
-feature or a claim that tab movement is absent.
+**Status:** Native mixed terminal/file drags, active-tab retention and restart/
+named-layout ordering rechecked on both displays in the installed historical
+workflow. **Requested:** 8 December 2026. **Owner:** Codex.
+BL-D17 remains delivered; the [candidate review](plan/workspace-readability-candidate-review.md)
+records the exact method. This does not claim every proposed narrow-strip or
+project-switch gesture below was separately demonstrated.
 
 Current source makes both terminal and file tabs reorderable and handles GTK's
 `page-reordered` signal in `aterm/workspace.py`. The mixed-tab unit case and
 `tests/acceptance/workspace_continuity_live.py` cover existing reorder behaviour.
-These are source references; no fresh interactive recheck was run for this
-backlog-only update.
+The new installed historical workflow supplies fresh native mixed-tab drag and
+restart evidence; the original backlog update itself ran no interactive check.
 
 Recheck actual drag movement within one project's tab strip on X11 and native
 Wayland: terminal and file tabs, inactive tabs, narrow/scrolling strips, project
@@ -249,11 +272,11 @@ Record the gesture and result if a failure is reproduced.
 
 ### BL-D29 · Manage ATerm's tmux server and sessions from the main menu
 
-**Status:** Next feature priority, selected by the owner on 8 December 2026.
-**Release:** Not assigned. **Owner:** Unassigned; Codex maintains the record.
-**Next action:** Draft the management-window specification and acceptance scope.
-The request records future delivery priority; no implementation or live-server
-operation is performed by this backlog update.
+**Status:** Implemented in the unpublished 1.5.0 candidate. **Owner:** Codex.
+**Requested:** Owner-selected next feature, 8 December 2026.
+**Evidence:** WM-01; installed dedicated-server management checks.
+**Next action:** Complete the independent/human release gates and exact-candidate
+review; see the [candidate review](plan/workspace-readability-candidate-review.md).
 
 Add **Management → tmux & Sessions…** to the main menu. Open a separate window
 on demand; no additional permanent panel is required on the main dashboard.
@@ -306,9 +329,11 @@ Proposed acceptance:
 
 ### BL-D30 · Automatic workspace recovery history and a fresh-start choice
 
-**Status:** Backlog; no release assigned. Requested by the owner on 8 December
-2026. **Owner:** Unassigned; Codex maintains the record. **Next action:** Specify
-background recovery history, retention and the startup restore/fresh-start flow.
+**Status:** Implemented in the unpublished 1.5.0 candidate. **Owner:** Codex.
+**Requested:** Owner request, 8 December 2026.
+**Evidence:** WM-07; installed recovery/fresh-start/history checks.
+**Next action:** Complete the independent/human release gates and exact-candidate
+review; see the [candidate review](plan/workspace-readability-candidate-review.md).
 
 Automatically preserve session/workspace configuration as groups, projects and
 session/tab arrangements change in the app, even when the user never chooses
@@ -348,10 +373,11 @@ Proposed acceptance and specification decisions:
 
 ### BL-D31 · Save a session as a chosen file and load it from disk
 
-**Status:** Backlog; no release assigned. Requested by the owner on 8 December
-2026 as a companion to BL-D30. **Owner:** Unassigned; Codex maintains the record.
-**Next action:** Specify the file-picker flows, exported configuration fields
-and compatible file format, reusing existing layout validation and ownership.
+**Status:** Implemented in the unpublished 1.5.0 candidate. **Owner:** Codex.
+**Requested:** Owner request, 8 December 2026. Companion to BL-D30.
+**Evidence:** WM-08; installed native chosen-path session-file checks.
+**Next action:** Complete the independent/human release gates and exact-candidate
+review; see the [candidate review](plan/workspace-readability-candidate-review.md).
 
 Offer **Save Session As…** to choose a disk directory and filename for the
 current session/workspace configuration, and **Load Session…** to select a
@@ -382,10 +408,11 @@ Proposed acceptance:
 
 ### BL-D32 · Show understandable terminal events and keep pane IDs in diagnostics
 
-**Status:** Backlog; no release assigned. Requested by the owner on 8 December
-2026 after reviewing the right-bottom event messages. **Owner:** Unassigned;
-Codex maintains the record. **Next action:** Specify dashboard event wording,
-reliable project/tab attribution and the separate diagnostic presentation.
+**Status:** Implemented in the unpublished 1.5.0 candidate. **Owner:** Codex.
+**Requested:** Owner request, 8 December 2026. Following feedback on the right-bottom event messages.
+**Evidence:** WM-09; installed named-event and diagnostics checks.
+**Next action:** Complete the independent/human release gates and exact-candidate
+review; see the [candidate review](plan/workspace-readability-candidate-review.md).
 
 Replace messages such as `Pane %70 observed` in the Resources & Events panel
 with the project name, terminal-tab name and meaningful observed change.
