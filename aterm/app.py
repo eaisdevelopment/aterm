@@ -22,6 +22,8 @@ from gi.repository import Gdk, Gio, GLib, Gtk, Pango, Vte  # noqa: E402
 
 from aterm import __version__, dialogs  # noqa: E402
 from aterm import icons  # noqa: E402
+from aterm.management_actions import ManagementActions  # noqa: E402
+from aterm.tmux_preferences import creation_history_limit  # noqa: E402
 from aterm.accessibility import announce  # noqa: E402
 from aterm.activity_controller import ActivityController  # noqa: E402
 from aterm.all_terminals import AllTerminals  # noqa: E402
@@ -206,6 +208,7 @@ class AtermApplication(Gtk.Application):
             refresh_layout=self._refresh_after_creation,
             sync_control=self._sync_add_terminal_button,
             focus_epoch=lambda: self.workspace.focus_epoch,
+            history_limit=lambda: creation_history_limit(self.config_path),
         )
         self.terminal_close = TerminalClose(
             self._store,
@@ -300,6 +303,7 @@ class AtermApplication(Gtk.Application):
             self._store, self._persist_configuration,
             self.work.submit_session, lambda: self.tmux_path, lambda: self._closing,
             history_submit=self.runner.submit,
+            history_limit=lambda: creation_history_limit(self.config_path),
         )
         self.resources = ResourceView(
             self.work.submit_file, lambda: self.tmux_path, self._resource_owners,
@@ -320,6 +324,14 @@ class AtermApplication(Gtk.Application):
             submit_file=self.work.submit_file, inspect_sessions=self.workspace_recovery.inspect_sessions,
             state_tabs=self._snapshot_workspace_tabs, persist=self._persist_configuration,
             install=self._install_session_document, notice=self.show_info_bar,
+        )
+        self.management_actions = ManagementActions(
+            self._store, self.workspace, attachment=self.attachment,
+            close_terminal=self.terminal_close.start, config_path=lambda: self.config_path,
+            owners=lambda: {name: label for name, (_, label) in self._resource_owners().items()},
+            begin=self._begin_lifecycle, closing=lambda: self._closing,
+            submit_file=self.work.submit_file, submit_session=self.work.submit_session,
+            tmux_path=lambda: self.tmux_path, after_server=self._after_managed_server,
         )
 
     def _persist_configuration(self, state: AppState) -> None:
@@ -352,6 +364,7 @@ class AtermApplication(Gtk.Application):
                 open_terminal=self._open_managed_terminal,
                 recover=self.show_terminal_recovery,
                 events=lambda: tuple(self.resources._sampler.events),
+                actions=self.management_actions,
             )
             self.management_window = dialog
             dialog.connect("destroy", lambda *_: setattr(self, "management_window", None))
@@ -366,6 +379,15 @@ class AtermApplication(Gtk.Application):
                     self.workspace.show_terminal(project.id, terminal.id)
                     return
         self.show_terminal_recovery()
+
+    def _after_managed_server(self) -> None:
+        """Re-observe old tabs and ownership after the explicit server action finishes."""
+        for project in iter_projects(self.state):
+            for terminal in project.terminals:
+                tab = self.workspace.tab_for(project.id, terminal.id)
+                if tab is not None:
+                    self.attachment.check(terminal.id, tab)
+        self.reconciliation.start()
 
     def _resource_owners(self) -> dict[str, tuple[str, str]]:
         """Copy current layout labels for a read-only worker's attribution."""

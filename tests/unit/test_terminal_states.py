@@ -29,6 +29,31 @@ def test_initial_state_is_the_terminal_page():
         tab.destroy()
 
 
+def test_explicit_detach_preserves_session_and_reattaches_a_new_client(live_server, tmp_path):
+    from tests.waiting import iterate_gtk, wait_until
+    terminal = Terminal('t_detach', 'Detach')
+    project = Project('p_detach', 'Project', str(tmp_path), [terminal])
+    live_server.new_session(terminal.session_name, str(tmp_path))
+    original = live_server.pane_pid(terminal.session_name)
+    tab = TerminalTab(project, terminal, live_server.tmux)
+    window = Gtk.Window()
+    window.add(tab.widget)
+    window.show_all()
+    try:
+        tab.attach()
+        assert wait_until(lambda: tab._attached, iterate=iterate_gtk)
+        first = tab._attach_pid
+        tab.detach(tab.reattach)
+        assert tab.state() == 'detached' and tab._vte is None and not tab._attached
+        assert live_server.pane_pid(terminal.session_name) == original
+        tab.click_reattach()
+        assert wait_until(lambda: tab._attached, iterate=iterate_gtk)
+        assert tab._attach_pid != first and live_server.pane_pid(terminal.session_name) == original
+    finally:
+        tab.disconnect_handlers()
+        window.destroy()
+
+
 def test_show_ended_switches_to_status_and_hides_reattach():
     tab = _tab()
     try:

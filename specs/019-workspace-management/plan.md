@@ -159,3 +159,85 @@ validates before dirty prompts, preserves current input preferences/ownership,
 persists before reset and restores selection/tab references through the existing
 app installation/reconciliation path. Managed settings/history files cannot be
 selected as session export destinations. Native acceptance remains open.
+
+D29 next implementation grounding: the chosen-path session-file prerequisite
+is frozen at 38d92ed3356ac16a5b93374f07b89f5f56da4e0f (draft PR193), with
+all hosted required checks successful. Its final receipt is under the existing
+owner-accessible evidence directory as session-files-final-checkpoint.json.
+This management-action worktree is separate and starts from that exact head.
+
+No configured knowledge vault. Reused the unchanged full WM-01/ownership
+requirements and runbook; read current management inventory/window, sessions,
+terminal-close/process-close, attachment/VTE teardown and Supervisor contracts.
+No profile, credential or live session content is required. Reads remain on
+the dedicated -N -L aterm server and existing bounded workers.
+
+The remaining action implementation must keep these enforcing boundaries:
+- Unknown or stale/partial inventory is inspect-only. Recheck server PID/start
+  ticks, native session identity and current durable ownership after a dialog.
+- Detach removes only this app's VTE attachment client, preserving its tab,
+  identity, ownership and reattach path. Never detach unrelated tmux clients.
+  Reuse TerminalTab's handler-disconnecting VTE teardown and the attachment
+  controller's verified retry path. Late earlier checks must not replace the
+  operator's detached state.
+- Route visible confirmed close through the existing TerminalClose /
+  close_verified identity and pidfd boundary. Retained ownership remains
+  explicit; it must not silently expand a layout's bulk-close scope.
+- Diagnostics export is an explicit bounded allowlist of inventory/event
+  metadata after showing its scope; never collect terminal contents, argv,
+  environment, clipboard or credentials.
+- History controls must state their pane scope. create_session_argv currently
+  sets 10000 before every new session, so changing a server option alone would
+  be misleading. Reuse that creation boundary when applying a future-pane
+  preference; existing panes do not acquire a new history capacity retroactively.
+- Advanced stop/restart must enumerate the complete owned visible/retained
+  scope, refuse unknown sessions and incomplete identities, and guard the
+  destructive command inside tmux's queue as well as on the worker. Unknown
+  sessions appearing after a prompt must not be swept into a server-wide kill.
+  Existing process-close native identity checks are the model for this guard.
+  Restart must truthfully mean an empty server, never restoration of processes.
+
+Feature actions, diagnostics/history settings, advanced controls and their real
+X11/native-Wayland acceptance are not implemented by these grounding notes.
+
+D29 implementation decisions grounded in tmux 3.4's own manual and source:
+https://github.com/tmux/tmux/blob/3.4/tmux.1
+https://github.com/tmux/tmux/blob/3.4/options-table.c
+History has the native 0..INT_MAX range. Store the explicit choice in tmux.json
+beside config.json, with strict version/fields, mode-0600 atomic writes and
+compare-before-replace. Read on terminal/Supervisor creation workers, so the
+existing before-new-session option order applies the chosen limit. Existing
+panes show their actual history capacities and are never resized by this setting.
+
+Use one native format expansion with R/S/P/C records and an explicit end marker
+for coherent server/session/pane/client metadata, including a running empty
+server. Client loops include the inspection client; filter on client_session
+and associate attached clients by that actual session name, not inherited
+format target context. A bounded private probe established these native details.
+
+Server confirmation enumerates every live known visible/retained session,
+including Supervisor, with no unknown sessions. Inspect CloseTargets using the
+existing process-close boundary. Revalidate the complete native scope both on
+the worker and inside the tmux command queue. The fingerprint covers all
+session IDs/names/creation times and pane IDs/PIDs/dead/shared states. Reuse
+pidfd-pinned verified ancestry cleanup and report unverified survivors. Restart
+uses a one-use private startup configuration and nonce: only a newly created
+server can apply it; an intervening server is preserved and reported. Restart
+starts an empty server and does not recreate terminal identities or programs.
+
+WM-01 explicitly supersedes the old absolute no-server-stop test policy. Keep
+that guard for every widget/shutdown path and allow only the one guarded
+server_control command constructor; real private-server tests exercise the
+refusal of unknown, stale, replaced and last-moment-added session scopes.
+This is the approved management exception, not an exception for ordinary Quit
+or a layout's visible-only bulk-close scope.
+
+D29 verification resumption: rechecked the current worktree, stopped process
+handles and their retained logs before continuing. No configured knowledge vault
+was found; reused unchanged full 019/010 and the current constitution, operations
+runbook and configuration/ownership paths. The final production-source display
+suites passed 1,787 tests each with zero skips. Adding one last-moment pane-scope
+race test does not alter production code; its guarded private-server replay
+passes all six server-control tests. Expanded full display suites are recorded
+in tasks.md after completion. Failed historical native probes remain evidence,
+not passing acceptance or a diagnosed product fix.

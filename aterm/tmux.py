@@ -261,6 +261,7 @@ def create_session_command(
     *,
     plan: str | None = None,
     use_scope: bool | None = None,
+    history_limit: int | None = None,
 ) -> list[str]:
     """The creation argv, wrapped in a scope only when one can be had.
 
@@ -276,15 +277,19 @@ def create_session_command(
             "cannot start one in its own scope, so it did not create a "
             "session outside a scope."
         )
-    argv = create_session_argv(tmux_path, session_name, directory)
+    argv = create_session_argv(tmux_path, session_name, directory, history_limit=history_limit)
     if plan == "scope" and systemd_run_available():
         return scope_argv(argv)
     return argv
 
 
-def create_session_argv(tmux_path: str, session_name: str, directory: str) -> list[str]:
+def create_session_argv(tmux_path: str, session_name: str, directory: str, *,
+                        history_limit: int | None = None) -> list[str]:
     _validate_session_name(session_name)
     _validate_directory(directory)
+    if history_limit is not None:
+        from aterm.tmux_preferences import validate_history_limit
+        validate_history_limit(history_limit)
     # tmux accepts several commands in one invocation, separated by ";".
     # The options come *before* new-session on purpose: history-limit applies
     # only to panes created after it is set, so a server whose options were
@@ -293,6 +298,8 @@ def create_session_argv(tmux_path: str, session_name: str, directory: str) -> li
     # without a session, so the first command still owns the socket.
     argv = [tmux_path, "-L", TMUX_SERVER, "-f", "/dev/null", "start-server"]
     for option, value in ERGONOMIC_OPTIONS:
+        if option == "history-limit" and history_limit is not None:
+            value = str(history_limit)
         argv.extend([";", "set-option", "-g", option, value])
     argv.extend(
         [
@@ -737,7 +744,7 @@ def discover_sessions(
     if result.returncode == 0:
         sessions = dict(parse_session_state_list(result.stdout))
         lines = [line for line in result.stdout.splitlines() if line]
-        complete = bool(sessions) and len(sessions) == len(lines) and not result.stderr.strip()
+        complete = len(sessions) == len(lines) and not result.stderr.strip()
         return Discovery(True, sessions, complete=complete)
     if is_no_server(result.returncode, result.stderr):
         return Discovery(False, {}, None)
@@ -775,7 +782,7 @@ def discover_recovery_sessions(
 
     sessions: dict[str, bool] = {}
     identities: dict[str, SessionIdentity] = {}
-    complete = bool(result.stdout.strip()) and not result.stderr.strip()
+    complete = not result.stderr.strip()
     for line in result.stdout.splitlines():
         try:
             identity, dead = _read_recovery_row(line)

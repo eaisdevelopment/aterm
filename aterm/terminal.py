@@ -555,6 +555,12 @@ class TerminalTab:
         self._create_vte()
         self.attach()
 
+    def detach(self, on_reattach: Callable[[], object]) -> None:
+        """Destroy only this VTE attachment, retaining the tab and running session."""
+        self._remove_vte()
+        self._attached = False
+        self.show_detached(on_reattach)
+
     def _on_spawned(self, widget, pid, error, user_data) -> None:
         if self._tearing_down or widget is not self._vte:
             return

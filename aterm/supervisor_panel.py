@@ -53,11 +53,13 @@ class SupervisorPanel(Gtk.Box):
         self, store: StateStore, persist: Callable[[AppState], None],
         submit: Callable[..., None], tmux_path: Callable[[], str | None],
         closing: Callable[[], bool], history_submit: Callable[[list[str]], Future] | None = None,
+        history_limit: Callable[[], int | None] = lambda: None,
     ) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self._store, self._persist, self._submit = store, persist, submit
         self._tmux_path, self._closing = tmux_path, closing
         self._history_submit = history_submit
+        self._history_limit = history_limit
         self._busy = False
         self._closed = False
         self._tab: TerminalTab | None = None
@@ -153,11 +155,13 @@ class SupervisorPanel(Gtk.Box):
             return
 
         def create() -> None:
+            limit = self._history_limit()
+            options = {"history_limit": limit} if limit is not None else {}
             plan = creation_plan(server_presence(path), systemd_run_available())
             create_named_session(
                 terminal.session_name, str(Path.home()),
                 create_session=lambda name, directory: run_metadata(
-                    create_session_command(path, name, directory, plan=plan)),
+                    create_session_command(path, name, directory, plan=plan, **options)),
                 has_session=lambda name: run_metadata(has_session_argv(path, name)).returncode == 0,
             )
 

@@ -78,12 +78,17 @@ def test_no_capture_pane_polling():
     assert offenders == [], offenders
 
 
-def test_no_kill_server_in_the_application():
-    """Only a test may kill the dedicated server; the app never may."""
+def test_server_stop_is_confined_to_the_guarded_management_boundary():
+    """WM-01 permits explicit verified management, never ordinary shutdown or widgets."""
     offenders = [
         path.name for path in _sources() if "kill-server" in _text(path)
     ]
-    assert offenders == [], offenders
+    assert offenders == ['server_control.py'], offenders
+    tree = ast.parse(_text(PACKAGE / 'server_control.py'))
+    boundaries = [node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)
+                  and any(isinstance(value, ast.Constant) and isinstance(value.value, str)
+                          and 'kill-server' in value.value for value in ast.walk(node))]
+    assert boundaries == ['_guarded_stop_command'], boundaries
 
 
 def test_pane_targets_carry_the_trailing_colon():

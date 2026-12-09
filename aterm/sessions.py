@@ -220,13 +220,15 @@ class SessionService:
         command: Callable[..., list[str]] = create_session_command,
         presence: Callable[[str], bool | None] = server_presence,
         scope_available: Callable[[], bool] = systemd_run_available,
+        history_limit: int | None = None,
     ) -> None:
         """Create and verify a session for an identity already persisted."""
         # Evaluate server presence and scope availability on each attempt
         # inside the worker, so a prior server exit cannot skip scoping.
         def create(name: str, target: str) -> CommandResult:
             plan = creation_plan(presence(tmux_path), scope_available())
-            return run(command(tmux_path, name, target, plan=plan))
+            options = {"history_limit": history_limit} if history_limit is not None else {}
+            return run(command(tmux_path, name, target, plan=plan, **options))
 
         create_named_session(
             session_name,

@@ -2,12 +2,12 @@
 
 | Task | Status | Evidence / next action |
 | --- | --- | --- |
-| WM-01 D29 management | Partially implemented; full native acceptance pending | On-demand inventory window, bounded read-only metadata, PID/start/session identity, Open existing terminal, recovery link and diagnostic events. Close/detach/advanced controls/export remain unfinished. |
+| WM-01 D29 management | Implemented; native milestone verified with an unresolved earlier probe failure; final integrated review open | Dedicated-server inventory, verified detach/open/confirmed close, future-pane history, allowlisted export and complete-scope confirmed stop/restart-empty. See the D29 checkpoint below. |
 | WM-02 D23 creation | Implemented; integrated/native acceptance pending | Exclusive folder/empty-file creation and folder/root context menus. Logic and GTK component checks pass. |
 | WM-03 D24 copy | Implemented; integrated/native acceptance pending | Local Copy selection, cross-project Paste, bounded staged recursive copy, no-overwrite publication and cancellation/failure checks. |
 | WM-04 D25 indicators | Implemented; integrated/native acceptance pending | Each tab uses its own ActivityStatus color; explicit neutral reset and unchanged attachment text. |
 | WM-05 D26 process sorting | Implemented; integrated/native acceptance pending | Ascending-first/reverse column clicks; stable numeric sorting before display limit; unknown CPU last. |
-| WM-06 D27/28 ordering | Implemented; native gestures and full regression pending | Explicit heading modes, schema-v5 persistence, within-group handle drags and boundary-aware menu moves. |
+| WM-06 D27/28 ordering | Implemented; native milestone verified, final integrated release acceptance open | Explicit heading modes, schema-v5 persistence, within-group handle drags and boundary-aware menu moves. Both display native results are recorded below. |
 | WM-07 D30 recovery | Implemented; native milestone verified, final integrated release acceptance open | Accepted configuration/tab capture, serialized bounded snapshots, startup Restore/Fresh/Cancel and preservation of newer canonical configuration. |
 | WM-08 D31 session files | Implemented; native milestone verified, final release acceptance open | Native chosen-path Save/Load, mode-0600 atomic exports, overwrite/revision guards, dirty-viewer and ownership transaction. |
 | WM-09 D32 event names | Implemented; integrated/native acceptance pending | Structured bounded events, observed labels retained, truthful detection wording and explicit raw-ID diagnostics. |
@@ -395,3 +395,93 @@ Verification receipts are under
 This is an implementation/native milestone, not the completed full owner goal.
 Complete D29 controls, D7 artifacts, combined-candidate acceptance and final
 review/publication decisions remain open.
+
+## D29 dedicated-server management checkpoint (9 December)
+
+Implemented on feat/tmux-management-actions-2026-12-09, based on the chosen-path
+session-file checkpoint 38d92ed3356ac16a5b93374f07b89f5f56da4e0f. Construction
+remains inert; Management opens the inventory on demand. The window now has
+verified Open/Detach Here/Close Session actions, the existing recovery entry,
+future-terminal history settings, allowlisted diagnostics export and explicit
+advanced Stop/Restart Empty Server controls. The user guide identifies these as
+development-candidate features, not the published 1.4.0 interface.
+
+Inventory uses one bounded native format expansion with an end marker, validates
+server identity and attached-client counts, and supports a running empty server.
+Unknown, stale or partial rows cannot authorize actions. Detach destroys only
+this app's VTE client and invalidates prior state callbacks; reattach uses the
+existing verified path. Confirmed single close reuses TerminalClose. Retained
+sessions require recovery before a single visible-terminal close.
+
+History is a strict versioned mode-0600 tmux.json preference, read on ordinary
+terminal and Supervisor creation workers. The option is set before creating a
+pane; existing pane capacities/history and processes remain unchanged. Export
+shows its allowlist before a native Home/remembered-folder chooser, writes a new
+private JSON file, refuses collisions and reports the full destination. It
+never reads terminal contents, commands, environment, clipboard or credentials.
+
+Server confirmation lists the complete known visible/retained scope, including
+Supervisor. Worker checks verify native session identity, server PID/start ticks
+and pane scope, then the native command queue checks the full fingerprint again.
+An unknown session or a new pane appearing at that last boundary prevents Stop.
+Verified process cleanup uses the existing pidfd/ancestry implementation and
+reports uncertainty. Restart proves creation using a one-use configuration and
+nonce, preserves an intervening server, and never recreates terminated sessions.
+Ordinary Quit and layout bulk-close keep their existing scope.
+
+Receipts are under /home/dev/temp/aterm-backlog-delivery-2026-12-08/:
+- Backend/inventory/history/private-server checks: 87 passed, zero skips;
+  management-backend-clients.log. Wired GTK/attachment checks: 78 passed,
+  zero skips; management-actions-components.log. These selections overlap.
+- Final added native scope-race replay: six server-control tests passed, zero
+  skips, guarded exit 0 and cleanup verified; management-final-scope-race.log.
+  Covers unknown/replaced/stale scopes, both last-moment session and pane
+  additions, stop/restart-empty, PID reuse and intervening-server preservation.
+- Final production-source full suites initially passed 1,787 tests each, zero
+  skips, exit 0; management-x11-final.log and management-wayland-final.log. The
+  subsequent expanded suite adds the pane-race test without changing production.
+  Both expanded suites passed **1,788 tests, zero skips**, exit 0;
+  management-x11-final-expanded.log/xml and management-wayland-final-expanded.log.
+  Native Wayland also mapped the app and completed all nine schema cases.
+  Existing pinned image only, finite 2-GiB/no-swap, 256-task, two-CPU and
+  600-second limits; no image build/pull or owner-container changes.
+- Real native X11 input passed 265 assertions and twelve dialogs, guarded exit
+  0; management-native-x11-traced-final.log. Native Wayland passed 253 assertions
+  and twelve dialogs, exit 0; management-native-wayland-input-trace.log. The app
+  uses native Wayland; input reaches Weston's native seat through its X11 backend.
+  Both exercise the main menu, owned/unknown rows, detach/reattach, single-close
+  cancel/confirm, history cancel/save/new-pane effect, actual native export
+  chooser, restart cancel/confirm and stopping the resulting empty server.
+  Three original reader session/pane/process identities remain exact until the
+  explicitly confirmed server restart, with zero unintended bytes. The extra
+  single-close fixture and later enumerated server scope intentionally end.
+- Earlier failures are retained and are not passing acceptance. Backend fixture
+  attempts exposed empty-server/list-target assumptions and the inspection
+  client's inclusion in the client loop. The final coherent inventory handles
+  both. A detach unit fixture used the wrong VTE attribute. The initial native
+  X11 probe checked navigation before its asynchronous verification completed;
+  the harness now awaits the lifecycle and worker result.
+- The initial native Wayland probe failed a compound identity-or-input assertion
+  after creating a new terminal. It did not preserve which operand failed;
+  therefore its cause is unproven, not claimed fixed. Separate identity/input
+  assertions, bounded private-input diagnostics and a per-action zero-input
+  oracle then passed without a production change. Keep this unresolved evidence
+  limitation for independent/final integrated review; do not infer a product
+  diagnosis from the later pass.
+- Spec-010 map validation retains 58 requirements and 26 exclusions. Checked
+  31 affected claims: complete, zero DRIFT, 29 review, two ok, zero unverifiable.
+  Read all thirteen higher-risk groups/fourteen claims, skimmed the remaining
+  fifteen review claims and spot-checked both ok claims. Persistence precedes
+  reset/attach; capacity validation occurs before publication; incomplete
+  discovery preserves ownership; recovery/adoption verifies native identity;
+  existing visible-layout bulk-close scope and stale-generation fences remain.
+  No confirmed mismatch; spec010-management.json retains the full raw report.
+- Package, new tests and native probe pass pyflakes; whitespace checks pass.
+  Native destructive fixtures disable scope creation; the new empty-server
+  bootstrap with an actual host user-manager scope is not directly exercised
+  here. Existing scope machinery remains reused, not replaced.
+
+This is a draft implementation/verification checkpoint. Independent review,
+the unresolved initial native-probe limitation, final combined acceptance,
+Debian delivery and the exact-candidate publication decision remain open. No
+main merge, installed-app change, owner-session action or release is claimed.

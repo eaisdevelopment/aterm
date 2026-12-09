@@ -158,6 +158,38 @@ observed pane changes during this run; it is not a persistent audit log.
 
 Provider balances and automatic resource-warning prompts remain deferred.
 
+## tmux management in the development candidate
+
+These controls are in the development candidate, not the published 1.4.0 release.
+Choose **Management → tmux & Sessions…** to inspect ATerm's dedicated server.
+The window shows server PID/start identity, uptime, CPU/RSS, session ownership,
+attached clients, history storage and each pane's actual history capacity.
+Server RSS excludes the programs running in terminals. A stale, incomplete or
+unavailable observation cannot authorize a session or server action.
+
+- **Open Terminal** selects an existing owned terminal. Retained terminals use
+  **Recover Terminals…**; unknown sessions are inspect-only.
+- **Detach Here** disconnects this ATerm window's attachment client and keeps
+  the terminal record and programs running. Use its **Reattach** button to return.
+- **Close Session…** uses the existing confirmation for one visible owned
+  terminal. Closing the management window leaves sessions running.
+- **History for New Terminals…** saves a line capacity for future ATerm terminals
+  and Supervisor terminals. Existing panes retain their original capacity and
+  history. The choice is saved beside the app configuration as `tmux.json`.
+- **Export Diagnostics…** first explains the exported metadata, then opens a
+  native chooser at Home (or the last chosen folder). It writes a new private
+  JSON file and reports its full path. Existing files are never overwritten.
+  Terminal contents, commands, environment and clipboard data are excluded.
+
+**Advanced** contains **Stop Server…** and **Restart Empty Server…**. These end
+the listed sessions and their programs, including retained terminals and
+Supervisor. They require a complete owned scope, refuse unknown sessions, show
+the affected sessions before confirmation and recheck server/session/pane
+identity before acting. If the scope changes, refresh and confirm again.
+Restart creates an empty server; it cannot restore the terminated programs.
+Any unverified surviving processes are reported explicitly. Ordinary Quit and
+Detach continue to leave sessions running.
+
 ## Browse and edit files
 
 Click a folder in **Files** to open its listing and open a file to read it. **Refresh Files**

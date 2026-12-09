@@ -95,3 +95,24 @@ def test_attach_is_idempotent_when_a_tab_already_exists():
     fixture.controller.attach(fixture.project, fixture.terminal)
 
     assert fixture.added == []
+
+
+def test_explicit_detach_invalidates_an_older_state_check_and_retry_verifies_again():
+    fixture = AttachmentFixture()
+    fixture.check()
+    older = fixture.jobs.pop()
+    assert fixture.controller.detach(fixture.terminal.id)
+    assert fixture.tab.status == 'detached' and fixture.ended == [fixture.terminal.id]
+    fixture.complete(Discovery(True, {}), job=older)
+    assert fixture.tab.status == 'detached' and not fixture.verified
+    fixture.tab.retry()
+    assert len(fixture.jobs) == 1
+    fixture.complete(Discovery(True, {fixture.terminal.session_name: False}))
+    assert fixture.tab.reattached == 1
+
+
+def test_detach_refuses_a_terminal_during_another_lifecycle_operation():
+    fixture = AttachmentFixture()
+    fixture.store.claim_operation('closing a terminal')
+    assert not fixture.controller.detach(fixture.terminal.id)
+    assert fixture.tab.status == 'terminal' and not fixture.ended

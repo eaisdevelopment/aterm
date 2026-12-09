@@ -118,6 +118,21 @@ class TerminalAttachment:
                 return live
         return None
 
+    def detach(self, terminal_id: str) -> bool:
+        """Invalidate pending observations before detaching this app's current client."""
+        if self._closing() or self._store.operation is not None:
+            return False
+        live = self._store.terminal(terminal_id)
+        if live is None:
+            return False
+        tab = self._workspace.tab_for(live[0].id, terminal_id)
+        if tab is None or tab.state() != 'terminal':
+            return False
+        self._checks.pop(terminal_id, None)
+        self._attachment_ended(terminal_id)
+        tab.detach(lambda: self.check(terminal_id, tab, retry=True))
+        return True
+
     def _spawn_failed(self, terminal_id: str, tab: TerminalTab, error: object) -> None:
         live = self._current(terminal_id, tab)
         if live is None:

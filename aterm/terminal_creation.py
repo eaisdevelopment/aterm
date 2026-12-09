@@ -57,6 +57,7 @@ class TerminalCreation:
         refresh_layout: Callable[[], None],
         sync_control: Callable[[], None],
         focus_epoch: Callable[[], int | None] = lambda: None,
+        history_limit: Callable[[], int | None] = lambda: None,
     ) -> None:
         self._store = store
         self._sessions = sessions
@@ -71,6 +72,7 @@ class TerminalCreation:
         self._refresh_layout = refresh_layout
         self._sync_control = sync_control
         self._focus_epoch = focus_epoch
+        self._history_limit = history_limit
         self._pending_id: str | None = None
 
     @property
@@ -126,6 +128,8 @@ class TerminalCreation:
         target_directory = directory or project.path
 
         def work() -> None:
+            limit = self._history_limit()
+            options = {"history_limit": limit} if limit is not None else {}
             self._sessions.create(
                 tmux_path,
                 session_name,
@@ -134,6 +138,7 @@ class TerminalCreation:
                 command=create_session_command,
                 presence=server_presence,
                 scope_available=systemd_run_available,
+                **options,
             )
 
         self._pending_id = terminal.id
