@@ -152,14 +152,14 @@ class Workspace(Gtk.Stack):
             for entry in workspace.tabs.values():
                 cells.append((f"{project.name} · {entry.base_label}", entry.tab.widget))
                 if entry.state is not None:
-                    states.append((entry.tab.widget, entry.state))
+                    states.append(entry)
         count = len(cells)
         suffix = "terminal" if count == 1 else "terminals"
         self._grid.title_label.set_text(f"{group.name} — {count} {suffix}")
         if cells != [(title, widget) for title, widget, _frame in self._grid.cells]:
             self._grid.set_cells(cells)
-            for widget, state in states:
-                self._grid.set_cell_state(widget, state)
+            for entry in states:
+                self._render_terminal_status(entry)
         self.set_visible_child_name("grid")
 
     def refresh_grid(self) -> None:
@@ -714,8 +714,7 @@ class Workspace(Gtk.Stack):
         if entry is None:
             return
         entry.state = state
-        apply_status(entry.status_label, state, entry.activity_colour)
-        self._grid.set_cell_state(entry.tab.widget, state)
+        self._render_terminal_status(entry)
         self._describe_terminal(workspace, entry)
 
     def set_terminal_mark(self, project_id: str, terminal_id: str, marked: bool) -> None:
@@ -734,11 +733,14 @@ class Workspace(Gtk.Stack):
         if entry is not None and (entry.activity != activity or entry.activity_colour != colour):
             entry.activity = activity
             entry.activity_colour = colour
-            apply_status(entry.status_label, entry.state or TerminalState.CONNECTING, colour)
-            if activity:
-                entry.status_label.set_tooltip_text(f"{state_name(entry.state or TerminalState.CONNECTING)} · {activity}")
-                entry.status_label.get_accessible().set_description(activity)
+            self._render_terminal_status(entry)
             self._describe_terminal(workspace, entry)
+
+    def _render_terminal_status(self, entry: _TerminalEntry) -> None:
+        """Keep state and retained activity descriptions together on refresh."""
+        state = entry.state or TerminalState.CONNECTING
+        apply_status(entry.status_label, state, entry.activity_colour, entry.activity)
+        self._grid.set_cell_state(entry.tab.widget, state, entry.activity_colour, entry.activity)
 
     def refresh_project_accessibility(self, project_id: str) -> None:
         workspace = self._projects.get(project_id)
