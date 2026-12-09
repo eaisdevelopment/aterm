@@ -7,6 +7,7 @@ and verifies real inactive-window styling, rather than setting BACKDROP by hand.
 from __future__ import annotations
 
 import argparse
+from html.parser import HTMLParser
 import json
 import os
 from pathlib import Path
@@ -30,6 +31,7 @@ def main() -> int:
     parser.add_argument("--native-input", action="store_true")
     parser.add_argument("--expected-scale", type=int, choices=(1, 2))
     parser.add_argument("--backdrop", action="store_true")
+    parser.add_argument("--trace-events", action="store_true", help="Record bounded native menu/focus diagnostics")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     report, errors = {}, []
@@ -63,7 +65,9 @@ def main() -> int:
         trace = root / "unexpected-input"
         trace.write_bytes(b"")
         actor = root / "reader.py"
-        actor.write_text("import os,select,time,tty\ntty.setraw(0)\nprint('Readability acceptance reader',flush=True)\n"
+        actor.write_text("import os,select,time,tty\ntty.setraw(0)\nprint('\\rReadability reader\\r',flush=True)\n"
+                         "for base in (30,40):\n"
+                         " print('\\r'+''.join('\\033[%dm%s' % (base+i if i<8 else base+60+i-8,format(i,'X')) for i in range(16))+'\\033[0m\\r',flush=True)\n"
                          "until=time.monotonic()+60\nwhile time.monotonic()<until:\n"
                          " if select.select([0],[],[],0.1)[0]:\n"
                          f"  with open({str(trace)!r},'ab') as f:f.write(os.read(0,4096))\n")
@@ -86,13 +90,18 @@ def main() -> int:
         assert app.config_path.parent.parent == root / "config"
         deadline = time.monotonic() + 35
         baseline = None
+        baseline_colors = None
+        color_sample = {}
         observed_at = None
         focused_at = None
         viewer_font = None
         native_phase = 0
+        held_menu_key = False
         native_target = 125 if args.zoom == 100 else args.zoom
         selection_steps = 0
         native_commands = []
+        native_events = []
+        trace_started = time.monotonic()
         paint_requests = {}
         inactive_window = None
         active_contrast = None
@@ -104,7 +113,13 @@ def main() -> int:
         elif args.native_input:
             environment["DISPLAY"] = os.environ["AD_TEST_OUTER_DISPLAY"]
 
+        def trace_event(name, **fields):
+            if args.trace_events and len(native_events) < 512:
+                native_events.append({'at': round(time.monotonic() - trace_started, 3),
+                                      'event': name, 'phase': native_phase, **fields})
+
         def native_sequence(*steps):
+            trace_event('input', steps=steps)
             script = ('import json,subprocess,sys\nfor step in json.loads(sys.argv[1]):\n'
                       ' subprocess.run(["xdotool",*step],check=True,timeout=3)\n')
             native_commands.append(subprocess.Popen([sys.executable, '-c', script, json.dumps(steps)],
@@ -177,7 +192,7 @@ def main() -> int:
             native_sequence(*steps)
 
         def observe():
-            nonlocal baseline, observed_at, focused_at, viewer_font, native_phase, native_target, selection_steps, inactive_window, active_contrast
+            nonlocal baseline, baseline_colors, observed_at, focused_at, viewer_font, native_phase, native_target, selection_steps, inactive_window, active_contrast, held_menu_key
             try:
                 if time.monotonic() > deadline:
                     raise AssertionError("UI rendering deadline")
@@ -191,7 +206,14 @@ def main() -> int:
                 if not app.interface_text._ready:
                     return GLib.SOURCE_CONTINUE
                 if baseline is None:
-                    app.navigator.select_project(project.id)
+                    if app.state.selected_project_id != project.id:
+                        app.navigator.select_project(project.id)
+                        return GLib.SOURCE_CONTINUE
+                    if not tab._vte.get_mapped():
+                        return GLib.SOURCE_CONTINUE
+                    baseline_colors = terminal_colors(tab._vte, color_sample)
+                    if baseline_colors is None:
+                        return GLib.SOURCE_CONTINUE
                     app.viewers.open_file(str(note))
                     baseline = tab._vte.get_font().to_string()
                     observed_at = time.monotonic()
@@ -236,7 +258,11 @@ def main() -> int:
                                 selection_steps += 1
                                 native_sequence(['key', '--clearmodifiers', 'Down'])
                                 return GLib.SOURCE_CONTINUE
-                            native_sequence(['key', '--clearmodifiers', 'Right'])
+                            # Weston validates the popup's triggering key serial.
+                            # Keep it held until GTK maps/paints the child popup;
+                            # a default short synthetic tap can expire first.
+                            native_sequence(['keydown', '--clearmodifiers', 'Right'])
+                            held_menu_key = True
                             native_phase = 2
                             return GLib.SOURCE_CONTINUE
                         if native_phase == 2:
@@ -245,10 +271,11 @@ def main() -> int:
                             if not painted(submenu):
                                 return GLib.SOURCE_CONTINUE
                             selection_steps = 0
-                            native_sequence(['key', '--clearmodifiers', 'Home'])
+                            native_sequence(['keyup', 'Right'], ['key', '--clearmodifiers', 'Home'])
                             native_phase = 6
                             return GLib.SOURCE_CONTINUE
                         if native_phase == 6:
+                            held_menu_key = False  # drained() confirmed the release above.
                             if submenu.get_selected_item() is not app.interface_text._items[native_target]:
                                 assert selection_steps < len(app.interface_text._items), 'Native text size unreachable'
                                 selection_steps += 1
@@ -285,6 +312,7 @@ def main() -> int:
                     assert load_preferences(app.interface_text.path).preferences.text_scale == args.zoom
                     assert app.interface_text.path.stat().st_mode & 0o777 == 0o600
                 assert tab._vte.get_font().to_string() == baseline
+                assert terminal_colors(tab._vte, color_sample) == baseline_colors, 'VTE ANSI palette/background changed'
                 assert identity() == original
                 assert trace.read_bytes() == b""
                 assert note.read_bytes() == b"Content stays unchanged.\n"
@@ -337,6 +365,7 @@ def main() -> int:
                               scale_factor=app.window.get_scale_factor(),
                               interface_zoom=args.zoom, viewer_font_unchanged=True,
                               native_menu_input=args.native_input,
+                              ansi_palette_unchanged=True, terminal_color_cells=baseline_colors,
                               backdrop=bool(app.window.get_state_flags() & Gtk.StateFlags.BACKDROP),
                               active_contrast=active_contrast,
                               contrast=contrast_samples(app, colors, backdrop=args.backdrop),
@@ -355,7 +384,10 @@ def main() -> int:
                                   "main_active": app.window.is_active() if app.window else None,
                                   "main_flags": int(app.window.get_state_flags()) if app.window else None,
                                   "other_focus": inactive_window.has_toplevel_focus() if inactive_window else None,
-                                  "focus": str(app.window.get_focus()) if app.window else None}), flush=True)
+                                  "focus": str(app.window.get_focus()) if app.window else None,
+                                  "native_events": native_events,
+                                  "terminal_color_sample": color_sample,
+                                  "reader_input_hex": trace.read_bytes().hex()}), flush=True)
                 if app.window and backend == "x11":
                     window = app.window.get_window()
                     failure_image = Gdk.pixbuf_get_from_window(window, 0, 0, window.get_width(), window.get_height())
@@ -377,11 +409,26 @@ def main() -> int:
             assert app.register(None) and not app.get_is_remote()
             app.activate()
             assert app.window is not None
+            if args.trace_events:
+                def menu_event(menu, name, *details):
+                    selected = menu.get_selected_item()
+                    trace_event(name, mapped=menu.get_mapped(),
+                                selected=selected.get_label() if selected else None,
+                                details=[str(value) for value in details])
+                for name, menu in (('view', app.interface_text.menu_item.get_parent()),
+                                   ('sizes', app.interface_text.menu_item.get_submenu())):
+                    for signal_name in ('map', 'unmap', 'selection-done', 'cancel', 'move-current'):
+                        menu.connect(signal_name, lambda widget, *values, n=name, s=signal_name:
+                                     menu_event(widget, n + ':' + s, *values))
+                app.window.connect('set-focus', lambda _window, widget:
+                                   trace_event('focus', widget=type(widget).__name__))
             app.window.resize(args.width, args.height)
             app.window.connect("destroy", lambda *_: Gtk.main_quit())
             GLib.timeout_add(100, observe)
             Gtk.main()
             report["errors"] = errors
+            if args.trace_events:
+                report['native_events'] = native_events
             variant = (f"{args.theme}-{args.text_scale}-{args.width}-zoom{args.zoom}"
                        f"-scale{report.get('scale_factor', 'unknown')}-backdrop{int(args.backdrop)}")
             (args.output / f"native-{variant}.json").write_text(json.dumps(report, indent=2))
@@ -389,9 +436,59 @@ def main() -> int:
                 raise AssertionError(errors)
             print(json.dumps(report))
         finally:
+            if held_menu_key:
+                subprocess.run(['xdotool', 'keyup', 'Right'], env=environment,
+                               capture_output=True, check=False, timeout=3)  # Failure cleanup only.
             subprocess.run(["/usr/bin/tmux", "-L", "aterm", "kill-server"],
                            capture_output=True, check=False, timeout=5)
     return 0
+
+
+def terminal_colors(vte, sample: dict | None = None) -> dict | None:
+    """Read only the private reader's two fixed ANSI sample rows, never a live profile."""
+    import gi
+    gi.require_version('Vte', '2.91')
+    from gi.repository import Vte
+
+    class Cells(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.styles, self.cells = [{}], []
+
+        def handle_starttag(self, tag, attrs):
+            if tag in ('font', 'span'):
+                self.styles.append(self.styles[-1] | dict(attrs))
+
+        def handle_endtag(self, tag):
+            if tag in ('font', 'span'):
+                self.styles.pop()
+
+        def handle_data(self, text):
+            self.cells.extend((character, sorted(self.styles[-1].items()))
+                              for character in text if not character.isspace())
+
+    # VTE reports absolute buffer coordinates, including after tmux resizes
+    # its alternate screen. The private reader prints exactly three lines
+    # and then stays silent: the two palette lines precede its cursor row.
+    column, row = vte.get_cursor_position()
+    if row < 3 or column != 0:
+        return None
+    text, length = vte.get_text_range_format(Vte.Format.HTML, row - 2, 0, row - 1, 16)
+    if text is None:
+        return None
+    assert length <= 16384, 'Private palette export exceeded its fixed sample bound'
+    if sample is not None:
+        sample.update(html=text, columns=vte.get_column_count(), rows=vte.get_row_count(),
+                      viewport_top=vte.get_vadjustment().get_value(), cursor=[column, row])
+    parsed = Cells()
+    parsed.feed(text)
+    if ''.join(character for character, _style in parsed.cells) != '0123456789ABCDEF' * 2:
+        return None  # The fixed private sample is not rendered yet; never accept missing colors.
+    assert all('color' in dict(style) for _character, style in parsed.cells[:16])
+    assert all('background-color:' in dict(style).get('style', '') for _character, style in parsed.cells[16:])
+    background = vte.get_color_background_for_draw()
+    return {'cells': parsed.cells,
+            'background': [background.red, background.green, background.blue, background.alpha]}
 
 
 def contrast_samples(app, colors, *, backdrop=False) -> list[dict]:

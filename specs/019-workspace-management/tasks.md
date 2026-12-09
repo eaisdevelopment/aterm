@@ -965,3 +965,21 @@ separate management failures or satisfying owner/human rows.
 Application code and prepared assets remain at the same 5653f32 runtime tree;
 this follow-up changes acceptance infrastructure only. The full original goal
 and its remaining independent/human/exact-publication gates remain open.
+
+## Packaged interface/color preservation checkpoint
+
+Hosted test/native-Wayland/launch CI is SUCCESS at
+aceeb795aef73bf001251a23328ddfc9ffffa56c. The application tree and prepared
+package remain unchanged at the 5653f32 runtime pin.
+
+Twelve final packaged native UI/D6 cases pass (six per display) with actual
+scales 1/2, light/dark/HighContrast, zoom/reset and active/inactive states.
+The stronger oracle compares all sixteen foreground and sixteen background
+ANSI sample cells plus the actual terminal background, before/after native
+menu actions and BACKDROP. VTE/viewer fonts, file bytes, original process births
+and zero reader input remain checked. Minimum measured UI contrast is 5.155:1.
+Methods, failed coordinate probes, the diagnosed synthetic submenu key-serial
+race, result paths/hashes and physical/owner limits are recorded in
+specs/020-interface-readability/tasks.md. This is acceptance-tooling work only;
+it does not diagnose the two retained management failures or satisfy unperformed
+baseline/human/publication gates.

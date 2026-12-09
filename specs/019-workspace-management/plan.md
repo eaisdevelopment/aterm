@@ -334,3 +334,13 @@ outside the temporary fixture so future failures remain inspectable. Offline apt
 removal may unregister a package completely; reinstall before exercising purge,
 retaining all package-path and user-data preservation assertions. No credential,
 provider account, host profile or host package operation is involved.
+
+Packaged UI follow-up grounding: no knowledge vault is configured. Reread full
+019/020 requirements, operations/test containment runbooks and the native UI
+probe; reused unchanged chrome/font ownership code. Configuration/credentials
+are N/A beyond explicit private test roots. Preserve all 32 actual ANSI samples,
+font/byte/process/input assertions and deadlines. VTE 0.76 HTML export uses
+absolute buffer rows; locate the fixed silent reader sample from its cursor,
+not a guessed viewport origin. Native submenu input holds its triggering key
+until the popup paints, preserving Weston 13's grab serial. Failed diagnostics
+remain separate from final native matrix receipts in the task records.
