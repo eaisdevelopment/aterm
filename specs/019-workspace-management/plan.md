@@ -80,3 +80,66 @@ project-label click/double-click behavior. Do not use automatic TreeStore row
 reordering: persistence must succeed before the navigator is rebuilt. Keep
 within-group validation in the model/controller, with Move Up/Down as keyboard
 alternatives. Header mode choices and boundary sensitivity remain to implement.
+
+WM-07/08 implementation grounding (9 December): no configured knowledge vault.
+Read full 019, saved-sets 002 and ownership 010; reuse configuration validation,
+the existing atomic writer and workspace tab-reference shape. No credentials,
+live profile or terminal content is needed. Freeze allowlisted metadata as
+immutable bytes before submitting background writes. A versioned document holds
+configuration metadata, selected project and file/terminal references only;
+unknown fields/versions and references outside the document are refused.
+Decoding is inert: it must not be used as ownership/adoption authority.
+
+Recovery storage lives beside config.json in an owned mode-0700 recovery
+directory. Individual snapshots are mode 0600, bounded to 10 MiB. A single
+WorkspaceHistory instance receives increasing UI-thread sequence numbers; its
+serialized writes reject late lower sequences. Keep the latest thirty distinct
+valid states, treating a return to an older state as a new latest point. Preserve
+corrupt/unknown files and report their names; never prune before a replacement
+is durable. Pinned directories and no-follow regular-file reads keep operations
+within that selected history directory. Cap directory scans at 256 entries and
+report overflow without deleting unknown files. Clock rollback must not reorder
+accepted snapshots. A post-publication cleanup failure cannot make older work
+current again.
+
+Remaining integration: start the controller only in the application activation
+lifecycle; freeze each accepted structural/tab change and serialize one writer
+through the existing file pool. Await startup inspection before snapshotting
+the initial workspace. Offer Restore latest / Start fresh for valid prior state;
+Fresh retains ownership/history and preserves running processes. External Load
+must resolve dirty buffers and filter unverified ownership through the existing
+load transaction before durable replacement, reset and reconciliation. Native
+Save/Load choosers, explicit overwrite decisions and truthful paths remain part
+of WM-08. No startup flow or chooser is implemented by the storage checkpoint.
+
+WM-07 activation wiring: construction remains inert. Activation inspects history
+on the file pool, offers recovery before any terminal reconciliation, and only
+then enables accepted-state capture. Successful configuration writes and
+workspace tab changes freeze allowlisted metadata immediately on GTK. A single
+in-flight worker drains at most thirty pending distinct states; ordinary Quit
+flushes accepted work before destroying the window. Failed backup writes show
+a retryable notice without rolling back an already accepted configuration write.
+Window destruction invalidates late completions; closing during startup discovery
+cannot install or persist a late candidate.
+
+Restore Latest and Start Fresh use the existing ownership filter/retention rules;
+outside ownership supplied by a snapshot never grants ownership. Fresh refuses
+capacity overflow and preserves the current configuration on failure. Cancel
+leaves configuration/history unchanged. A canonical configuration may be newer
+than its completed backup after a crash. If their metadata differs, also offer
+Keep Saved Workspace, defaulting to that preservation choice. It retains the
+canonical configuration and only matching saved tab references. Restore Latest
+remains an explicit choice. No date comparison is used as ownership or ordering
+authority. This addition prevents recovery from silently replacing newer saved
+groups/projects with an older snapshot.
+
+WM-08 next integration reuses this document/ownership path. Native Save Session
+As / Load Session choosers start in the home folder, then may retain the chosen
+folder for the app lifetime. Freeze metadata before export work; require explicit
+replacement confirmation and revalidate the destination before atomic publication.
+New-file publication must refuse a racing collision. A loaded external document
+must never enable automatic terminal input: carry currently owned terminals'
+activity/driver choices and default new/unverified entries to disabled. Keep the
+dirty-viewer and generation/lifecycle checks before replacing visible state;
+persist before reset/attach and continue automatic backup capture. Existing app
+configuration/ownership remains the authority, not session-file names or records.

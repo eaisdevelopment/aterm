@@ -56,12 +56,13 @@ def wait_for_attach(app: subprocess.Popen, log: Path, tmux: list[str], name: str
 
 def launch(
     root: Path, phase: str, tmux: list[str], name: str, *, crash: bool = False,
+    recover_workspace: bool = False,
 ) -> int:
     log = root / f"{phase}.log"
     launcher = Path(__file__).with_name("gui_launcher.py")
     with log.open("wb") as output:
         app = subprocess.Popen(
-            [sys.executable, str(launcher), "--smoke"],
+            [sys.executable, str(launcher), "--smoke", *(["--recover-workspace"] if recover_workspace else [])],
             stdout=output, stderr=subprocess.STDOUT,
         )
     try:
@@ -105,7 +106,7 @@ def smoke(root: Path) -> None:
         first = launch(root, "initial", tmux, name, crash=True)
         if tmux_output(pane_query) != original:
             raise RuntimeError("the seeded server or pane changed after GUI SIGKILL")
-        second = launch(root, "relaunch", tmux, name)
+        second = launch(root, "relaunch", tmux, name, recover_workspace=True)
         if first == second or tmux_output(pane_query) != original:
             raise RuntimeError("the relaunched GUI did not reattach to the same live pane")
         print(f"Mapped and attached twice; GUI SIGKILL preserved server, pane and PID: {original}")

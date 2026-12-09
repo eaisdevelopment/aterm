@@ -63,6 +63,11 @@ def _wait_for_file_work(
     work: BackgroundWork, action: Callable[[], _Result]
 ) -> _Result:
     """Keep GTK responsive while the startup sequence waits for file work."""
+    return wait_for_startup_work(work.submit_file, action)
+
+
+def wait_for_startup_work(submit: Callable, action: Callable[[], _Result]) -> _Result:
+    """Wait on the chosen existing worker without blocking GTK's main context."""
     loop = GLib.MainLoop()
     result: list[Future] = []
 
@@ -71,7 +76,7 @@ def _wait_for_file_work(
         loop.quit()
         return GLib.SOURCE_REMOVE
 
-    work.submit_file(action, finished)
+    submit(action, finished)
     loop.run()
     return result[0].result()
 

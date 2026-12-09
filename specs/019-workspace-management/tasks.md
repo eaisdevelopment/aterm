@@ -8,8 +8,8 @@
 | WM-04 D25 indicators | Implemented; integrated/native acceptance pending | Each tab uses its own ActivityStatus color; explicit neutral reset and unchanged attachment text. |
 | WM-05 D26 process sorting | Implemented; integrated/native acceptance pending | Ascending-first/reverse column clicks; stable numeric sorting before display limit; unknown CPU last. |
 | WM-06 D27/28 ordering | Implemented; native gestures and full regression pending | Explicit heading modes, schema-v5 persistence, within-group handle drags and boundary-aware menu moves. |
-| WM-07 D30 recovery | Not implemented | Atomic retained snapshots and startup flow |
-| WM-08 D31 session files | Not implemented | File chooser export/import and ownership |
+| WM-07 D30 recovery | Implemented; native milestone verified, final integrated release acceptance open | Accepted configuration/tab capture, serialized bounded snapshots, startup Restore/Fresh/Cancel and preservation of newer canonical configuration. |
+| WM-08 D31 session files | Metadata reader implemented; Save/Load UI unfinished | Strict bounded document format. Choosers, atomic chosen-path writes and ownership transaction remain. |
 | WM-09 D32 event names | Implemented; integrated/native acceptance pending | Structured bounded events, observed labels retained, truthful detection wording and explicit raw-ID diagnostics. |
 | WM-10 D6 UI text sizing | Implemented; native acceptance in progress | View → Interface Text Size, persisted desktop-relative choices, font-aware process columns and scrolling. Preserve VTE/viewer content fonts. |
 | WM-11 D7 Debian distribution | Not implemented | Exact tested artifact and publication decision |
@@ -221,3 +221,111 @@ Re-run the complete candidate on both displays at the original task limit.
 - Source and new native probe pass pyflakes and whitespace checks. Full D29,
   D30/D31, D7, other feature-specific acceptance and final integrated review
   remain unfinished. This checkpoint is not a release or goal completion.
+
+## Workspace recovery storage checkpoint (9 December)
+
+New workspace_document and workspace_backups modules implement WM-07/08's
+metadata foundation without changing the running app. Full grounding is in the
+plan. Documents freeze model fields and tab references as immutable bytes before
+worker submission. UTF-8/JSON/schema/duplicate/unknown-field/ref validation and
+the 10-MiB cap apply to chosen-file reads. A FIFO cannot block the reader. Regular
+short reads are assembled; files changed during reading are refused.
+
+Recovery keeps thirty distinct valid snapshots, makes revisiting an old state
+latest, and rejects late lower-sequence work within the single history writer.
+Failed publication preserves all prior points. Corrupt, unsupported and linked
+points are preserved/reported, with no traversal. A new snapshot never replaces
+an unknown same-name file; retention revalidates a point before removal. A failed
+retention pass cannot let an older request replace a newer durable state.
+
+Focused X11 document/history/workspace/invariant checks: **67 passed, zero
+skips**, exit 0. Initial pure storage replay: 27 passed; final expanded pure
+replay: 31 passed, followed by the additional collision case in the 67-test run.
+A mistakenly named test-file argument caused a no-tests collection failure;
+that receipt remains workspace-history-final.log, not a pass. Final component
+receipt: /home/dev/temp/aterm-backlog-delivery-2026-12-08/workspace-history-x11-final.log.
+Pyflakes and whitespace checks pass. Neither new module is mapped to spec 010;
+ownership integration will require its mapped-file review when implemented.
+
+Automatic capture, activation/shutdown ordering, the startup restore/fresh
+choice, Save/Load choosers, dirty-buffer/ownership transactions and real native
+acceptance remain unfinished. Full integrated regression remains required.
+This storage checkpoint is not delivery of D30 or D31 and does not complete the
+full owner goal.
+
+## Automatic capture and startup recovery milestone (9 December)
+
+- App activation inspects backups before reconciliation/attachment. First startup
+  preserves legacy open-file references. Successful metadata writes and accepted
+  file-tab changes trigger immutable snapshots. Failed configuration writes
+  produce no accepted backup. The existing file pool drains one history write
+  at a time with a bounded pending queue. Normal Quit waits for accepted writes;
+  abrupt destruction leaves the last complete recovery point.
+- Restore Latest / Start Fresh / Cancel are real startup choices. Fresh retains
+  all live/unverified ownership and prior history, refuses the 256-record capacity
+  overflow, and continues tracking the new workspace. An explicitly offered
+  Keep Saved Workspace preserves canonical metadata that differs from the last
+  completed backup. Late results after window destruction cannot persist or
+  install a workspace. Snapshot records do not authorize adoption of live sessions.
+- Component replay: 129 passed/one skipped because the native keyboard fixture
+  was absent. The initial timeout was a restart test waiting for the new modal;
+  tests now explicitly choose recovery. A test importing a seventh whole app
+  module triggered the existing six-module invariant; moved its wiring scenario
+  into the established app-shell module rather than weakening the invariant.
+- The initial full display suites each passed 1,731 and failed one ownership
+  cleanup test. Its disk-failure injection still addressed the old local writer;
+  the app now supplies the shared accepted-write hook. Retargeted the injection
+  to the actual app writer, preserving every record/byte/retry assertion. Focused
+  failure replay: 37 passed; final late-callback/failure replay: 25 passed.
+- Final full source replays: **1,733 passed, zero skips on X11 and native Wayland**,
+  exit 0. Native Wayland also passes all nine historical/current schema cases.
+  Existing pinned image only, original finite memory/task/CPU bounds, no build,
+  pull, owner-container or live-profile changes. Receipts under
+  /home/dev/temp/aterm-backlog-delivery-2026-12-08/:
+  x11-recovery-final.log/xml and wayland-recovery-final.log.
+- Real native input on both displays covers five separate GUI lifetimes:
+  automatic capture without manual Save, abrupt GUI teardown, Restore Latest,
+  Keep Saved Workspace when canonical metadata is newer, Start Fresh with
+  continued capture, and Cancel without changing config/history. All three
+  private reader panes keep exact identity and receive zero bytes throughout.
+  No attachment clients exist before a startup choice. The absent fourth
+  terminal stays Ended and is never recreated. Each display passes 58 assertions.
+  Receipts: recovery-native-x11-guarded.log, recovery-native-wayland-guarded.log
+  and recovery-native/*.json in that directory. GTK response helpers in the
+  schema/component tests are not represented as native input evidence.
+- Spec-010 map: retained all 58 entries and 26 exclusions, updating moved numeric
+  excerpts. An attachment-failure abstention exposed a fragment missing the full
+  final reconciliation branch. Narrowed wiring and paired the complete finish
+  method; no spec requirement was removed. Final affected scope: 45 checked,
+  zero DRIFT, 38 review, seven ok, zero unverifiable, complete. Reviewed all 18
+  higher-risk groups/20 claims, skimmed remaining review claims and spot-checked
+  two ok claims against load/persist/reset/reconcile/ownership/generation paths.
+  No confirmed ownership divergence. Receipt: spec010-recovery-wiring-final.json.
+- Production package/new controller and native probes pass pyflakes; whitespace
+  check passes. D31 choosers/writes/load installation, complete D29 controls,
+  D7 artifacts and the other goal's final integrated release gates remain open.
+  No main merge, installation or publication is claimed by this milestone.
+
+Hosted launch follow-up: candidate 2e481c passed the local full display suites
+but the launch job in run 48201291478 failed because the old smoke launcher
+reported the now-expected Recover last workspace dialog as an error. Retrieved
+the exact job log (ci-launch-recovery-job.log). The launcher now requires an
+explicit --recover-workspace opt-in on the relaunch phase, chooses that one
+known dialog once, and still refuses every other/unexpected dialog. The first
+launch retains its no-dialog assertion. A mapped window is reported only when
+it is sensitive, after the startup choice. Server/pane/PID equality and two
+distinct attachment clients remain required. The guarded local replay passed,
+exit 0, preserving all three identities across SIGKILL; recovery-launch-smoke.log.
+The new helper is component/smoke input control, not native keyboard evidence.
+Hosted checks on the follow-up head remain required.
+
+The same run's two suite jobs collected all tests but errored on fourteen
+recovery cases: the helper named `setup` was interpreted as a legacy module
+setup hook. A preserved copy of the committed test module reproduced all
+fourteen errors with distro pytest 7.4.4; recovery-legacy-pytest-before.log.
+Renaming only that helper and its calls leaves every test and assertion in
+place. Recovery plus acceptance-isolation checks then passed: 35 tests, zero
+skips, exit 0, recovery-legacy-pytest.log. This distro package was downloaded
+and extracted into the private evidence directory, not installed on the host.
+Pyflakes and diff checks pass for the follow-up. Hosted checks remain open
+until the new exact head completes.

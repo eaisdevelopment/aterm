@@ -83,6 +83,7 @@ from aterm.workspace import Workspace  # noqa: E402
 from aterm.workspace_state import (  # noqa: E402
     TabOrder, WorkspaceTabs, load_workspace_tabs, save_workspace_tabs, workspace_tabs_path,
 )
+from aterm.workspace_recovery import WorkspaceRecovery  # noqa: E402
 
 APP_ID = "io.github.aterm.Aterm"
 WINDOW_TITLE = "ATerm"
@@ -122,6 +123,7 @@ class AtermApplication(Gtk.Application):
         self.workspace = Workspace(
             on_add_project=lambda: self.on_add_project(),
             on_tab_order_changed=self._on_tab_order_changed,
+            on_metadata_changed=lambda: self.workspace_recovery.capture(),
             on_tab_reveal=lambda: self.all_terminals.close(restore_focus=False),
         )
         self.all_terminals = AllTerminals(
@@ -144,7 +146,7 @@ class AtermApplication(Gtk.Application):
         )
         self.marks = MarksController(
             self._store, self.workspace, self.navigator,
-            persist=lambda state: save_config(self.config_path, state),
+            persist=self._persist_configuration,
             window=lambda: self.window,
             closing=lambda: self._closing,
             refresh_overview=self.overview.refresh,
@@ -163,7 +165,7 @@ class AtermApplication(Gtk.Application):
             self._store,
             self.workspace,
             self.viewers,
-            persist=lambda state: save_config(self.config_path, state),
+            persist=self._persist_configuration,
             window=lambda: self.window,
             closing=lambda: self._closing,
             submit=self.work.submit_file,
@@ -192,7 +194,7 @@ class AtermApplication(Gtk.Application):
         self.terminal_creation = TerminalCreation(
             self._store,
             self.sessions,
-            persist=lambda state: save_config(self.config_path, state),
+            persist=self._persist_configuration,
             tmux_path=lambda: self.tmux_path,
             submit=lambda *args: self.work.submit_session(*args),
             closing=lambda: self._closing,
@@ -207,7 +209,7 @@ class AtermApplication(Gtk.Application):
         self.terminal_close = TerminalClose(
             self._store,
             self.workspace,
-            persist=lambda state: save_config(self.config_path, state),
+            persist=self._persist_configuration,
             window=lambda: self.window,
             tmux_path=lambda: self.tmux_path,
             closing=lambda: self._closing,
@@ -219,7 +221,7 @@ class AtermApplication(Gtk.Application):
         self.bulk_session_close = BulkSessionClose(
             self._store,
             self.sessions,
-            persist=lambda state: save_config(self.config_path, state),
+            persist=self._persist_configuration,
             window=lambda: self.window,
             tmux_path=lambda: self.tmux_path,
             creation_busy=lambda: self.terminal_creation.busy,
@@ -242,6 +244,7 @@ class AtermApplication(Gtk.Application):
             begin=self._begin_lifecycle,
             attach=lambda project, terminal: self.attachment.attach(project, terminal),
             add_project=lambda: self.on_add_project(),
+            persist=self._persist_configuration,
         )
         self.reconciliation = SessionReconciliation(
             self._store,
@@ -271,6 +274,7 @@ class AtermApplication(Gtk.Application):
             submit=lambda *args: self.work.submit_session(*args),
             tmux_path=lambda: self.tmux_path,
             install_layout=self._install_saved_layout,
+            persist=self._persist_configuration,
         )
         self.file_tree = FileTree(
             self.viewers.open_file, submit=self.work.file_runner.submit_callable
@@ -292,7 +296,7 @@ class AtermApplication(Gtk.Application):
         )
         self.right_panel: Gtk.Paned | None = None
         self.supervisor = SupervisorPanel(
-            self._store, lambda state: save_config(self.config_path, state),
+            self._store, self._persist_configuration,
             self.work.submit_session, lambda: self.tmux_path, lambda: self._closing,
             history_submit=self.runner.submit,
         )
@@ -301,6 +305,29 @@ class AtermApplication(Gtk.Application):
             self.navigator.set_resource_badges,
         )
         self.management_window = None
+        self._backup_bar = None
+        self.workspace_recovery = WorkspaceRecovery(
+            self._store, config_path=lambda: self.config_path,
+            state_tabs=self._snapshot_workspace_tabs, window=lambda: self.window,
+            submit_file=self.work.submit_file, submit_session=self.work.submit_session,
+            tmux_path=lambda: self.tmux_path, notice=self._workspace_backup_notice,
+        )
+
+    def _persist_configuration(self, state: AppState) -> None:
+        """Notify backup storage only after the configuration write succeeds."""
+        save_config(self.config_path, state)
+        self.workspace_recovery.capture(state)
+
+    def _workspace_backup_notice(self, detail: str | None) -> None:
+        if detail is None:
+            if self._backup_bar is not None and self.info_bar is self._backup_bar:
+                self.info_bar.destroy()
+                self.info_bar = None
+            self._backup_bar = None
+        elif self.window is not None and not self._closing:
+            self.show_info_bar(f"Automatic workspace backup failed: {detail}",
+                               on_retry=lambda: self.workspace_recovery.capture(force=True))
+            self._backup_bar = self.info_bar
 
     def show_management(self) -> None:
         """Open management on demand; startup never enumerates extra sessions."""
@@ -378,6 +405,16 @@ class AtermApplication(Gtk.Application):
             self.window.connect("destroy", self._on_window_destroyed)
             WindowGeometryTracker(self.window, self.config_path)
             self.interface_text.start()
+            self.window.show_all()
+            self.window.set_sensitive(False)
+            document = self.workspace_recovery.prepare_startup()
+            if document is None or self.window is None:
+                if self.window is not None:
+                    self.window.destroy()
+                self.quit()
+                return
+            self.state = document.layout
+            self.window.set_sensitive(True)
             self.navigator.load(self.state)
             self.activity.refresh()
             self.reconciliation.start()
@@ -385,7 +422,8 @@ class AtermApplication(Gtk.Application):
             GLib.idle_add(self.resources.start)
             GLib.idle_add(self.supervisor.restore)
             self._start_telemetry_registration()
-            self._restore_open_files()
+            self._restore_open_files(document.tabs)
+            self.workspace_recovery.start()
             GLib.idle_add(self.updates.start)
         self.window.present()
 
@@ -407,9 +445,10 @@ class AtermApplication(Gtk.Application):
 
         self._telemetry_heartbeat = GLib.timeout_add_seconds(5, heartbeat)
 
-    def _restore_open_files(self) -> None:
+    def _restore_open_files(self, saved: WorkspaceTabs | None = None) -> None:
         self._workspace_started = True
-        saved = load_workspace_tabs(workspace_tabs_path(self.config_path))
+        if saved is None:
+            saved = load_workspace_tabs(workspace_tabs_path(self.config_path))
         for project in iter_projects(self.state):
             order = saved.get(project.id, [])
             if not order:
@@ -479,6 +518,7 @@ class AtermApplication(Gtk.Application):
     def _close_with_workspace_snapshot(self) -> None:
         if self.window is None or self._closing:
             return
+        self.workspace_recovery.capture()
         self._closing = True
         if not self._workspace_started:
             self._destroy_for_quit()
@@ -499,8 +539,15 @@ class AtermApplication(Gtk.Application):
                     self._closing = False
                     self.window.set_sensitive(True)
                     return GLib.SOURCE_REMOVE
-            self._destroy_for_quit()
+            self.workspace_recovery.flush(self._finish_workspace_backup_close)
         return GLib.SOURCE_REMOVE
+
+    def _finish_workspace_backup_close(self, error: str | None) -> None:
+        if self.window is None:
+            return
+        if error is not None:
+            dialogs.show_error(self.window, "Could not update the workspace backup", error)
+        self._destroy_for_quit()
 
     def _destroy_for_quit(self) -> None:
         if self.restart_target is not None:
@@ -521,6 +568,7 @@ class AtermApplication(Gtk.Application):
 
     def _on_window_destroyed(self, *_args) -> None:
         self._closing = True
+        self.workspace_recovery.close()
         self.resources.close()
         self.supervisor.close()
         self.updates.close()
@@ -612,6 +660,7 @@ class AtermApplication(Gtk.Application):
         # Showing a project leaves the grid on its own: the workspace restores
         # the terminals it was holding (UX-01).
         self.state.selected_project_id = project_id
+        self.workspace_recovery.capture()
         self.overview.refresh()
         self._sync_add_terminal_button()
         if self.refresh_files_button is not None:
@@ -881,6 +930,7 @@ class AtermApplication(Gtk.Application):
                 self.workspace.enter_grid(grid_group)
                 self.overview.refresh()
                 self.activity.refresh()
+                self.workspace_recovery.capture()
                 return
             self.workspace.exit_grid()
         target = (
@@ -897,6 +947,7 @@ class AtermApplication(Gtk.Application):
             self.overview.refresh()
         self._sync_add_terminal_button()
         self.activity.refresh()
+        self.workspace_recovery.capture()
 
     def _prompt_rename_group(self, group_id: str) -> None:
         group = find_group(self.state, group_id)

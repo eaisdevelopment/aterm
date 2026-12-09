@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 from aterm import dialogs
 from aterm.config import ConfigError, save_config
 from aterm.model import (
+    AppState,
     ID_PATTERN,
     SESSION_PATTERN,
     SESSION_PREFIX,
@@ -52,6 +53,7 @@ class RecoveryController:
         begin: Callable[[str], bool],
         attach: Callable[[Project, Terminal], None],
         add_project: Callable[[], None],
+        persist: Callable[[AppState], None] | None = None,
     ) -> None:
         self._store = store
         self._workspace = workspace
@@ -64,6 +66,7 @@ class RecoveryController:
         self._begin = begin
         self._attach = attach
         self._add_project = add_project
+        self._persist = persist or (lambda state: save_config(self._config_path(), state))
         self._dialog: RecoveryDialog | None = None
 
     def show(self) -> None:
@@ -282,7 +285,7 @@ class RecoveryController:
         if len(retained) == len(self._store.layout.outside_layout):
             return
         try:
-            save_config(self._config_path(), replace(self._store.layout, outside_layout=retained))
+            self._persist(replace(self._store.layout, outside_layout=retained))
         except ConfigError:
             # The next verified discovery can retry this cleanup.
             return

@@ -41,17 +41,32 @@ if not app.register(None) or app.get_is_remote():
 def check_smoke():
     for dialog in Gtk.Window.list_toplevels():
         if isinstance(dialog, Gtk.Dialog) and dialog.get_mapped():
+            if (check_smoke.allow_recovery and not check_smoke.recovered
+                    and isinstance(dialog, Gtk.MessageDialog)
+                    and dialog.get_title() == "Recover last workspace?"):
+                check_smoke.recovered = True
+                response = (Gtk.ResponseType.APPLY if dialog.get_widget_for_response(Gtk.ResponseType.APPLY)
+                            is not None else Gtk.ResponseType.YES)
+                print("workspace recovery selected", flush=True)
+                dialog.response(response)
+                return GLib.SOURCE_CONTINUE
             print(f"ERROR: unexpected startup dialog: {dialog.get_title()}",
                   file=sys.stderr, flush=True)
             os._exit(1)
-    if app.window is not None and app.window.get_mapped() and not check_smoke.mapped:
+    if (app.window is not None and app.window.get_mapped() and app.window.get_sensitive()
+            and not check_smoke.mapped):
         print("window mapped", flush=True)
         check_smoke.mapped = True
     return GLib.SOURCE_CONTINUE
 
 
 check_smoke.mapped = False
-if sys.argv[1:] == ["--smoke"]:
+check_smoke.recovered = False
+check_smoke.allow_recovery = "--recover-workspace" in sys.argv[1:]
+if (any(arg not in {"--smoke", "--recover-workspace"} for arg in sys.argv[1:])
+        or (check_smoke.allow_recovery and "--smoke" not in sys.argv[1:])):
+    raise SystemExit("Use --smoke [--recover-workspace]")
+if "--smoke" in sys.argv[1:]:
     # Schedule before activation so it also sees dialogs with nested main loops.
     GLib.timeout_add(50, check_smoke)
 app.activate()
