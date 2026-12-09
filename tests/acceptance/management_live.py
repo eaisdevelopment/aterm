@@ -37,13 +37,58 @@ def main() -> None:
         from aterm.app import create_application
         from aterm.config import resolve_config_path, save_config
         from aterm.management import read_inventory
-        from aterm.model import AppState, Group, OutsideTerminal, Project, Terminal
+        from aterm.model import AppState, Group, OutsideTerminal, Project, Terminal, iter_projects
         from aterm.supervisor_state import SUPERVISOR_PROJECT
         from aterm.tmux_preferences import load_tmux_preferences
         from tests.waiting import iterate_gtk, wait_until
 
         checks, interactions, commands = [], [], []
+        trace, connected_vtes = [], set()
+        last_heartbeat = time.monotonic()
+        maximum_heartbeat_gap = 0.0
+
+        def record(kind, **detail):
+            trace.append({'kind': kind, 'time': time.monotonic(), **detail})
+            assert len(trace) <= 4096, 'Bounded fixture input trace exceeded'
+
+        def heartbeat():
+            nonlocal last_heartbeat, maximum_heartbeat_gap
+            now = time.monotonic()
+            gap = now - last_heartbeat
+            maximum_heartbeat_gap = max(maximum_heartbeat_gap, gap)
+            if gap > .2:
+                record('main-context-gap', seconds=gap)
+            last_heartbeat = now
+            return GLib.SOURCE_CONTINUE
+
+        heartbeat_source = GLib.timeout_add(50, heartbeat)
+
+        def observe_vtes():
+            if app is None:
+                return
+            for project in iter_projects(app.state):
+                for terminal in project.terminals:
+                    tab = app.workspace.tab_for(project.id, terminal.id)
+                    vte = getattr(tab, '_vte', None)
+                    if vte is None or vte in connected_vtes:
+                        continue
+                    connected_vtes.add(vte)
+                    name = terminal.session_name
+                    record('observe-vte', session=name, mapped=vte.get_mapped(),
+                           attached=tab._attached)
+                    vte.connect('commit', lambda _vte, text, _size, name=name:
+                                record('vte-commit', session=name,
+                                       data=text.encode('utf-8').hex()))
+                    def key_event(_vte, event, name=name):
+                        record('vte-key-event', session=name, event=int(event.type),
+                               key=Gdk.keyval_name(event.keyval), modifiers=int(event.state))
+                        return False
+                    vte.connect('key-press-event', key_event)
+                    vte.connect('key-release-event', key_event)
+
         def check(name, condition):
+            observe_vtes()
+            record('check', name=name, passed=bool(condition))
             assert condition, name
             checks.append(name)
         def until(predicate, timeout=8):
@@ -51,7 +96,10 @@ def main() -> None:
         def quiet():
             received = {path.name: path.read_bytes()[:128].hex() for path in root.glob('*.input') if path.stat().st_size}
             if received:
-                print(json.dumps({'unexpected_fixture_input': received, 'after': checks[-1:]}), flush=True)
+                print(json.dumps({'unexpected_fixture_input': received, 'after': checks[-1:],
+                                  'trace': trace, 'maximum_main_context_gap': maximum_heartbeat_gap,
+                                  'reader_trace': {path.name: path.read_text()
+                                                   for path in root.glob('*.input.trace')}}), flush=True)
             return not received
         def descendants(widget):
             yield widget
@@ -187,11 +235,14 @@ def main() -> None:
                     GLib.source_remove(source)
 
         actor = root / 'reader.py'
-        actor.write_text("import os,select,sys,time,tty\nfrom pathlib import Path\n"
+        actor.write_text("import json,os,select,sys,time,tty\nfrom pathlib import Path\n"
                          "tty.setraw(0)\nPath(sys.argv[2]).touch()\nend=time.monotonic()+240\n"
                          "while time.monotonic()<end:\n"
                          " if select.select([0],[],[],.1)[0]:\n"
-                         "  with open(sys.argv[1],'ab') as f:f.write(os.read(0,4096))\n")
+                         "  data=os.read(0,4096)\n"
+                         "  with open(sys.argv[1],'ab') as f:f.write(data)\n"
+                         "  with open(sys.argv[1]+'.trace','a') as f:\n"
+                         "   f.write(json.dumps({'time':time.monotonic(),'data':data.hex()})+'\\n')\n")
         app = None
         try:
             for name in (*SESSIONS, 'aterm_t_closeme', 'aterm_t_unowned'):
@@ -317,6 +368,12 @@ def main() -> None:
             (output / (backend + '.json')).write_text(json.dumps(report, indent=2))
             print(json.dumps({'display': backend, 'checks': len(checks), 'interactions': len(interactions), 'zero_input': quiet()}), flush=True)
         finally:
+            GLib.source_remove(heartbeat_source)
+            (output / 'input-trace.json').write_text(json.dumps({
+                'events': trace, 'maximum_main_context_gap': maximum_heartbeat_gap,
+                'reader_trace': {path.name: path.read_text()
+                                 for path in root.glob('*.input.trace')},
+            }, indent=2))
             if app is not None and app.window is not None:
                 app.window.destroy()
             tmux('kill-server', check=False)
