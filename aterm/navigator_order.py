@@ -6,7 +6,7 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, Gtk, Pango
+from gi.repository import Gdk, GLib, Gtk, Pango
 
 from aterm.navigator import COL_ID, KIND_PROJECT
 from aterm.ui_style import role, style_menu
@@ -25,6 +25,10 @@ class NavigatorOrdering:
         self._pressed = None
         self._source = None
         self._pending_drop = None
+        self._scroll_timer = None
+        self._scroll_direction = 0
+        self._scroll_context = None
+        self._scroll_point = None
         self.heading = Gtk.MenuButton()
         self.heading.set_relief(Gtk.ReliefStyle.NONE)
         child = self.heading.get_child()
@@ -61,7 +65,7 @@ class NavigatorOrdering:
         self.view.connect("motion-notify-event", self._motion)
         self.view.connect("drag-data-get", self._data_get)
         self.view.connect("drag-motion", self._drag_motion)
-        self.view.connect("drag-leave", lambda *_: self._clear_highlight())
+        self.view.connect("drag-leave", self._leave)
         self.view.connect("drag-drop", self._drop)
         self.view.connect("drag-data-received", self._received)
         self.view.connect("drag-end", lambda *_: self._clear_drag())
@@ -134,9 +138,11 @@ class NavigatorOrdering:
             selection.set(Gdk.Atom.intern(_TARGET, False), 8, self._source.encode("ascii"))
 
     def _destination(self, x: int, y: int):
-        found, path, position = self.view.get_dest_row_at_pos(x, y)
-        if not found or path is None or self._source is None or self._mode != "manual":
+        destination = self.view.get_dest_row_at_pos(x, y)
+        if destination is None or self._source is None or self._mode != "manual":
             return None
+        # PyGObject strips GTK's success boolean and returns (path, position).
+        path, position = destination
         kind, project_id = self.navigator.node_at_path(path)
         source = self.navigator._find_project_iter(self._source)
         target = self.navigator._find_project_iter(project_id)
@@ -155,6 +161,7 @@ class NavigatorOrdering:
     def _drag_motion(self, view, context, x, y, timestamp) -> bool:
         if not self._ours(context):
             return False
+        self._scroll_at(context, x, y)
         destination = self._destination(x, y)
         if destination is None:
             self._clear_highlight()
@@ -168,6 +175,7 @@ class NavigatorOrdering:
     def _drop(self, view, context, x, y, timestamp) -> bool:
         if not self._ours(context):
             return False
+        self._stop_scroll()
         destination = self._destination(x, y)
         if destination is None:
             Gtk.drag_finish(context, False, False, timestamp)
@@ -193,6 +201,44 @@ class NavigatorOrdering:
     def _clear_highlight(self) -> None:
         self.view.set_drag_dest_row(None, Gtk.TreeViewDropPosition.BEFORE)
 
+    def _scroll_at(self, context, x: int, y: int) -> None:
+        direction = -1 if y < 24 else 1 if y > self.view.get_allocated_height() - 24 else 0
+        if not direction:
+            self._stop_scroll()
+            return
+        self._scroll_direction = direction
+        self._scroll_context, self._scroll_point = context, (x, y)
+        if self._scroll_timer is None:
+            self._scroll_timer = GLib.timeout_add(75, self._scroll_tick)
+
+    def _scroll_tick(self) -> bool:
+        if self._source is None or self._scroll_point is None:
+            self._scroll_timer = None
+            return GLib.SOURCE_REMOVE
+        adjustment = self.view.get_vadjustment()
+        current = adjustment.get_value()
+        target = min(max(adjustment.get_lower(), current + self._scroll_direction
+                         * max(4, adjustment.get_step_increment())),
+                     max(adjustment.get_lower(), adjustment.get_upper() - adjustment.get_page_size()))
+        if target == current:
+            self._scroll_timer = None
+            return GLib.SOURCE_REMOVE
+        adjustment.set_value(target)
+        self._drag_motion(self.view, self._scroll_context, *self._scroll_point, Gdk.CURRENT_TIME)
+        return GLib.SOURCE_CONTINUE
+
+    def _stop_scroll(self) -> None:
+        if self._scroll_timer is not None:
+            GLib.source_remove(self._scroll_timer)
+            self._scroll_timer = None
+        self._scroll_context = self._scroll_point = None
+        self._scroll_direction = 0
+
+    def _leave(self, *_args) -> None:
+        self._stop_scroll()
+        self._clear_highlight()
+
     def _clear_drag(self) -> None:
+        self._stop_scroll()
         self._pressed = self._source = self._pending_drop = None
         self._clear_highlight()

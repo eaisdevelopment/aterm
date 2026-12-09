@@ -1000,7 +1000,13 @@ class AtermApplication(Gtk.Application):
                 "Rename Project",
                 lambda: self._prompt_rename_project(node_id),
             )
-            group = next(group for group in self.state.groups if project in group.projects)
+            group = None
+            for candidate_group in self.state.groups:
+                if any(candidate.id == node_id for candidate in candidate_group.projects):
+                    group = candidate_group
+                    break
+            if group is None:
+                return
             alphabetical = ("Choose Manual order from the Projects heading."
                             if self.state.project_order == "alphabetical" else None)
             add("Move Up", lambda: self.layout_editor.move_project(node_id, -1),

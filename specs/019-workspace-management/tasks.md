@@ -181,3 +181,40 @@ Re-run the complete candidate on both displays at the original task limit.
 - Native pointer/keyboard validation, long-list drag scrolling, startup/layout
   mode round trips and complete X11/Wayland regressions remain open. Existing
   historical schema checks must replay for v5. No app install or release.
+
+## Ordering native and regression follow-up (9 December)
+
+- Fixed the real PyGObject drop hit-test return shape, added bounded edge
+  scrolling during a held handle drag, and kept context-menu state lookup by
+  ID. The original model-capture invariant remains unchanged. The navigator's
+  column check now includes the manual-only handle and retains name/icon widths.
+- Real pointer/keyboard probes pass on X11 and native Wayland: alphabetical /
+  manual switching; retained manual order; within-group drags; cross-group drop
+  refusal; project and group Move Up/Down; a held drag to an initially offscreen
+  target; failed-write rollback. Four private reader panes retain their exact
+  identities and receive zero bytes, including after ordinary Quit.
+- Native probe corrections are explicit: await painted row allocations after
+  rebuild; wait for modal keyboard focus before Return; move continuously while
+  the Wayland drag-enter handshake establishes its seat grab. Earlier failed
+  runs remain retained, including the modal-focus timeout and the input failure.
+  Final logs: /home/dev/temp/aterm-backlog-delivery-2026-12-08/
+  ordering-native-x11-context-final.log and ordering-native-wayland-context-final.log.
+- Full bounded container runs pass **1,686 tests, zero skips on each display**.
+  Native Wayland also passes all nine schema upgrade/restart/rollback cases for
+  schema v5. Logs: x11-ordering-container.log and wayland-ordering-final.log under
+  the same evidence directory. X11 schema replay remains pending.
+- The earlier host X11 full run passed 1,685 tests and failed one existing
+  close-process uncertainty assertion. It is not a pass. A focused diagnostic
+  replay kept all four close assertions unchanged and passed; it did not
+  reproduce the uncertainty. Its cause remains unproven. The separate full
+  X11 container run passed at the original resource bounds. No safety check,
+  timeout or assertion was relaxed to obtain that result.
+- Updated the shifted View-menu excerpt in the spec-010 map. Validation resolves
+  all 58 entries and 26 exclusions, no truncation warnings. Nine affected app
+  claims: zero DRIFT, eight review, one ok, zero unverifiable. Reviewed all four
+  higher-risk groups, remaining lower-risk claims, load/persist/reset/reconcile
+  ordering, worker/generation guards and recovery attachment. No confirmed
+  ownership change. Receipt: spec010-ordering-app-final.json in that directory.
+- Source and new native probe pass pyflakes and whitespace checks. Full D29,
+  D30/D31, D7, other feature-specific acceptance and final integrated review
+  remain unfinished. This checkpoint is not a release or goal completion.

@@ -92,3 +92,29 @@ def test_pressing_an_inactive_project_drag_handle_does_not_select_it(tmp_path):
     finally:
         window.destroy()
         workspace.destroy()
+
+
+def test_real_drop_hit_testing_accepts_only_same_group_project_rows(tmp_path):
+    layout, nav, _editor, window, _path, _selected, workspace = create(tmp_path)
+    try:
+        nav.ordering.items['manual'].activate()
+        window.show_all()
+        nav.view.expand_all()
+        painted = []
+        clock = nav.view.get_frame_clock()
+        signal = clock.connect('after-paint', lambda *_: painted.append(True))
+        nav.view.queue_draw()
+        assert wait_until(lambda: bool(painted), iterate=iterate_gtk)
+        clock.disconnect(signal)
+        nav.ordering._source = 'p_z'
+        def position(project_id):
+            row = nav._find_project_iter(project_id)
+            area = nav.view.get_cell_area(nav.store.get_path(row), nav.ordering.column)
+            return nav.view.convert_bin_window_to_widget_coords(area.x + area.width // 2, area.y + 2)
+        target = nav.ordering._destination(*position('p_b'))
+        assert target is not None and target[1:] == ('p_b', True)
+        assert nav.ordering._destination(*position('p_c')) is None
+        assert [p.id for p in layout.groups[0].projects] == ['p_z', 'p_a', 'p_b']
+    finally:
+        window.destroy()
+        workspace.destroy()
