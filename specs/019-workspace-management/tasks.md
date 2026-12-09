@@ -305,3 +305,27 @@ full owner goal.
   check passes. D31 choosers/writes/load installation, complete D29 controls,
   D7 artifacts and the other goal's final integrated release gates remain open.
   No main merge, installation or publication is claimed by this milestone.
+
+Hosted launch follow-up: candidate 2e481c passed the local full display suites
+but the launch job in run 48201291478 failed because the old smoke launcher
+reported the now-expected Recover last workspace dialog as an error. Retrieved
+the exact job log (ci-launch-recovery-job.log). The launcher now requires an
+explicit --recover-workspace opt-in on the relaunch phase, chooses that one
+known dialog once, and still refuses every other/unexpected dialog. The first
+launch retains its no-dialog assertion. A mapped window is reported only when
+it is sensitive, after the startup choice. Server/pane/PID equality and two
+distinct attachment clients remain required. The guarded local replay passed,
+exit 0, preserving all three identities across SIGKILL; recovery-launch-smoke.log.
+The new helper is component/smoke input control, not native keyboard evidence.
+Hosted checks on the follow-up head remain required.
+
+The same run's two suite jobs collected all tests but errored on fourteen
+recovery cases: the helper named `setup` was interpreted as a legacy module
+setup hook. A preserved copy of the committed test module reproduced all
+fourteen errors with distro pytest 7.4.4; recovery-legacy-pytest-before.log.
+Renaming only that helper and its calls leaves every test and assertion in
+place. Recovery plus acceptance-isolation checks then passed: 35 tests, zero
+skips, exit 0, recovery-legacy-pytest.log. This distro package was downloaded
+and extracted into the private evidence directory, not installed on the host.
+Pyflakes and diff checks pass for the follow-up. Hosted checks remain open
+until the new exact head completes.

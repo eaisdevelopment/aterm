@@ -33,7 +33,7 @@ class Worker:
         done(future, *args)
 
 
-def setup(tmp_path):
+def make_recovery_fixture(tmp_path):
     state = AppState([Group('g_one', 'Work', [Project('p_one', 'Project', str(tmp_path), [
         Terminal('t_one', 'First'),
     ])])], selected_project_id='p_one')
@@ -49,7 +49,7 @@ def setup(tmp_path):
 
 
 def test_construction_is_inert_and_captures_freeze_before_worker_execution(tmp_path):
-    state, _store, controller, worker, _notices, path, _tabs = setup(tmp_path)
+    state, _store, controller, worker, _notices, path, _tabs = make_recovery_fixture(tmp_path)
     controller.capture()
     assert not worker.jobs and not path.with_name('recovery').exists()
     controller.start()
@@ -68,7 +68,7 @@ def test_construction_is_inert_and_captures_freeze_before_worker_execution(tmp_p
 
 
 def test_history_queue_keeps_latest_thirty_pending_distinct_states(tmp_path):
-    state, _store, controller, worker, _notices, path, _tabs = setup(tmp_path)
+    state, _store, controller, worker, _notices, path, _tabs = make_recovery_fixture(tmp_path)
     controller.start()
     for index in range(1, 51):
         state.groups[0].rename(str(index))
@@ -82,7 +82,7 @@ def test_history_queue_keeps_latest_thirty_pending_distinct_states(tmp_path):
 
 
 def test_failed_backup_reports_once_and_retry_can_clear_the_failure(tmp_path, monkeypatch):
-    _state, _store, controller, worker, notices, _path, _tabs = setup(tmp_path)
+    _state, _store, controller, worker, notices, _path, _tabs = make_recovery_fixture(tmp_path)
     controller.start()
     record = controller._history.record
     def fail(*_args):
@@ -100,7 +100,7 @@ def test_failed_backup_reports_once_and_retry_can_clear_the_failure(tmp_path, mo
 
 
 def test_closed_controller_ignores_late_completion_and_drops_pending_snapshots(tmp_path):
-    state, _store, controller, worker, notices, _path, _tabs = setup(tmp_path)
+    state, _store, controller, worker, notices, _path, _tabs = make_recovery_fixture(tmp_path)
     controller.start()
     state.groups[0].rename('Pending')
     controller.capture()
@@ -111,7 +111,7 @@ def test_closed_controller_ignores_late_completion_and_drops_pending_snapshots(t
 
 
 def test_retention_cleanup_keeps_current_file_tabs_when_given_a_replaced_layout(tmp_path):
-    state, _store, controller, worker, _notices, path, tabs = setup(tmp_path)
+    state, _store, controller, worker, _notices, path, tabs = make_recovery_fixture(tmp_path)
     state.outside_layout.append(OutsideTerminal(Terminal('t_old', 'Old'), 'p_old', 'Old'))
     controller.start()
     worker.finish()
@@ -123,7 +123,7 @@ def test_retention_cleanup_keeps_current_file_tabs_when_given_a_replaced_layout(
 
 @pytest.mark.parametrize('choice', ['restore', 'fresh', 'current', None])
 def test_startup_choice_preserves_history_and_omitted_ownership(tmp_path, monkeypatch, choice):
-    state, store, controller, _worker, _notices, path, tabs = setup(tmp_path)
+    state, store, controller, _worker, _notices, path, tabs = make_recovery_fixture(tmp_path)
     history = WorkspaceHistory(path)
     original = history.record(1, snapshot_workspace(state, tabs))
     history_bytes = original.read_bytes()
@@ -153,7 +153,7 @@ def test_startup_choice_preserves_history_and_omitted_ownership(tmp_path, monkey
 
 
 def test_first_startup_uses_legacy_file_tabs_without_offering_recovery(tmp_path, monkeypatch):
-    state, _store, controller, worker, _notices, path, tabs = setup(tmp_path)
+    state, _store, controller, worker, _notices, path, tabs = make_recovery_fixture(tmp_path)
     save_workspace_tabs(workspace_tabs_path(path), tabs)
     monkeypatch.setattr(recovery, 'wait_for_startup_work', lambda _submit, work: work())
     result = controller.prepare_startup()
@@ -162,7 +162,7 @@ def test_first_startup_uses_legacy_file_tabs_without_offering_recovery(tmp_path,
 
 
 def test_failed_startup_persistence_keeps_current_config_and_allows_cancel(tmp_path, monkeypatch):
-    state, _store, controller, _worker, _notices, path, tabs = setup(tmp_path)
+    state, _store, controller, _worker, _notices, path, tabs = make_recovery_fixture(tmp_path)
     WorkspaceHistory(path).record(1, snapshot_workspace(state, tabs))
     before = path.read_bytes()
     answers, errors = iter(['fresh', None]), []
@@ -178,7 +178,7 @@ def test_failed_startup_persistence_keeps_current_config_and_allows_cancel(tmp_p
 
 
 def test_document_records_are_not_authority_to_adopt_live_or_unknown_sessions(tmp_path):
-    state, _store, _controller, _worker, _notices, _path, tabs = setup(tmp_path)
+    state, _store, _controller, _worker, _notices, _path, tabs = make_recovery_fixture(tmp_path)
     state.outside_layout.append(OutsideTerminal(Terminal('t_forged', 'Forged'), 'p_old', 'Old'))
     document = decode_workspace(snapshot_workspace(state, tabs))
     current = StateStore(AppState())
@@ -191,7 +191,7 @@ def test_document_records_are_not_authority_to_adopt_live_or_unknown_sessions(tm
 
 
 def test_start_fresh_refuses_to_drop_ownership_at_capacity(tmp_path, monkeypatch):
-    state, _store, controller, _worker, _notices, path, _tabs = setup(tmp_path)
+    state, _store, controller, _worker, _notices, path, _tabs = make_recovery_fixture(tmp_path)
     project = state.groups[0].projects[0]
     project.terminals[:] = [Terminal(f't_{index}', str(index)) for index in range(257)]
     save_config(path, state)
@@ -207,7 +207,7 @@ def test_start_fresh_refuses_to_drop_ownership_at_capacity(tmp_path, monkeypatch
 
 
 def test_closed_startup_cannot_apply_a_late_session_discovery(tmp_path, monkeypatch):
-    state, _store, controller, _worker, _notices, path, tabs = setup(tmp_path)
+    state, _store, controller, _worker, _notices, path, tabs = make_recovery_fixture(tmp_path)
     WorkspaceHistory(path).record(1, snapshot_workspace(state, tabs))
     before = path.read_bytes()
     monkeypatch.setattr(recovery, 'wait_for_startup_work', lambda _submit, work: work())
