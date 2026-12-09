@@ -54,7 +54,7 @@ def main() -> None:
     from aterm.model import AppState, Group, Project, Terminal
     from aterm.tmux import create_session_argv, kill_session_argv, resolve_tmux_path
     from aterm.watchcap import can_watch
-    from gi.repository import GLib, Gtk, Vte
+    from gi.repository import Gdk, GLib, Gtk, Vte
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--keys", required=True)
@@ -108,6 +108,30 @@ def main() -> None:
 
                 original_pane = pane_identity()
                 terminal_commits = []
+                input_trace = []
+                write_number = 0
+
+                def input_state(kind: str, **details) -> None:
+                    focus = window.get_focus()
+                    input_trace.append({
+                        "kind": kind, "write": write_number,
+                        "focus": type(focus).__name__ if focus is not None else None,
+                        "terminal_focused": focus is tab()._vte,
+                        "terminal_has_focus": tab()._vte.has_focus(),
+                        "terminal_mapped": tab()._vte.get_mapped(),
+                        "window_active": window.is_active(), **details,
+                    })
+
+                def input_event(_widget, event) -> bool:
+                    input_state(str(event.type), key=Gdk.keyval_name(event.keyval),
+                                modifiers=int(event.state))
+                    return False
+
+                window.connect("set-focus", lambda *_args: input_state("set-focus"))
+                window.connect("key-press-event", input_event)
+                window.connect("key-release-event", input_event)
+                tab()._vte.connect("key-press-event", input_event)
+                tab()._vte.connect("key-release-event", input_event)
                 tab()._vte.connect("commit", lambda _widget, text, _size:
                                    terminal_commits.append(list(text.encode("utf-8"))))
                 app.viewers.open_file(path)
@@ -130,10 +154,15 @@ def main() -> None:
                       and viewer.redo() and viewer.text() == "original\ns" and not viewer.is_dirty())
 
                 def write_in_pane() -> None:
+                    nonlocal write_number
+                    write_number += 1
+                    input_state("before-show-terminal")
                     check("fixture.show-terminal", app.workspace.show_terminal(project.id, terminal.id))
                     tab().grab_focus()
                     check("fixture.terminal-focused", until(lambda: window.get_focus() is tab()._vte))
+                    input_state("before-native-key")
                     key(window, "w", backend, keyboard)
+                    input_state("after-native-injector")
 
                 write_in_pane()
                 check("E3", until(lambda: viewer.text() == "from terminal\n" and not viewer.is_dirty()))
@@ -213,6 +242,7 @@ def main() -> None:
                       conflict_pending=viewer.conflict_pending,
                       terminal_focused=window.get_focus() is tab()._vte,
                       window_active=window.is_active(), terminal_commits=terminal_commits,
+                      input_trace=input_trace,
                       producer_input=list(target.with_suffix(".pty-input").read_bytes()))
                 check("append.live-monitor", appended)
                 check("append.tail-only", changes == [APPENDED_LINE] and not viewer.is_dirty())

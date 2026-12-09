@@ -64,11 +64,19 @@ class SupervisorPanel(Gtk.Box):
         self._closed = False
         self._tab: TerminalTab | None = None
         self.get_accessible().set_name("Supervisor terminal panel")
-        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        # Large chrome text must wrap these controls onto separate rows rather
+        # than force a minimum width beyond the compositor's allocation.
+        header = Gtk.FlowBox()
+        header.set_selection_mode(Gtk.SelectionMode.NONE)
+        header.set_min_children_per_line(1)
+        header.set_max_children_per_line(2)
+        header.set_column_spacing(4)
+        header.set_row_spacing(4)
         self.status = Gtk.Label(label="Supervisor", xalign=0)
         from aterm.ui_style import role
         role(self.status, "heading")
-        header.pack_start(self.status, True, True, 4)
+        self.status.set_line_wrap(True)
+        header.add(self.status)
         self.button = Gtk.Button(label="Start Supervisor")
         self.button.connect("clicked", lambda *_: self.start())
         self.button.set_tooltip_text("Open or reconnect the Supervisor shell. Nothing is typed automatically.")
@@ -76,7 +84,7 @@ class SupervisorPanel(Gtk.Box):
             "An ordinary shell independent of the selected project. Quit keeps it running. "
             "Close All Sessions applies to the current layout; type exit here to end Supervisor."
         )
-        header.pack_end(self.button, False, False, 0)
+        header.add(self.button)
         self.pack_start(header, False, False, 0)
         self.content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.placeholder = Gtk.Label(label=(
