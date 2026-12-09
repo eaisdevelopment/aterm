@@ -66,6 +66,7 @@ def main() -> None:
     args.output.mkdir(mode=0o700)
     os.chown(args.output, 1000, 1000)
     records, compositor, xserver = [], None, None
+    historical_original = None
     with tempfile.TemporaryDirectory(prefix='aterm-source-rollback-') as temporary:
         root = Path(temporary)
         os.chown(root, 1000, 1000)
@@ -90,9 +91,9 @@ def main() -> None:
         def tmux(*argv):
             return command(user('/usr/bin/tmux', '-N', '-L', 'aterm', *argv)).stdout.strip()
 
-        def identities():
+        def identities(names=('fixture', 'hidden')):
             answer = {}
-            for name in ('fixture', 'hidden'):
+            for name in names:
                 values = tmux('display-message', '-p', '-t', '=aterm_t_' + name + ':',
                               '#{pid}:#{session_id}:#{session_created}:#{pane_id}:#{pane_pid}').split(':')
                 assert len(values) == 5
@@ -102,6 +103,8 @@ def main() -> None:
 
         def preserved(phase):
             assert identities() == original, phase + ': process identity changed'
+            if historical_original is not None:
+                assert identities(historical_original) == historical_original, phase + ': historical actor panes changed'
             assert all((root / 'project' / (name + '.input')).read_bytes() == b''
                        for name in ('fixture', 'hidden')), phase + ': unexpected input'
             deadline = time.monotonic() + 5
@@ -232,6 +235,8 @@ def main() -> None:
                             historical.append({'actor': name, 'phase': phase, 'exit': result.returncode,
                                                'same_original_births': True, 'zero_input': True})
                     assert config.read_bytes() == upgraded and layout.read_bytes() == original_layout
+                    historical_original = identities(('workspace', 'workspace_other', 'active', 'inactive'))
+                    preserved('historical-rows-complete')
                     if args.backend == 'wayland':
                         command(user('xdotool', 'windowsize', private['AD_TEST_OUTER_WINDOW'], '1600', '1000',
                                      overrides={'DISPLAY': outer}))
@@ -259,6 +264,7 @@ def main() -> None:
                     'same_private_server': True, 'native_candidate_rename': True,
                     'normal_entrypoint_mapping': 'not covered by this supporting fixture',
                     'installed_new_row_coverage': historical or 'separate and not established here',
+                    'historical_actor_identities_through_rollback': historical_original,
                     'release_row_promoted': False}
                 (args.output / 'result.json').write_text(json.dumps(report, indent=2) + '\n')
                 print(json.dumps({'backend': args.backend, 'source_rollback': 'pass', 'phases': len(records)}), flush=True)
