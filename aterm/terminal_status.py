@@ -36,17 +36,32 @@ def apply_status(
     label, state: TerminalState, activity_colour: str = "",
     activity: str | None = None,
 ) -> None:
+    from aterm.ui_style import semantic_markup
+
+    if not hasattr(label, "_aterm_status"):
+        label.connect("style-updated", _refresh_status_style)
+    label._aterm_status = (state, activity_colour, activity)
     glyph, name, detail = _STATUS[state]
     style = label.get_style_context()
     for previous in TerminalState:
-        style.remove_class(f"terminal-{previous.name.lower()}")
-    style.add_class(f"terminal-{state.name.lower()}")
+        if previous != state:
+            style.remove_class(f"terminal-{previous.name.lower()}")
+    current_class = f"terminal-{state.name.lower()}"
+    if not style.has_class(current_class):
+        style.add_class(current_class)
     if activity_colour and state == TerminalState.ATTACHED:
-        label.set_markup(f'<span foreground="{escape(activity_colour, quote=True)}">'
-                         f'{glyph}</span> {name}')
+        markup = semantic_markup(label, f'<span foreground="{escape(activity_colour, quote=True)}">'
+                                 f'{glyph}</span> {name}')
     else:
-        label.set_text(f"{glyph} {name}")
+        markup = f"{glyph} {name}"
+    if label.get_label() != markup:
+        label.set_markup(markup)
     label.set_tooltip_text(f"{name} · {activity}" if activity else detail)
     label.get_accessible().set_name(name)
     label.get_accessible().set_description(activity or detail)
     label.show()
+
+
+def _refresh_status_style(label) -> None:
+    """A theme change must repaint an unchanged activity observation too."""
+    apply_status(label, *label._aterm_status)
