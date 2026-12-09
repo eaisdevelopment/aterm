@@ -25,6 +25,8 @@ class ManagementWindow(Gtk.Window):
         self._actions = actions
         self._closed = False
         self._busy = False
+        self._reading = False
+        self._setting = False
         self._inventory: Inventory | None = None
         self._previous: Inventory | None = None
         self._context = None
@@ -117,9 +119,10 @@ class ManagementWindow(Gtk.Window):
     def refresh(self) -> bool:
         if self._closed:
             return GLib.SOURCE_REMOVE
-        if self._busy:
+        if self._busy or self._setting:
             return GLib.SOURCE_CONTINUE
         self._busy = True
+        self._reading = True
         owners = self._owners()
         generation = self._generation()
         self.refresh_button.set_sensitive(False)
@@ -135,6 +138,7 @@ class ManagementWindow(Gtk.Window):
         if self._closed:
             return GLib.SOURCE_REMOVE
         self._busy = False
+        self._reading = False
         self.refresh_button.set_sensitive(True)
         if generation != self._generation() or owners != self._owners():
             self._context = None
@@ -193,18 +197,22 @@ class ManagementWindow(Gtk.Window):
 
     def _selection_changed(self, *_args) -> None:
         row = self._rows.get(self._selected_name())
-        self.open_button.set_sensitive(bool(row and row.owned and self._current() and not self._busy))
+        self.open_button.set_sensitive(bool(row and row.owned and self._current() and not self._busy and not self._setting))
         self.open_button.set_tooltip_text("Open the existing owned tab. Retained terminals use Recover Terminals.")
-        valid = bool(row and row.owned and self._current() and not self._busy and self._actions is not None)
+        valid = bool(row and row.owned and self._current() and not self._busy and not self._setting and self._actions is not None)
         detach, close = self._actions.capabilities(row.identity.name) if valid else (False, False)
         self.detach_button.set_sensitive(valid and detach)
         self.close_button.set_sensitive(valid and close)
         self.detach_button.set_tooltip_text("Detach only this app's client. The session and programs keep running.")
         self.close_button.set_tooltip_text("Confirm closing a visible owned terminal. Retained terminals use Recover Terminals first.")
-        available = bool(self._actions is not None and self._actions.available and not self._busy)
-        self.history_button.set_sensitive(available)
-        self.export_button.set_sensitive(available)
-        server_action = bool(available and self._current()
+        available = bool(self._actions is not None and self._actions.available and not self._setting)
+        # Configuration and an immutable diagnostic snapshot do not depend on
+        # the in-flight observation. Disabling their focused buttons on every
+        # periodic read can discard the user's next Space/Return activation.
+        settings_available = available and (not self._busy or self._reading)
+        self.history_button.set_sensitive(settings_available)
+        self.export_button.set_sensitive(settings_available and self._inventory is not None)
+        server_action = bool(available and not self._busy and self._current()
                              and self._inventory.present and not any(not item.owned for item in self._inventory.sessions))
         for button in (self.stop_button, self.restart_button):
             button.set_sensitive(server_action)
@@ -227,7 +235,7 @@ class ManagementWindow(Gtk.Window):
         return GLib.SOURCE_CONTINUE
 
     def _open(self, *_args, action='open') -> None:
-        if not self._current() or self._busy:
+        if not self._current() or self._busy or self._setting:
             return
         name, before, context = self._selected_name(), self._inventory, self._context
         if not name:
@@ -256,9 +264,14 @@ class ManagementWindow(Gtk.Window):
         return GLib.SOURCE_REMOVE
 
     def _run_setting(self, action) -> None:
-        if self._actions is None or self._busy or self._closed:
+        observation_only = action in ('history', 'export')
+        if (self._actions is None or self._closed or self._setting
+                or (self._busy and not (observation_only and self._reading))
+                or (action == 'export' and self._inventory is None)):
             return
-        self._busy = True
+        self._setting = True
+        if not observation_only:
+            self._busy = True
         self._selection_changed()
         try:
             if action == 'history':
@@ -268,6 +281,8 @@ class ManagementWindow(Gtk.Window):
             elif action in ('stop', 'restart'):
                 self._actions.request_server(self, restart=action == 'restart')
         finally:
-            self._busy = False
+            self._setting = False
+            if not observation_only:
+                self._busy = False
             if not self._closed:
                 self.refresh()

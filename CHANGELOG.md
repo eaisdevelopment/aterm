@@ -39,6 +39,8 @@ All notable changes to ATerm are recorded here. The format follows
 
 ### Fixed
 
+- Keep focused History and diagnostics controls usable during management
+  inventory refreshes, while retaining session/server action verification.
 - Cap the right sidebar at 15% of the ATerm window. Wrap its controls and show
   complete process details vertically with Process/CPU/RAM sort controls when
   columns cannot fit, preserving the terminal workspace and keyboard focus.
