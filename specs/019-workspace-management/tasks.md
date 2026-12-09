@@ -927,3 +927,41 @@ the explicitly confirmed D29 server-management exception. A separate operations
 helper draft PR192 adds exact-head read-only failed-job log retrieval; it was
 verified against the actual failures and rejects a changed head before creating
 any output. No external log-review service or CI rerun was used.
+
+
+## Outer-controller correction and fresh installed Files/monitoring
+
+The first catalogue correction at 18b94a5 extended the inner plan but missed the
+outer Docker controller's independent fixed 86/172 validation. Hosted full X11
+and native Wayland each correctly failed **eleven tests / 1,786 passed**, zero
+skips; launch passed. The recording-manager tests stopped at plan validation
+before reaching their lifecycle/teardown scenarios. Both complete job logs are
+preserved in ci-18b94a5-complete/; no failing test was skipped or retried as green.
+
+Both outer validations now require 98 IDs / 196 display rows and retain all
+scope, receipt, exact-CID cleanup and hash checks. Unsupported new milestone
+passes are rejected alongside the existing human-condition refusal; a new outer
+regression proves that rejection. The existing malformed-plan, timeout, cleanup,
+failed-scope and optional teardown tests retain their original expectations.
+The broader guarded replay/controller/summary/invariant suite passes **118 tests,
+zero skips**, exit 0, verified cleanup; release-catalogue-98-outer-controllers.log.
+The complete unchanged-runtime **X11 suite passes 1,798 tests, zero skips**, exit
+0, inside the bounded network-none image after this correction;
+release-catalogue-outer-full-x11.log/xml. Its read-only checkout emits one cache
+write warning alongside four GTK deprecations. Fresh hosted full display CI is
+still required on the next commit; these logs do not claim that future result.
+
+Actual 5653f32 installed-package follow-up, each using UID 1000/private native
+input and asserting the installed source/full marker rather than /work code:
+**Files 208 checks / twelve dialogs each**, and **monitoring 85 checks / one
+dialog each**, exits 0 on X11 and native Wayland. Final reports/logs are under
+installed-features-fm-5653f32/{x11,wayland}/ in the Home evidence directory.
+Readers retain exact server/session/pane/process births and zero input; clipboard
+and original copy-source bytes remain unchanged. Wayland retains the disclosed
+nonfatal popup-parent warning. These fresh installed replays supersede the
+historical-only limitation for these feature milestones, without diagnosing the
+separate management failures or satisfying owner/human rows.
+
+Application code and prepared assets remain at the same 5653f32 runtime tree;
+this follow-up changes acceptance infrastructure only. The full original goal
+and its remaining independent/human/exact-publication gates remain open.

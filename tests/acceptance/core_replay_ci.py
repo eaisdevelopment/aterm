@@ -2,7 +2,7 @@
 
 Use --job normal-launch for the first diagnostic run. Without --gate, success
 means the requested execution/evidence collection completed; it is never a
-claim that the 172 release conditions passed. With --gate every open row fails.
+claim that all release conditions passed. With --gate every open row fails.
 No images are built/pulled and no host packages, profiles or mounts are used.
 The candidate must include the strengthened verified scope receipts (ef71df6
 or later); this controller rejects older or unverified cleanup breadcrumbs.
@@ -40,6 +40,7 @@ JOBS = ("normal-launch", "workspace", "lifecycle", "clipboard", "files", "config
         "strict-compatibility", "continuity", "terminal-menu", "files-menu", "overview", "history-find",
         "config-recovery", "navigator", "viewer-navigation", "containment")
 MANUAL_IDS = {"C-01", "C-02", "C-03", "C-04", "008/SC-005", "B4", "D8", "008/SC-002", "016/SC-005", "016/SC-006"}
+MILESTONE_IDS = {f"019/WM-{number:02d}" for number in range(1, 12)} | {"020/UI-01"}
 EXTRAS = ("sway", "wtype", "grim", "x11-utils", "vim", "htop", "mc")
 TEARDOWN_PIN = "b6ab9d17711b4870f40b42bfc5917b231e114e01"
 TEARDOWN_BASELINE = "/home/core-regression/teardown-v1.0.0"
@@ -185,8 +186,8 @@ def selection(args: argparse.Namespace) -> tuple[list[str], list[str]]:
 
 
 def validate_plan(plan: dict) -> None:
-    if (not isinstance(plan, dict) or not isinstance(plan.get("rows"), dict) or len(plan["rows"]) != 86
-            or not MANUAL_IDS <= set(plan["rows"]) or not isinstance(plan.get("jobs"), dict)
+    if (not isinstance(plan, dict) or not isinstance(plan.get("rows"), dict) or len(plan["rows"]) != 98
+            or not (MANUAL_IDS | MILESTONE_IDS) <= set(plan["rows"]) or not isinstance(plan.get("jobs"), dict)
             or set(plan["jobs"]) != {"x11", "wayland"}):
         raise safe.FixtureError("candidate replay plan is incomplete")
     for offered in plan["jobs"].values():
@@ -478,12 +479,12 @@ def copied_evidence(root: Path, nonce: str, revision: str, version: str, plan: d
         raise safe.FixtureError("copied replay belongs to another candidate/fixture")
     rows = bounded_json(root / "candidate-matrix.json")
     expected = {(name, display) for name in plan["rows"] for display in ("X11", "Wayland")}
-    if (not isinstance(rows, list) or len(rows) != 172 or len(expected) != 172
+    if (not isinstance(rows, list) or len(rows) != 196 or len(expected) != 196
             or any(not isinstance(row, dict) for row in rows)
             or {(row.get("id"), row.get("display")) for row in rows} != expected
             or any(row.get("commit") != revision or row.get("version") != version
                    or row.get("result") not in ("pass", "fail", "not-run")
-                   or (row.get("id") in MANUAL_IDS and row.get("result") == "pass") for row in rows)):
+                   or (row.get("id") in (MANUAL_IDS | MILESTONE_IDS) and row.get("result") == "pass") for row in rows)):
         raise safe.FixtureError("copied whole matrix is incomplete, stale or promotes manual conditions")
     outcomes = []
     for backend in backends:
@@ -558,7 +559,7 @@ def copied_evidence(root: Path, nonce: str, revision: str, version: str, plan: d
         raise safe.FixtureError("normal-launcher result identity or policy differs")
     if any(value not in ("pass", "fail", "not-run") for value in normal["results"].values()):
         raise safe.FixtureError("unknown normal-launcher result")
-    return {"matrix_rows": 172, "row_results": {state: sum(row["result"] == state for row in rows) for state in ("pass", "fail", "not-run")},
+    return {"matrix_rows": 196, "row_results": {state: sum(row["result"] == state for row in rows) for state in ("pass", "fail", "not-run")},
             "attempt_results": outcomes, "normal_launcher": normal["results"],
             "requested_execution_complete": (all(row["status"] in ("complete", "not-run") for row in outcomes)
                                               and all(normal["results"][backend] == "pass" for backend in backends)),
@@ -727,7 +728,7 @@ def execute(args: argparse.Namespace) -> int:
                                       "--version", args.version, "--nonce", nonce, "--output", REPLAY, "--sway-prefix", "/usr"])
         if prepared.returncode:
             raise safe.FixtureError("candidate replay preparation failed")
-        # Preserve an honest whole 172-row Not-run matrix even if a later
+        # Preserve an honest whole 196-row Not-run matrix even if a later
         # launcher times out and its unsettled unit cannot safely be reused.
         initial = invoke("initial-assemble", ["assemble", "--output", REPLAY])
         if initial.returncode:
