@@ -860,6 +860,8 @@ class AtermApplication(Gtk.Application):
 
         bar.connect("response", respond)
         self.workspace_pane.pack_start(bar, False, False, 0)
+        from aterm.ui_style import style_notice
+        style_notice(bar)
         self.workspace_pane.reorder_child(bar, 0)
         bar.show_all()
         self.info_bar = bar
