@@ -1,5 +1,6 @@
 import os
 import stat
+import time
 from concurrent.futures import Future
 
 import gi
@@ -27,6 +28,7 @@ from aterm.app import (
 from aterm.config import load_config, save_config
 from aterm.model import AppState, Group, OutsideTerminal, Project, Terminal
 from aterm.sets import save_set
+from aterm.resource_monitor import LifecycleEvent, Process, Sample
 from aterm.viewer import ViewerTab
 
 
@@ -1138,3 +1140,94 @@ def test_accepted_metadata_and_file_tabs_are_backed_up_without_manual_save(tmp_p
     finally:
         if app.window is not None:
             app.window.destroy()
+
+
+# Owner-requested responsive sidebar: use the existing full-application module.
+def mapped_window(width=1440, height=960, scale=100):
+    app = create_application('/usr/bin/tmux')
+    window = build_test_window(app)
+    window.resize(width, height)
+    window._aterm_chrome_style.set_text_scale(scale)
+    result = Future()
+    result.set_result(Sample(time.monotonic(), 12., (1., 2., 3.), 16 * 2**30, 8 * 2**30,
+        0, 0, tuple(Process(1234567 + n, 1, 1, 'Synthetic Worker', 128 * 2**20, 0, 12.,
+                           'p_one', 'Billing Worker / Tests') for n in range(20)), (), True, True,
+        tuple(LifecycleEvent('13:30', 'Billing Worker / Tests', 'terminal detected') for _ in range(3)), ''))
+    app.resources._finish(result)
+    window.show_all()
+    assert wait_until(lambda: window.get_mapped() and window.get_allocated_width() > 1,
+                      iterate=iterate_gtk)
+    return app, window
+
+
+@pytest.mark.parametrize('width,height,scale,font', [(1440, 960, 100, 'Sans 10'),
+    (1600, 1000, 125, 'Sans 10'), (1920, 1200, 200, 'Sans 10'),
+    (1100, 900, 200, 'Sans 12')])
+def test_sidebar_caps_width_and_stacks_complete_process_details(width, height, scale, font):
+    settings = Gtk.Settings.get_default()
+    previous_font = settings.get_property('gtk-font-name')
+    settings.set_property('gtk-font-name', font)
+    app, window = mapped_window(width, height, scale)
+    try:
+        scroll = app.resources._process_scroll
+        assert wait_until(lambda: scroll.get_hadjustment().get_upper()
+                          <= scroll.get_hadjustment().get_page_size() + 1, iterate=iterate_gtk), (
+            'Compact process details must fit without horizontal scrolling')
+        assert app.workspace_pane.get_allocated_width() >= 320
+        assert wait_until(lambda: app.right_panel.get_allocated_width()
+                          <= window.get_allocated_width() * 15 // 100, iterate=iterate_gtk)
+        assert app.resources._process_stack.get_visible_child_name() == 'compact'
+        view = app.resources
+        row = view.model.get_iter_first()
+        view._compact_column.cell_set_cell_data(view.model, row, False, False)
+        details = view._compact_cell.get_property('text')
+        assert all(str(value) in details for value in view.model[row])
+        assert wait_until(lambda: all(button.get_mapped() for button in view._compact_sort.values()),
+                          iterate=iterate_gtk)
+        for button in [app.supervisor.button, *view._compact_sort.values()]:
+            x, _y = button.translate_coordinates(app.right_panel, 0, 0)
+            assert x >= 0 and x + button.get_allocated_width() <= app.right_panel.get_allocated_width()
+        if window.get_display().__gtype__.name == 'GdkX11Display':
+            assert window.get_size() == (width, height)
+    finally:
+        window.destroy()
+        settings.set_property('gtk-font-name', previous_font)
+
+
+def test_sidebar_adapts_to_resize_and_text_size_without_moving_focus():
+    app, window = mapped_window()
+    try:
+        app.add_group_button.grab_focus()
+        initial_text = app.resources.preferred_column_widths()
+        window.resize(1800, 1100)
+        window._aterm_chrome_style.set_text_scale(175)
+        assert wait_until(lambda: app.resources.preferred_column_widths() != initial_text,
+                          iterate=iterate_gtk), 'Text-size changes must update the compact layout'
+        assert wait_until(lambda: app.right_panel.get_allocated_width()
+                          <= window.get_allocated_width() * 15 // 100, iterate=iterate_gtk)
+        assert window.get_focus() is app.add_group_button
+        scroll = app.resources._process_scroll
+        assert wait_until(lambda: scroll.get_hadjustment().get_upper()
+                          <= scroll.get_hadjustment().get_page_size() + 1, iterate=iterate_gtk)
+        assert window.get_focus() is app.add_group_button
+    finally:
+        window.destroy()
+
+
+def test_manual_divider_width_survives_a_resource_refresh():
+    app, window = mapped_window()
+    try:
+        split = app.right_panel.get_parent()
+        cap = window.get_allocated_width() * 15 // 100
+        assert wait_until(lambda: app.right_panel.get_allocated_width() <= cap, iterate=iterate_gtk)
+        split.set_position(split.get_position() - 120)  # Attempt to exceed the owner cap.
+        assert wait_until(lambda: app.right_panel.get_allocated_width() <= cap, iterate=iterate_gtk)
+        split.set_position(split.get_position() + 30)  # A narrower manual choice is retained.
+        assert wait_until(lambda: app.right_panel.get_allocated_width() <= cap - 25, iterate=iterate_gtk)
+        position = split.get_position()
+        app.resources._age()
+        window.queue_resize()
+        iterate_gtk()
+        assert split.get_position() == position
+    finally:
+        window.destroy()

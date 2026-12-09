@@ -11,7 +11,7 @@ from concurrent.futures import Future
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import GLib, Gtk  # noqa: E402
+from gi.repository import GLib, Gtk, Pango  # noqa: E402
 
 from aterm.resource_monitor import (  # noqa: E402
     INTERVAL, STALE_SECONDS, ResourceSampler, Sample, project_level, sorted_processes,
@@ -67,7 +67,10 @@ class ResourceView(Gtk.Box):
         role(self.table, "list")
         self.table.get_accessible().set_name("Processes sorted by RAM, largest first")
         for index, title in enumerate(("PID", "Process", "CPU", "RAM (RSS)", "Project / terminal")):
-            column = Gtk.TreeViewColumn(title, Gtk.CellRendererText(), text=index)
+            renderer = Gtk.CellRendererText()
+            if index in (1, 4):
+                renderer.set_property("ellipsize", Pango.EllipsizeMode.END)
+            column = Gtk.TreeViewColumn(title, renderer, text=index)
             heading = Gtk.Label(label=title)
             role(heading, "field")
             column.set_widget(heading)
@@ -82,13 +85,45 @@ class ResourceView(Gtk.Box):
                 self._sort_columns[sort_key] = column
             self.table.append_column(column)
         self._column_text_sizes = ()
+        self._fitted_column_sizes = ()
         self.table.connect("style-updated", self._size_columns_for_text)
+        self.table.set_has_tooltip(True)
+        self.table.connect("query-tooltip", self._process_tooltip)
+        self._compact_sort = {}
+        self._compact_controls = Gtk.FlowBox()
+        self._compact_controls.set_selection_mode(Gtk.SelectionMode.NONE)
+        self._compact_controls.set_min_children_per_line(1)
+        self._compact_controls.set_max_children_per_line(3)
+        for key, title in (("name", "Process"), ("cpu", "CPU"), ("rss", "RAM")):
+            button = Gtk.Button(label=title)
+            button.connect("clicked", self._sort_clicked, key)
+            self._compact_controls.add(button)
+            self._compact_sort[key] = button
+        self._compact_controls.show_all()
+        self._compact_controls.hide()
+        self._compact_controls.set_no_show_all(True)
+        self.pack_start(self._compact_controls, False, False, 0)
+        self.compact_table = Gtk.TreeView(model=self.model)
+        role(self.compact_table, "list")
+        self.compact_table.set_headers_visible(False)
+        self._compact_cell = Gtk.CellRendererText()
+        self._compact_cell.set_property("wrap-mode", Pango.WrapMode.WORD_CHAR)
+        self._compact_column = Gtk.TreeViewColumn("Process details", self._compact_cell)
+        self._compact_width = None
+        self._compact_column.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
+        self._compact_column.set_cell_data_func(self._compact_cell, self._render_compact)
+        self.compact_table.append_column(self._compact_column)
+        self._process_stack = Gtk.Stack()
+        self._process_stack.set_hhomogeneous(False)
+        self._process_stack.set_vhomogeneous(False)
+        self._process_stack.add_named(self.table, "table")
+        self._process_stack.add_named(self.compact_table, "compact")
         self._update_sort_indicators()
         scroll = Gtk.ScrolledWindow()
         self._process_scroll = scroll
         scroll.set_min_content_height(96)
         scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
-        scroll.add(self.table)
+        scroll.add(self._process_stack)
         self.pack_start(scroll, True, True, 0)
         self.events = self._label("No lifecycle observations yet")
         self.events.set_selectable(True)
@@ -97,6 +132,8 @@ class ResourceView(Gtk.Box):
     def _label(self, text: str) -> Gtk.Label:
         label = Gtk.Label(label=text, xalign=0)
         label.set_line_wrap(True)
+        label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        label.set_width_chars(1)
         label.set_max_width_chars(55)
         self.pack_start(label, False, False, 0)
         return label
@@ -109,11 +146,47 @@ class ResourceView(Gtk.Box):
         if widths == self._column_text_sizes:
             return  # A sample/selection refresh must preserve manual column resizing.
         self._column_text_sizes = widths
+        self._fitted_column_sizes = ()
         for column, width in zip(table.get_columns(), widths):
             column.set_fixed_width(width)
         if hasattr(self, "_process_scroll"):
             height = table.create_pango_layout("Process").get_pixel_size()[1]
             self._process_scroll.set_min_content_height(max(96, 4 * height + 36))
+
+    def preferred_column_widths(self) -> tuple[int, ...]:
+        """Natural column widths reflect actual desktop and interface text size."""
+        self._size_columns_for_text(self.table)
+        return self._column_text_sizes
+
+    def fit_columns(self, width: int) -> None:
+        """Use full vertical process details when columns cannot fit the width."""
+        widths = list(self.preferred_column_widths())
+        compact = sum(widths) > width
+        self._compact_controls.set_visible(compact)
+        self._process_stack.set_visible_child_name("compact" if compact else "table")
+        if width != self._compact_width:
+            self._compact_width = width
+            self._compact_column.set_fixed_width(max(1, width))
+            self._compact_cell.set_property("wrap-width", max(1, width - 12))
+        sizes = tuple(widths)
+        if sizes != self._fitted_column_sizes:
+            self._fitted_column_sizes = sizes
+            for column, size in zip(self.table.get_columns(), sizes):
+                column.set_fixed_width(size)
+
+    @staticmethod
+    def _render_compact(_column, cell, model, row, _data) -> None:
+        pid, process, cpu, ram, owner = model[row]
+        cell.set_property("text", f"{process}\nPID {pid}\nCPU {cpu}\nRAM {ram}\n{owner}")
+
+    def _process_tooltip(self, table, x, y, keyboard, tooltip) -> bool:
+        found, _x, _y, model, path, row = table.get_tooltip_context(x, y, keyboard)
+        if not found:
+            return False
+        tooltip.set_text("\n".join(f"{name}: {model[row][index]}" for index, name in enumerate(
+            ("PID", "Process", "CPU", "RAM (RSS)", "Project / terminal"))))
+        table.set_tooltip_row(tooltip, path)
+        return True
 
     def start(self) -> None:
         if self._sources or self._closed:
@@ -224,6 +297,19 @@ class ResourceView(Gtk.Box):
         heading = {"name": "Process", "cpu": "CPU", "rss": "RAM"}[self._sort_column]
         direction = "descending" if self._sort_descending else "ascending"
         self.table.get_accessible().set_name(f"Processes sorted by {heading}, {direction}")
+        self.compact_table.get_accessible().set_name(f"Processes sorted by {heading}, {direction}")
+        for key, button in self._compact_sort.items():
+            title = {"name": "Process", "cpu": "CPU", "rss": "RAM"}[key]
+            arrow = (" ↓" if self._sort_descending else " ↑") if key == self._sort_column else ""
+            button.set_label(title + arrow)
+            # GtkButton.set_label can replace its child; restore the wrapping
+            # and role on that actual label after every sort-arrow change.
+            label = button.get_child()
+            label.set_line_wrap(True)
+            label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+            label.set_width_chars(1)
+            label.set_max_width_chars(10)
+            role(label, "field")
 
     def _render_processes(self) -> None:
         if self._sample is None:

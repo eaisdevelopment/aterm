@@ -8,9 +8,11 @@ the visible panels omitted from 1.3.0–1.3.2; it does not relabel those release
 ## Visible behaviour
 
 - The normal application opens with a right sidebar spanning the workspace's
-  height. Its two sections initially divide the available height equally:
-  **Supervisor** above, **Resources & Events** below. Both dividers can be
-  resized. **View → Supervisor and Resources** hides/shows the sidebar without
+  height: **Supervisor** above, **Resources & Events** below. The owner's
+  9 December readability trial supersedes the initial equal-height default:
+  allocate enough height to the bounded resource summary where space allows,
+  and cap sidebar width at 15% as specified by UI-006 in spec 020. Both dividers
+  remain adjustable within that width cap. **View → Supervisor and Resources** hides/shows the sidebar without
   closing its session. Existing saved window geometry remains respected.
 - **Start Supervisor** explicitly opens an ordinary shell. No provider login,
   agent template, launch preset or automatically typed command is involved.
@@ -70,7 +72,7 @@ the visible panels omitted from 1.3.0–1.3.2; it does not relabel those release
 
 | Check | Required evidence |
 | --- | --- |
-| SR-01 | Normal mapped app, visible/resizable sidebar, initially equal sections; reversible View toggle. |
+| SR-01 | Normal mapped app, visible/resizable sidebar within UI-006's width cap and content-aware height allocation; reversible View toggle. |
 | SR-02 | Explicit Supervisor start persists before creation; failed save creates no session; ambiguous state refuses replacement. |
 | SR-03 | Supervisor identity survives GUI quit/reopen and project changes, alongside the original project pane/process. |
 | SR-04 | Actual foreground reader receives zero bytes during creation, monitoring, project switching and restart; keyboard focus preserved. |

@@ -27,6 +27,19 @@ docs/product/plan/ui-readability-research.md and docs/ui-readability-preview.htm
 D6 interface text-size controls are a separate requirement (WM-10), not a reason
 to style terminal ancestors. The styling module must support that boundary.
 
+- **UI-006 (owner trial correction, 9 December 2026):** The owner rejected a
+  content-wide sidebar and explicitly capped it at **15% of ATerm's total
+  available window width**, including after resize, text scaling and manual
+  divider movement. Preserve terminal space. Reflow sidebar controls/labels
+  within that cap; show process details as wrapped vertical rows with visible
+  Process/CPU/RAM sort controls when the full table cannot fit. Retain every
+  field, sorting semantics, accessible text and focus. Avoid horizontal scrolling;
+  vertical overflow remains accessible within the narrow panel. A manual
+  narrower divider is allowed. Do not enlarge the panel to fit wider content.
+  Initially reserve space for the bounded resource summary before giving spare
+  height to Supervisor; both sections remain manually resizable. This replaces
+  spec 018's original equal-height default to avoid unnecessary outer scrolling.
+
 Plan: reuse GTK3 CSS on explicitly tagged chrome and existing renderers. The
 constitution check passes under the owner-approved UI-only scope; no new data
 store, network service, provider or terminal setting is added by this task.

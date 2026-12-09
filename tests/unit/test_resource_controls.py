@@ -49,6 +49,33 @@ def test_column_clicks_sort_and_keep_direction_on_new_samples():
         view.destroy()
 
 
+def test_compact_sort_controls_keep_numeric_order_and_unknown_cpu_last():
+    view = ResourceView(lambda *_: None, lambda: None, dict, lambda _: None)
+    try:
+        rows = [Process(10, 1, 1, "Beta", 300, 0, 20.),
+                Process(20, 1, 1, "alpha", 100, 0, 50.),
+                Process(30, 1, 1, "Gamma", 200, 0, None)]
+        result = Future()
+        result.set_result(sample(rows))
+        view._finish(result)
+        view.show_all()
+        view.fit_columns(200)
+        assert view._process_stack.get_visible_child_name() == "compact"
+        for key, ascending, descending in (("name", [20, 10, 30], [30, 10, 20]),
+                                           ("cpu", [10, 20, 30], [20, 10, 30]),
+                                           ("rss", [20, 30, 10], [10, 30, 20])):
+            button = view._compact_sort[key]
+            button.clicked()
+            assert [int(row[0]) for row in view.model] == ascending
+            assert "↑" in button.get_label()
+            button.clicked()
+            assert [int(row[0]) for row in view.model] == descending
+            assert "↓" in button.get_label()
+            assert "descending" in view.compact_table.get_accessible().get_name()
+    finally:
+        view.destroy()
+
+
 def test_each_terminal_glyph_has_its_own_activity_color_and_neutral_reset():
     class Tab:
         def __init__(self):

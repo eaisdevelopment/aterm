@@ -19,7 +19,10 @@ def main() -> None:
     require_isolated_environment(__file__)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
-    output = parser.parse_args().output
+    parser.add_argument('--refresh-history-race', action='store_true',
+                        help='Force an inventory read between native History focus and activation')
+    args = parser.parse_args()
+    output = args.output
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='management-', dir=os.environ['XDG_CONFIG_HOME']) as directory:
         root = Path(directory)
@@ -218,6 +221,17 @@ def main() -> None:
             source = GLib.timeout_add(30, guarded)
             try:
                 tab_to(widget)
+                target = widget.get_toplevel()
+                if args.refresh_history_race and widget is getattr(target, 'history_button', None):
+                    # Exercise the production refresh at this exact input
+                    # interleaving; subsequent activation is still native.
+                    record('history-refresh-before-key', focused=widget.has_focus(),
+                           sensitive=widget.get_sensitive())
+                    target.refresh()
+                    record('history-refresh-after-read-start', focused=widget.has_focus(),
+                           sensitive=widget.get_sensitive(), busy=target._busy)
+                    check('history focus survives in-flight inventory read',
+                          widget.has_focus() and widget.get_sensitive())
                 key('space')
                 check('native action completed', until(lambda: ((completed or destroyed) and not pending
                                                        and app.management_actions.available
@@ -362,6 +376,7 @@ def main() -> None:
             app.on_quit()
             check('ordinary quit completes', until(lambda: app.window is None))
             report = {'display': backend, 'mechanism': 'XTEST' if backend == 'x11' else 'XTEST into Weston native Wayland seat',
+                      'forced_history_refresh_interleaving': args.refresh_history_race,
                       'checks': checks, 'interactions': interactions, 'zero_input': quiet(),
                       'preserved_until_explicit_server_restart': True, 'intentional_close': 'aterm_t_closeme',
                       'intentional_server_scope': [*SESSIONS, new.session_name]}

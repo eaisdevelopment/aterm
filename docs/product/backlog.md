@@ -479,6 +479,24 @@ conditions hold.
 | BL-K1 | tmux prefix None, so Ctrl+B belongs to the program | The history route (spec 009) and a GUI Detach (FP-13 / FEAT-05) have shipped, **and** trial data shows Ctrl+B getting in an agent's way. Reopening amends approved decision 2 and quickstart row S1 together. | D-06(b); team-plan D1; Claude FEAT-06, Claude FP-07; audit SESS-01 (prefix) |
 | BL-K2 | tmux mouse mode, and a tmux-buffer-to-clipboard bridge | A decision citing SEC-13's checks. This VTE (0.76) does not act on OSC 52, so with mouse mode on, a plain drag forms no VTE selection and Ctrl+C would interrupt the agent. History scrolling does **not** wait for this: Shift+PgUp/PgDn and the wheel are scheduled in FEAT-03 (spec 009, D-06(a)) with mouse mode off. | Team-plan D1; D-06(a); SEC-13 |
 
+### BL-D33 · Configurable activity-trigger phrases and delays
+
+**Status:** Backlog request only; not scheduled or implemented.
+**Requested:** Owner, 9 December 2026, during the candidate readability trial.
+
+Provide a phrase configurator in Settings for the existing opt-in "Slave driver"
+feature (called "slave master" in the request). When enabling it for a terminal,
+let the user choose a configured phrase and the time period after which it is
+triggered when that terminal is idle or stale. Persist the configured phrases
+and the explicit per-terminal choice; do not enable automatic input merely by
+configuring a phrase.
+
+Before implementation, define observed idle versus unavailable/stale monitoring,
+one-shot versus repeated triggering, reset/cancel behavior and confirmation of
+the exact text/delay. Keep the existing opt-in, ownership and input safeguards;
+terminal inactivity alone must not be represented as inferred agent progress.
+This request does not change current trigger behavior or the current release scope.
+
 ## How an entry leaves this backlog
 
 1. Its gate is met, and the evidence is dated (a probe, a failing test, an owner daily-loop log entry,
