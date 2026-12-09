@@ -265,3 +265,15 @@ declared-version validation still required, any existing conflicting tag still
 refused. The bytes must match a later tagged build of that exact commit, not
 a special candidate payload that changes after approval. Packaging fixes alone
 do not provide a versioned combined candidate or installed-GUI acceptance.
+
+The reusable lifecycle probe runs apt only in an explicitly opted-in, network-
+disabled disposable container, with read-only source/packages and private data.
+Pass expected full pins independently from package metadata. Require actual
+installed CLI/dpkg versions and source markers, valid config/named-layout byte
+preservation, installed file removal and unchanged raw-reader process identities.
+The existing Ubuntu image's /etc/dpkg/dpkg.cfg.d/excludes omits documentation;
+re-include only /usr/share/doc/aterm and its contents for the install/removal
+oracle, using the documented ordered filters rather than skipping that check:
+https://manpages.debian.org/bookworm/dpkg/dpkg.1.en.html
+Docker --network none remains the network boundary; apt --no-download also
+prevents local-file acquisition and is not used as a substitute for isolation.

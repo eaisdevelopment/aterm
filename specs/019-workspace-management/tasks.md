@@ -526,3 +526,37 @@ clean install, upgrade, installed downgrade, remove/purge, source-install
 coexistence, installed X11/native-Wayland GUI/identity/input evidence and the
 exact-candidate public-distribution decision remain unfinished. This preparation
 checkpoint does not satisfy WM-11 or complete the owner goal.
+
+D7 disposable lifecycle follow-up:
+- Builder checkpoint 8db68b46f23a944a05d982e0f54e61dcd93d114a (draft PR195)
+  passed all hosted test/launch/native-Wayland checks. No app modules changed.
+- Built genuine pinned 1.3.0 (25e49e1ddbd3dba304d7df7c7c689a2bb0cf46db) and
+  1.4.0 (3fc5c1919b96bd27a41a161717b1787fa999133d) baseline packages, using
+  the repaired builder under the bounded guard. Artifacts and checksums remain
+  private in debian-baselines/ under the same owner-accessible evidence root.
+- New tests/acceptance/debian_lifecycle.py refuses non-root, non-Docker,
+  non-opted-in and network-enabled environments. Package inputs are explicit
+  /packages files and expected full source pins. Uses a fresh private config,
+  runtime, D-Bus and tmux socket in an existing disposable Ubuntu image.
+- Real apt clean install → upgrade → installed downgrade → remove → reinstall
+  → purge passed all six phases, exit 0. Actual CLI/dpkg versions, installed
+  source markers, complete installed code/launcher/docs/desktop/icon removal,
+  original server/session/pane/process birth identities, zero raw input, and
+  byte-preserved valid configuration and named layout were required. Final
+  log: debian-baseline-lifecycle-docs.log. Container limits: 1 GiB/no swap,
+  128 tasks, one CPU, 150-second workload/175-second client deadline; network
+  disabled, source/packages mounted read-only, no build/pull or owner container.
+- Earlier lifecycle failures remain: initial/diagnostic logs exposed apt's
+  --no-download also disabling local-file acquisition. Removing that flag did
+  not enable the container network. The first successful local-acquisition
+  replay covered the six package phases, but used opaque metadata and lacked
+  the later installed-source checks; it is narrower evidence, not the final
+  strengthened result. The next strengthened attempt (lifecycle-final.log)
+  correctly failed because this slim image excludes package documentation.
+  Read its actual dpkg configuration and the primary dpkg --path-include manual;
+  the final fixture explicitly includes only ATerm's docs, retaining every
+  documentation installation/removal assertion. No product assertion was relaxed.
+- Final probe passes pyflakes and whitespace checks. These are backend checks
+  of published-source baseline fixtures, not installed GUI/coexistence evidence
+  and not acceptance of the new combined candidate. Repeat them with the final
+  versioned candidate; the remaining WM-11 gates above are still required.

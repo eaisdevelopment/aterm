@@ -94,3 +94,21 @@ entry, icons and documentation. `sudo apt purge aterm` also removes any
 remaining package registration. The pinned user desktop entry, if enabled,
 remains visible. Both launchers use the same user configuration, so check
 the release's schema compatibility before downgrading to an older version.
+
+## Disposable lifecycle gate
+
+`tests/acceptance/debian_lifecycle.py` exercises actual apt install, upgrade,
+installed downgrade, remove, reinstall and purge. It requires root in a fresh
+Docker container with `--network none`, `ATERM_DEBIAN_DISPOSABLE=1`, a private
+D-Bus, and explicit package files mounted read-only under `/packages`. Supply
+both package paths and the independent full `--baseline-sha` / `--candidate-sha`
+from the build receipts. Keep finite memory/task/CPU/runtime limits around the
+container; run no package operation on the development host.
+
+The gate compares actual CLI/dpkg versions and installed source markers,
+configuration and named-layout bytes, the original private raw-reader identities
+and zero input. It requires removal of installed code, launcher, desktop entry,
+icons and docs. Slim-image documentation exclusions are overridden only for
+ATerm's docs so those assertions still execute. This backend gate explicitly
+does not cover GUI mapping, native input, reattachment or pinned-source
+coexistence; those remain separate installed-app checks on both displays.
