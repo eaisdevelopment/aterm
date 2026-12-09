@@ -143,3 +143,19 @@ activity/driver choices and default new/unverified entries to disabled. Keep the
 dirty-viewer and generation/lifecycle checks before replacing visible state;
 persist before reset/attach and continue automatic backup capture. Existing app
 configuration/ownership remains the authority, not session-file names or records.
+
+WM-08 chosen-file implementation: reuse the atomic writer with an explicit
+no-replacement publication option. A hard link of the complete staged regular
+file publishes a new target atomically and refuses even a racing collision;
+existing files use the prior atomic replacement path after revision checks.
+Inspect and validate an existing document before its separate Replace prompt;
+unknown/corrupt/future files stay untouched. Pin the selected parent inode and
+revalidate both directory and file revisions before publication. No credentials
+are required. No knowledge vault is configured; full 019/002/010 and current
+configuration, viewer, lifecycle, atomic writer and ownership code were read.
+Native FileChooserNative dialogs start at Home, then remember the folder for
+this app instance. Loading uses the existing worker pools and lifecycle slot,
+validates before dirty prompts, preserves current input preferences/ownership,
+persists before reset and restores selection/tab references through the existing
+app installation/reconciliation path. Managed settings/history files cannot be
+selected as session export destinations. Native acceptance remains open.

@@ -52,6 +52,7 @@ def write_atomic(
     mode: int = DEFAULT_MODE,
     prefix: str = ".aterm-",
     before_replace: Callable[[], None] | None = None,
+    replace_existing: bool = True,
 ) -> None:
     """Replace ``path`` with ``data`` without ever exposing a partial file.
 
@@ -75,7 +76,13 @@ def write_atomic(
         os.chmod(temporary, mode)
         if before_replace is not None:
             before_replace()
-        os.replace(temporary, target)
+        if replace_existing:
+            os.replace(temporary, target)
+        else:
+            # An atomic hard-link publication cannot replace even a racing
+            # destination. Both names refer to our already complete regular file.
+            os.link(temporary, target, follow_symlinks=False)
+            temporary.unlink()
         fsync_directory(directory)
     except BaseException:
         try:
