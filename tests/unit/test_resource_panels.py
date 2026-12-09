@@ -140,3 +140,35 @@ def test_supervisor_refuses_ambiguous_reconnect_without_creating(tmp_path):
     finally:
         panel.destroy()
 
+
+def test_supervisor_ended_callback_preserves_wrapping_after_connected_caption():
+    from gi.repository import Gtk
+    from aterm.ui_style import ChromeStyle
+    settings = Gtk.Settings.get_default()
+    previous_font = settings.get_property('gtk-font-name')
+    settings.set_property('gtk-font-name', 'Sans 12')
+    store = StateStore(AppState())
+    pending = []
+    panel = SupervisorPanel(store, lambda _: None, lambda *args: pending.append(args),
+                            lambda: '/usr/bin/tmux', lambda: False)
+    window = Gtk.Window()
+    window.add(panel)
+    chrome = ChromeStyle(window)
+    chrome.set_text_scale(200)
+    try:
+        panel.start()  # Persist the synthetic Supervisor record; worker stays controlled.
+        terminal = current_supervisor(store.layout)
+        panel._release()
+        pending.clear()
+        panel.button.set_label('Reconnect')  # Fixture: previously connected caption.
+        panel.start(existing_only=True)
+        panel._checked(future(Discovery(False, {})), terminal, True)
+        assert 'ended' in panel.status.get_text()
+        assert panel.button.get_label() == 'Start Supervisor'
+        assert panel.button.get_child().get_line_wrap()
+        assert panel.button.get_child().get_width_chars() == 1
+        assert panel.button.get_preferred_width()[0] <= 165  # 15% of 1100px.
+    finally:
+        window.destroy()
+        settings.set_property('gtk-font-name', previous_font)
+

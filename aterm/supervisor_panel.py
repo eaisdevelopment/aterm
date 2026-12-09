@@ -79,11 +79,8 @@ class SupervisorPanel(Gtk.Box):
         self.status.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
         self.status.set_width_chars(1)
         header.add(self.status)
-        self.button = Gtk.Button(label="Start Supervisor")
-        self.button.get_child().set_line_wrap(True)
-        self.button.get_child().set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-        self.button.get_child().set_width_chars(1)
-        self.button.get_child().set_max_width_chars(14)
+        self.button = Gtk.Button()
+        self._set_button_label("Start Supervisor")
         self.button.connect("clicked", lambda *_: self.start())
         self.button.set_tooltip_text("Open or reconnect the Supervisor shell. Nothing is typed automatically.")
         self.status.set_tooltip_text(
@@ -105,6 +102,15 @@ class SupervisorPanel(Gtk.Box):
         self.content.pack_start(self.placeholder, True, True, 0)
         self.pack_start(self.content, True, True, 0)
         self.connect("destroy", lambda *_: self.close())
+
+    def _set_button_label(self, text: str) -> None:
+        """Restore wrapping whenever GTK replaces the button's label child."""
+        self.button.set_label(text)
+        label = self.button.get_child()
+        label.set_line_wrap(True)
+        label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        label.set_width_chars(1)
+        label.set_max_width_chars(14)
 
     def restore(self) -> bool:
         if current_supervisor(self._store.layout) is not None and self._tab is None:
@@ -154,7 +160,7 @@ class SupervisorPanel(Gtk.Box):
                 self._release()
             elif existing_only:
                 self.status.set_text("Supervisor · ended")
-                self.button.set_label("Start Supervisor")
+                self._set_button_label("Start Supervisor")
                 self._release()
             else:
                 terminal = register_supervisor(self._store.layout, self._persist)
@@ -221,7 +227,7 @@ class SupervisorPanel(Gtk.Box):
         self._tab.widget.show_all()
         self._tab.attach()
         self.status.set_text("Supervisor · connected")
-        self.button.set_label("Reconnect")
+        self._set_button_label("Reconnect")
 
     def _detached(self, message: str | None = None) -> None:
         if self._closed:
