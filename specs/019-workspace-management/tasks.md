@@ -1235,3 +1235,32 @@ failure. Partial group: six passed / two failed / 188 Not run; exit 1, exact
 container removal; /home/dev/aterm-candidates/core-config-wrap-labels-6842f71/.
 Corrected config native replay remains required, without rerunning the completed
 label/viewer jobs merely for green output.
+
+The e4c528914c82346972c006a14d1b04f2af2a881d config replay verifies preview,
+cancelled startup, every config-tree entry (eight), and same panes on both
+displays. Restore then reaches the unchanged 20-second child deadline after
+its two native config confirmations: WM-07 is a separate subsequent decision.
+Both failed receipts remain in /home/dev/aterm-candidates/core-config-e4c5289/;
+the exact container was removed. No timeout increase or retry was added.
+
+Scope the config responder to Cannot read configuration. Reuse the explicit
+WM-07 component helper only after corrupt-config restore, labeling its API
+choice separately from native input. A read-only checkpoint before that choice
+asserts active bytes equal the restored backup; the parent also requires that
+backup's bytes equal the original fixture plus its deliberately appended newline.
+Both checks are mandatory for BL-P2 promotion. This preserves the original
+exact-byte oracle before the distinct Restore Latest action may serialize config
+again. Original unreadable bytes, refreshed-preview requirement and pane checks
+remain. Helper checkpoint failures cancel setup and propagate, never become a
+GTK callback log followed by apparent success. Real GTK tests verify checkpoint
+ordering, failure propagation and absence of responses to unrelated/later dialogs.
+
+After helper/actor edits: 133 guarded private-X11 checks pass, zero skips, exit 0,
+cleanup verified; lint/whitespace pass. Receipt:
+/home/dev/temp/aterm-backlog-delivery-2026-12-08/core-recovery-checkpoint-focused.log.
+After adding the mandatory original-backup check to the catalogue, all 113
+focused catalogue/controller/summary/isolation/invariant/helper checks pass,
+zero skips, exit 0, cleanup verified; lint/whitespace pass. Receipt:
+/home/dev/temp/aterm-backlog-delivery-2026-12-08/core-recovery-catalogue-focused.log.
+The four changed acceptance/unit files select zero spec-010 claims in the free
+preview, no warnings or external send. Corrected native config remains required.

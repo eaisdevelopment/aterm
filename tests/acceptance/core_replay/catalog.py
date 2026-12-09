@@ -119,7 +119,7 @@ def rules() -> dict:
         "BL-A3/Type-ahead": [("navigator", "navigator", ("navigator.prefix", "navigator.duplicate-next", "navigator.duplicate-previous", "terminal.no-prefix-bytes", "terminal.input-after-activation"))],
         "BL-D3/Viewer navigation": [("viewer-navigation", "viewer-navigation", ("viewer.find-first", "viewer.find-next", "viewer.find-previous", "viewer.line-jump", "viewer.navigation-keeps-edits", "terminal.no-viewer-bytes"))],
         "BL-D12/Viewer wrap": [("viewer-navigation", "viewer-navigation", ("viewer.wrap-default", "viewer.wrap-enabled", "viewer.wrap-first-line", "viewer.wrap-reflow", "viewer.wrap-logical-gutter", "viewer.wrap-copy", "viewer.save-original-bytes", "viewer.wrap-reset-on-reopen"))],
-        "BL-P2/Startup restore": [("config-recovery", "config-recovery", ("cancelled.files-kept", "cancelled.panes-kept", "restored.unreadable-kept", "restored.exact-copy", "restored.panes-kept"))],
+        "BL-P2/Startup restore": [("config-recovery", "config-recovery", ("cancelled.files-kept", "cancelled.panes-kept", "restored.unreadable-kept", "restored.exact-copy", "restored.backup-exact-fixture", "restored.panes-kept"))],
     }
     for name, cases in newer.items():
         matrix[name] = {"paths": ["aterm/app.py", "aterm/workspace.py", "aterm/config.py", "aterm/model.py"],

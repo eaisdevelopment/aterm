@@ -8,12 +8,15 @@ No other dialog or normal application launch is intercepted.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import Any
 
 from tests.acceptance.isolation import require_isolated_environment
 
 
-def activate_saved_workspace_fixture(app: Any) -> int | None:
+def activate_saved_workspace_fixture(
+    app: Any, *, before_response: Callable[[Any], None] | None = None,
+) -> int | None:
     """Activate one isolated component app, disclosing any dialog API response."""
     require_isolated_environment(__file__)
     import gi
@@ -21,6 +24,7 @@ def activate_saved_workspace_fixture(app: Any) -> int | None:
     from gi.repository import GLib, Gtk
 
     responses = []
+    failures: list[Exception] = []
 
     def choose() -> bool:
         for dialog in Gtk.Window.list_toplevels():
@@ -30,6 +34,14 @@ def activate_saved_workspace_fixture(app: Any) -> int | None:
                 response = (Gtk.ResponseType.APPLY
                             if dialog.get_widget_for_response(Gtk.ResponseType.APPLY) is not None
                             else Gtk.ResponseType.YES)
+                if before_response is not None:
+                    try:
+                        before_response(dialog)
+                    except Exception as error:
+                        # GTK otherwise logs callback exceptions and keeps the
+                        # modal loop running. Cancel setup and propagate below.
+                        failures.append(error)
+                        response = Gtk.ResponseType.CANCEL
                 responses.append(int(response))
                 dialog.response(response)
                 return GLib.SOURCE_REMOVE
@@ -45,4 +57,6 @@ def activate_saved_workspace_fixture(app: Any) -> int | None:
     # record describes setup, not a passing assertion that a backup existed.
     print(json.dumps({"component_startup_fixture": "Gtk.Dialog.response",
                       "responses": responses, "native_recovery_acceptance": False}), flush=True)
+    if failures:
+        raise failures[0]
     return responses[0] if responses else None

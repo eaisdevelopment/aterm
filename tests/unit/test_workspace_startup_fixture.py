@@ -42,10 +42,13 @@ def test_explicit_setup_chooses_saved_state_and_cannot_answer_later_dialogs(
     parent = Gtk.Window()
     parent.show_all()
     received = []
+    before = []
     try:
         app = SimpleNamespace(do_activate=lambda: received.append(ask(parent, saved=saved, timeout=1500)))
-        chosen = activate_saved_workspace_fixture(app)
+        chosen = activate_saved_workspace_fixture(
+            app, before_response=lambda dialog: before.append((dialog.get_mapped(), list(received))))
         assert chosen == int(expected)
+        assert before == [(True, [])]  # Inspect before the modal decision returns.
         assert received == [expected]
         record = json.loads(capsys.readouterr().out)
         assert record["responses"] == [int(expected)] and record["native_recovery_acceptance"] is False
@@ -60,11 +63,34 @@ def test_setup_does_not_answer_a_different_dialog_or_leave_a_timer(
     parent = Gtk.Window()
     parent.show_all()
     received = []
+    before = []
     try:
         app = SimpleNamespace(do_activate=lambda: received.append(ask(parent, title=title, text=text)))
-        assert activate_saved_workspace_fixture(app) is None
+        assert activate_saved_workspace_fixture(app, before_response=before.append) is None
+        assert before == []
         assert received == [Gtk.ResponseType.CANCEL]
         assert json.loads(capsys.readouterr().out)["responses"] == []
+        assert ask(parent) == Gtk.ResponseType.CANCEL
+    finally:
+        parent.destroy()
+
+
+def test_failed_checkpoint_cancels_setup_propagates_and_leaves_later_decisions(isolated_env, capsys):
+    parent = Gtk.Window()
+    parent.show_all()
+    received = []
+
+    def fail(_dialog):
+        raise AssertionError("installed configuration bytes differ")
+
+    try:
+        app = SimpleNamespace(do_activate=lambda: received.append(ask(parent, timeout=1500)))
+        with pytest.raises(AssertionError, match="installed configuration bytes differ"):
+            activate_saved_workspace_fixture(app, before_response=fail)
+        assert received == [Gtk.ResponseType.CANCEL]
+        record = json.loads(capsys.readouterr().out)
+        assert record["responses"] == [int(Gtk.ResponseType.CANCEL)]
+        assert record["native_recovery_acceptance"] is False
         assert ask(parent) == Gtk.ResponseType.CANCEL
     finally:
         parent.destroy()

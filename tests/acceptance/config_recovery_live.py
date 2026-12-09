@@ -22,6 +22,7 @@ from aterm.config import resolve_config_path, save_config  # noqa: E402
 from aterm.model import AppState, Group, OutsideTerminal, Project, Terminal  # noqa: E402
 from aterm.tmux import create_session_argv, kill_session_argv, resolve_tmux_path  # noqa: E402
 from gi.repository import GLib, Gtk  # noqa: E402
+from workspace_startup_fixture import activate_saved_workspace_fixture  # noqa: E402
 
 PROJECT_ID = "p_recovery"
 VISIBLE = Terminal("t_recovery", "Synthetic terminal")
@@ -70,7 +71,8 @@ def startup(stage: str, tmux: str, config: Path) -> None:
 
         def respond() -> bool:
             dialog = next((window for window in Gtk.Window.list_toplevels()
-                           if isinstance(window, Gtk.MessageDialog) and window.get_mapped()), None)
+                           if isinstance(window, Gtk.MessageDialog) and window.get_mapped()
+                           and window.get_title() == "Cannot read configuration"), None)
             if dialog is None or dialog in seen_dialogs:
                 return GLib.SOURCE_CONTINUE
             seen_dialogs.add(dialog)
@@ -91,7 +93,24 @@ def startup(stage: str, tmux: str, config: Path) -> None:
 
         GLib.timeout_add(20, respond)
 
-    app.do_activate()
+    verified_copy = False
+
+    def verify_installed_copy(_dialog=None) -> None:
+        nonlocal verified_copy
+        # Configuration restore precedes WM-07. Its separately requested
+        # Restore Latest can legitimately serialize config again, so inspect
+        # the exact installed bytes before that additional startup decision.
+        backup = config.with_name("config.json.bak")
+        check("restored.exact-copy", config.read_bytes() == backup.read_bytes(),
+              checkpoint="before separate workspace startup choice")
+        verified_copy = True
+
+    if stage == "restored":
+        activate_saved_workspace_fixture(app, before_response=verify_installed_copy)
+        if not verified_copy:  # No workspace history was available to offer.
+            verify_installed_copy()
+    else:
+        app.do_activate()
     if stage == "cancelled":
         detail, = previews
         # The preview must describe the selected backup's declared schema,
@@ -169,7 +188,7 @@ def main() -> None:
             launch("restored")
             preserved, = config.parent.glob("config.json.unreadable-*")
             check("restored.unreadable-kept", preserved.read_bytes() == corrupt)
-            check("restored.exact-copy", config.read_bytes() == backup.read_bytes() == original + b"\n")
+            check("restored.backup-exact-fixture", backup.read_bytes() == original + b"\n")
             check("restored.panes-kept", panes() == expected_panes)
         finally:
             for session in sessions:
