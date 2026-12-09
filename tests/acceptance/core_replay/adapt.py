@@ -340,6 +340,13 @@ def materialize(output: Path) -> dict[str, str]:
         window.resize(920, 900)
     check("labels.constrained-width", until(lambda: window.get_allocated_width() <= 920),
           width=window.get_allocated_width())
+    notebook.set_current_page(notebook.page_num(first.page))
+    check("labels.constrained-short-controls", until(lambda: first.label.get_mapped()
+          and first.close_button.get_mapped() and first.status_label.get_mapped()
+          and not first.label.get_layout().is_ellipsized()))
+    check("labels.constrained-short-full-name", first.label.get_text() == active.name
+          and first.label.get_tooltip_text() == active.name)
+    notebook.set_current_page(notebook.page_num(target.page))
     check("labels.constrained-controls", until(lambda: target.label.get_mapped()
           and target.close_button.get_mapped() and target.status_label.get_mapped()
           and target.label.get_layout().is_ellipsized()),

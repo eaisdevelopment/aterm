@@ -93,7 +93,7 @@ Xvfb host. Its default 1024x768 mode is not evidence of a roomy window. Before
 a continuity drag, both actual tab labels must be mapped; stale hidden-label
 coordinates can instead drag a pane splitter. Terminal-menu retains its original
 roomy/inactive-rename assertions and additionally checks a real 920px window
-(private output resize on Wayland), selected long-label controls/tooltip and
+(private output resize on Wayland), selected short/long-label controls/tooltip and
 same panes. Separate UI/D6 constrained/scaling evidence remains required.
 
 Continuity's explicit Restore Latest setup includes the project choice recorded
