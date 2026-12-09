@@ -4,7 +4,7 @@
 source "$(dirname "$0")/_lib.sh"
 need git gh python3 sha256sum jq
 
-[ $# -eq 3 ] || die "usage: $0 VERSION EVIDENCE.json CHECKLIST.md"
+[[ $# -eq 3 || $# -eq 4 ]] || die "usage: $0 VERSION EVIDENCE.json CHECKLIST.md [OWNER_DECISION.json]"
 version=$1 evidence=$2 checklist=$3
 tag="v$version"
 [[ "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] ||
@@ -29,8 +29,15 @@ ci=$(gh run list -R "$OPS_REPO" --workflow tests.yml --branch main --commit "$co
 
 bundle=$(mktemp -d)
 trap 'rm -rf -- "$bundle"' EXIT
+approval_args=() extra_assets=()
+if [ $# -eq 4 ]; then
+  [ -s "$4" ] || die "explicit owner publication decision is missing or empty"
+  cp -- "$4" "$bundle/publication-decision.json"
+  approval_args=(--owner-approval "$bundle/publication-decision.json")
+  extra_assets=(publication-decision.json)
+fi
 git -C "$OPS_ROOT" show "$commit:tests/acceptance/summarise.py" |
-  python3 - "$evidence" --repo "$OPS_ROOT" --release "$commit" --gate |
+  python3 - "$evidence" --repo "$OPS_ROOT" --release "$commit" --gate "${approval_args[@]}" |
   tee "$bundle/acceptance-report.md"
 cp -- "$evidence" "$bundle/acceptance.json"
 cp -- "$checklist" "$bundle/release-checklist.md"
@@ -66,7 +73,7 @@ gh release download "$tag" -R "$OPS_REPO" --pattern "$archive" \
   sha256sum --strict --check SHA256SUMS
 )
 
-for asset in acceptance.json acceptance-report.md release-checklist.md; do
+for asset in acceptance.json acceptance-report.md release-checklist.md "${extra_assets[@]}"; do
   if jq -e --arg name "$asset" 'any(.assets[]; .name == $name)' <<<"$release" >/dev/null; then
     gh release download "$tag" -R "$OPS_REPO" --pattern "$asset" --dir "$download"
     cmp "$bundle/$asset" "$download/$asset" || die "Attached $asset differs"

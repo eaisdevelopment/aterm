@@ -52,6 +52,10 @@ All notable changes to ATerm are recorded here. The format follows
 
 ### Compatibility
 
+- The owner directed publication with explicitly recorded unperformed human
+  comprehension/readability and authenticated-agent acceptance cases. Attached
+  acceptance and publication-decision files retain those results as not run.
+
 - Exclusive recovery, rollback-copy and diagnostic publication requires Linux
   no-replace rename support from the filesystem. Unsupported operations refuse
   while preserving existing names; there is no overwrite fallback.
