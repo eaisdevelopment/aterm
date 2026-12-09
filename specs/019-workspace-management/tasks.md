@@ -12,7 +12,7 @@
 | WM-08 D31 session files | Implemented; native milestone verified, final release acceptance open | Native chosen-path Save/Load, mode-0600 atomic exports, overwrite/revision guards, dirty-viewer and ownership transaction. |
 | WM-09 D32 event names | Implemented; integrated/native acceptance pending | Structured bounded events, observed labels retained, truthful detection wording and explicit raw-ID diagnostics. |
 | WM-10 D6 UI text sizing | Implemented; native acceptance in progress | View → Interface Text Size, persisted desktop-relative choices, font-aware process columns and scrolling. Preserve VTE/viewer content fonts. |
-| WM-11 D7 Debian distribution | Not implemented | Exact tested artifact and publication decision |
+| WM-11 D7 Debian distribution | Preparation in progress; actual package delivery unverified | Pinned-launcher/permissions repairs and untagged candidate preparation verified in package fixtures. Final artifacts, disposable install/upgrade/downgrade/remove/purge/coexistence and publication decision remain open. |
 | UI-01 approved readability | Standalone implementation checkpoint a658010 | Draft PR #188; full X11/Wayland suites each 1,651 passed, further acceptance remains open. |
 | Integrated/native/regression acceptance | Not run | Exact candidate on X11 and native Wayland |
 | Release documentation/publication | Not prepared | Final owner decision after complete candidate |
@@ -485,3 +485,44 @@ This is a draft implementation/verification checkpoint. Independent review,
 the unresolved initial native-probe limitation, final combined acceptance,
 Debian delivery and the exact-candidate publication decision remain open. No
 main merge, installed-app change, owner-session action or release is claimed.
+
+## D7 Debian builder preparation checkpoint (9 December)
+
+Separate feat/debian-delivery-2026-12-09 worktree starts at management checkpoint
+46d5f66779ebedafeca0b116bb4a73dbc4a8ce51. That draft PR194 has successful hosted
+test, launch and native-Wayland checks. This packaging step does not alter any
+application module, live install, config or session.
+
+The builder now reads the launcher from the same extracted full source pin as
+the application/desktop/icons and normalizes only its package-staging directories
+to 0755. A private output folder stays private. Explicit --candidate prepares
+review bytes without requiring/creating a tag; the source version must match,
+and an existing tag pointing elsewhere is refused. The later tagged build of
+the same commit has byte-identical output. No release tag was created by this
+work; test tags exist only inside temporary fixture repositories.
+
+Guarded evidence under /home/dev/temp/aterm-backlog-delivery-2026-12-08/:
+- debian-pinned-launcher-before.log: one failure/two passes. Restrictive umask
+  caused dpkg-deb to reject the 0700 control directory before the launcher check.
+- debian-pinned-launcher-before-022.log: one failure/two passes. The independent
+  pinned-launcher assertion showed local checkout bytes in the built package.
+- debian-pinned-launcher-after.log: four passes, zero skips; pin preservation,
+  private/ordinary umask reproducibility, archive root ownership and system-readable
+  directory modes, version/pin refusal. Guard cleanup verified, exit 0.
+- debian-candidate-before.log: candidate-without-tag failed because the old CLI
+  did not accept --candidate. This is not a passing candidate build.
+- debian-candidate-after.log: collection error from an incorrect release-export
+  test filename; no tests ran, no acceptance claimed. The corrected command uses
+  the existing test_release_archive.py module.
+- debian-candidate-final.log: **nine package/source-export tests passed, zero
+  skips**, exit 0 and bounded cleanup verified. Includes absent-tag candidate
+  preparation, unchanged tag state, exact byte equality to the later tagged
+  fixture build and conflicting version/pin refusal in both modes.
+- Builder/tests pass pyflakes and whitespace checks. No changed file is mapped
+  to spec 010, so this packaging-only scope is outside that advisory pilot.
+
+Actual release-pinned .deb artifacts/checksums, final version/changelog,
+clean install, upgrade, installed downgrade, remove/purge, source-install
+coexistence, installed X11/native-Wayland GUI/identity/input evidence and the
+exact-candidate public-distribution decision remain unfinished. This preparation
+checkpoint does not satisfy WM-11 or complete the owner goal.

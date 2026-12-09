@@ -241,3 +241,27 @@ race test does not alter production code; its guarded private-server replay
 passes all six server-control tests. Expanded full display suites are recorded
 in tasks.md after completion. Failed historical native probes remain evidence,
 not passing acceptance or a diagnosed product fix.
+
+D7 package preparation grounding (9 December): no knowledge vault is configured.
+Reused the full unchanged WM-11 requirement, Debian pilot guide/decision and
+release checklist, and read the existing builder, packaged launcher, package
+tests and prepare-release candidate workflow. Configuration/credentials are N/A:
+this step consumes committed public source in isolated fixtures, not user data.
+
+The builder extracted app/desktop/icon files from the pin but took the launcher
+from the working checkout. A dirty-launcher reproduction under umask 022 proved
+the mismatch. The initial guarded run under umask 077 separately failed because
+the DEBIAN directory became 0700. Both failures are retained. Read the primary
+dpkg-deb manual and Debian file-policy permissions section:
+https://manpages.debian.org/bookworm/dpkg/dpkg-deb.1.en.html
+https://www.debian.org/doc/debian-policy/ch-files.html#permissions-and-owners
+Use the extracted pinned launcher and normalize only owned package-staging
+directories to 0755; never change the caller's output directory permissions.
+
+The runbook requires a concrete candidate before publication/tagging. Extend
+the existing builder with an explicit --candidate option matching the source
+exporter's preparation boundary: no tag creation or publication, full SHA and
+declared-version validation still required, any existing conflicting tag still
+refused. The bytes must match a later tagged build of that exact commit, not
+a special candidate payload that changes after approval. Packaging fixes alone
+do not provide a versioned combined candidate or installed-GUI acceptance.

@@ -20,6 +20,25 @@ report the release version. `/usr/lib/aterm/_version.txt` records the release
 version and full commit. The package also includes the tag and commit in
 `/usr/share/doc/aterm/source-revision`.
 
+The launcher, application, desktop entry and icons come from the pinned source,
+including when those files have local edits in the checkout running the builder.
+Package directories have system-readable permissions independently of the
+builder's `umask`; the caller's private output directory is left private.
+
+### Prepare a package before the release decision
+
+Use `./packaging/build-deb --candidate TAG FULL_COMMIT OUTPUT_DIRECTORY` to
+prepare a local review candidate without creating or requiring a release tag.
+The intended version must still match the pinned source's declared version.
+If the tag already exists, it must point to that exact commit. This option does
+not push, tag, install or publish anything.
+
+The candidate's package bytes match the normal build after that same commit is
+tagged. Keep its full source pin and SHA-256 with the source archive and test
+receipts. Test the actual package on disposable Ubuntu before seeking the
+separate exact-candidate publication decision. A successful build or extraction
+does not establish install, upgrade, downgrade, removal or GUI acceptance.
+
 ## Install and select the launcher
 
 On Ubuntu 24.04, run the following from the directory containing the local

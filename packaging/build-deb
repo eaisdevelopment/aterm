@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Build a Debian package from a pinned ATerm release tag."""
+"""Build pinned Debian review candidates or packages for an existing release tag."""
 
 from __future__ import annotations
 
@@ -45,14 +45,15 @@ def install_file(path: Path, contents: bytes, mode: int = 0o644) -> None:
     path.chmod(mode)
 
 
-def build(tag: str, revision: str, output: Path) -> Path:
-    """Build only when the tag, expected revision, and source version agree."""
+def build(tag: str, revision: str, output: Path, *, candidate: bool = False) -> Path:
+    """Require matching source version and refuse any conflicting existing tag."""
     if RELEASE_TAG.fullmatch(tag) is None:
         raise ValueError("Release tag must use vMAJOR.MINOR.PATCH.")
     if re.fullmatch(r"[0-9a-f]{40}", revision) is None:
         raise ValueError("Supply the full 40-character source commit.")
-    if git("rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}").decode().strip() != revision:
-        raise ValueError(f"{tag} does not point to {revision}.")
+    if not candidate or git("tag", "--list", tag).strip():
+        if git("rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}").decode().strip() != revision:
+            raise ValueError(f"{tag} does not point to {revision}.")
     version = tag[1:]
     metadata = git("show", f"{revision}:aterm/__init__.py").decode()
     if re.findall(r'^__version__ = "([^"]+)"$', metadata, re.MULTILINE) != [version]:
@@ -72,7 +73,7 @@ def build(tag: str, revision: str, output: Path) -> Path:
         app = root / "usr/lib/aterm"
         shutil.copytree(source / "aterm", app / "aterm")
         install_file(app / "_version.txt", f"{version}\n{revision}\n".encode())
-        install_file(root / "usr/bin/aterm", (PACKAGING / "debian/aterm").read_bytes(), 0o755)
+        install_file(root / "usr/bin/aterm", (source / "packaging/debian/aterm").read_bytes(), 0o755)
 
         template = (source / "packaging/aterm.desktop.in").read_text(encoding="utf-8")
         if template.count("Exec=@REPO@/bin/aterm\n") != 1 or "Icon=aterm\n" not in template:
@@ -95,6 +96,10 @@ def build(tag: str, revision: str, output: Path) -> Path:
         install_file(docs / "changelog.gz", gzip.compress((source / "CHANGELOG.md").read_bytes(), mtime=0))
         install_file(docs / "source-revision", f"{tag} {revision}\n".encode())
         install_file(root / "DEBIAN/control", CONTROL_TEMPLATE.format(version=version).encode())
+        # These directories are installed system-wide, independently of the
+        # builder's private umask. Never chmod the caller's output directory.
+        for directory, _children, _files in os.walk(root):
+            Path(directory).chmod(0o755)
         candidate = temporary / name
         subprocess.run(
             ["dpkg-deb", "--root-owner-group", "--build", root, candidate],
@@ -108,12 +113,14 @@ def build(tag: str, revision: str, output: Path) -> Path:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--candidate", action="store_true",
+                        help="Prepare local review bytes without creating or requiring a tag; not publication")
     parser.add_argument("tag", help="Local release tag such as v1.1.0")
     parser.add_argument("revision", help="Expected full commit for the release tag")
     parser.add_argument("output", type=Path, help="Destination directory for the .deb")
     args = parser.parse_args()
     try:
-        print(build(args.tag, args.revision, args.output))
+        print(build(args.tag, args.revision, args.output, candidate=args.candidate))
     except (OSError, ValueError, subprocess.CalledProcessError, tarfile.TarError) as error:
         parser.exit(1, f"Cannot build Debian package: {error}\n")
 
