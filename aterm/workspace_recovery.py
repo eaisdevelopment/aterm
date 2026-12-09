@@ -99,6 +99,8 @@ class WorkspaceRecovery:
         if scan.latest is None:
             return WorkspaceDocument(self._store.layout, legacy_tabs)
         while True:
+            if self._closed or self._window() is None:
+                return None
             choice = self._choose_startup(scan.latest, scan.points[0].clock)
             if choice is None or self._closed or self._window() is None:
                 return None
