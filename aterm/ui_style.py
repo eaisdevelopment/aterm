@@ -160,6 +160,13 @@ label.aterm-label, label.aterm-field { color: @theme_fg_color; }
 label.aterm-label:disabled, label.aterm-field:disabled { color: @insensitive_fg_color; }
 menuitem:hover label.aterm-label { color: @theme_selected_fg_color; }
 """
+        # Semantic surfaces own their paired foreground/background colors.
+        # Tracking still provides interface zoom without replacing those roles.
+        css += """
+button.destructive-action label.aterm-label,
+button.suggested-action label.aterm-label,
+infobar label.aterm-label { color: inherit; }
+"""
         self._provider.load_from_data(css.encode())
         for widget in list(self._widgets):
             if isinstance(widget, Gtk.Label) and hasattr(widget, "_aterm_key_values"):
@@ -196,6 +203,13 @@ def style_menu(menu: Gtk.Menu, owner: Gtk.Widget) -> None:
             manager.track(menu)
             return
         parent = parent.get_transient_for()
+
+
+def style_notice(bar: Gtk.InfoBar) -> None:
+    """Track a packed notice explicitly; Gtk.Box packing does not emit add."""
+    manager = getattr(bar.get_toplevel(), "_aterm_chrome_style", None)
+    if manager is not None:
+        manager.track(bar)
 
 
 def run_dialog(dialog: Gtk.Dialog) -> int:

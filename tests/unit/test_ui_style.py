@@ -1,6 +1,7 @@
 """UI-001/004: color roles, readable pairs and strict terminal/viewer exclusion."""
 
 import gi
+import pytest
 gi.require_version("Gtk", "3.0")
 gi.require_version("Vte", "2.91")
 from gi.repository import Gtk, Vte
@@ -9,6 +10,93 @@ from display_marker import needs_display
 from aterm.ui_style import ChromeStyle, DARK, LIGHT, key_values, role
 
 pytestmark = needs_display
+
+
+@pytest.mark.parametrize('dark', [False, True])
+@pytest.mark.parametrize('semantic_class', ['destructive-action', 'suggested-action'])
+def test_semantic_button_keeps_its_native_foreground_while_zooming(dark, semantic_class):
+    """Zoomed action text must retain its theme's semantic foreground/background pair."""
+    from tests.waiting import iterate_gtk, wait_until
+    window = Gtk.Window()
+    button = Gtk.Button(label='Confirm scoped action')
+    button.get_style_context().add_class(semantic_class)
+    window.add(button)
+    settings = window.get_settings()
+    theme = settings.get_property('gtk-theme-name')
+    original_dark = settings.get_property('gtk-application-prefer-dark-theme')
+    settings.set_property('gtk-theme-name', 'Adwaita')
+    settings.set_property('gtk-application-prefer-dark-theme', dark)
+    window.show_all()
+    label = button.get_child()
+    try:
+        assert wait_until(window.get_mapped, iterate=iterate_gtk)
+        baseline = label.get_style_context().get_font(Gtk.StateFlags.NORMAL).get_size()
+        manager = ChromeStyle(window)
+        manager.set_text_scale(200)
+        assert wait_until(lambda: label.get_style_context().get_font(
+            Gtk.StateFlags.NORMAL).get_size() == 2 * baseline, iterate=iterate_gtk)
+
+        def native_foreground():
+            actual = label.get_style_context().get_color(Gtk.StateFlags.NORMAL)
+            expected = button.get_style_context().get_color(Gtk.StateFlags.NORMAL)
+            return all(abs(getattr(actual, channel) - getattr(expected, channel)) < 0.001
+                       for channel in ('red', 'green', 'blue', 'alpha'))
+
+        assert wait_until(native_foreground, iterate=iterate_gtk)
+    finally:
+        window.destroy()
+        settings.set_property('gtk-theme-name', theme)
+        settings.set_property('gtk-application-prefer-dark-theme', original_dark)
+
+
+@pytest.mark.parametrize('notice', ['application', 'update'])
+@pytest.mark.parametrize('dark', [False, True])
+def test_late_notice_uses_interface_zoom_and_native_message_foreground(notice, dark):
+    """Notice bars packed after startup stay legible at the chosen interface scale."""
+    from types import SimpleNamespace
+    from tests.waiting import iterate_gtk, wait_until
+    from aterm.app import AtermApplication
+    from aterm.update_controller import UpdateController
+    window = Gtk.Window()
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    window.add(box)
+    anchor = Gtk.Label(label='Already visible chrome')
+    box.pack_start(anchor, False, False, 0)
+    settings = window.get_settings()
+    theme = settings.get_property('gtk-theme-name')
+    original_dark = settings.get_property('gtk-application-prefer-dark-theme')
+    settings.set_property('gtk-theme-name', 'Adwaita')
+    settings.set_property('gtk-application-prefer-dark-theme', dark)
+    manager = ChromeStyle(window)
+    manager.set_text_scale(200)
+    window.show_all()
+    try:
+        assert wait_until(window.get_mapped, iterate=iterate_gtk)
+        if notice == 'application':
+            owner = SimpleNamespace(window=window, workspace_pane=box, info_bar=None)
+            AtermApplication.show_info_bar(owner, 'Automatic workspace backup failed')
+            bar = owner.info_bar
+        else:
+            updates = UpdateController(lambda *_args: None, lambda: False, lambda *_args: None)
+            updates.attach(box)
+            updates.check(manual=True)
+            bar = updates.bar
+        label = next(child for child in bar.get_content_area().get_children()
+                     if isinstance(child, Gtk.Label))
+
+        def same_size():
+            return (label.get_style_context().get_font(Gtk.StateFlags.NORMAL).get_size()
+                    == anchor.get_style_context().get_font(Gtk.StateFlags.NORMAL).get_size())
+
+        assert wait_until(same_size, iterate=iterate_gtk)
+        actual = label.get_style_context().get_color(Gtk.StateFlags.NORMAL)
+        expected = bar.get_style_context().get_color(Gtk.StateFlags.NORMAL)
+        assert all(abs(getattr(actual, channel) - getattr(expected, channel)) < 0.001
+                   for channel in ('red', 'green', 'blue', 'alpha'))
+    finally:
+        window.destroy()
+        settings.set_property('gtk-theme-name', theme)
+        settings.set_property('gtk-application-prefer-dark-theme', original_dark)
 
 
 def test_tracking_never_tags_terminal_or_viewer_text_and_keeps_terminal_font():
