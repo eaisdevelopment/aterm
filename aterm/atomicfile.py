@@ -9,6 +9,8 @@ the durability rules cannot drift apart.
 from __future__ import annotations
 
 import os
+import ctypes
+import errno
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
@@ -45,6 +47,19 @@ def fsync_directory(directory) -> None:
         os.close(descriptor)
 
 
+def rename_noreplace(source: str | Path, target: str | Path, *, directory_fd: int | None = None) -> None:
+    """Publish a file or directory with one Linux rename, never replacing a racing name."""
+    rename = getattr(ctypes.CDLL(None, use_errno=True), "renameat2", None)
+    if rename is None:
+        raise OSError(errno.ENOSYS, "This system cannot safely publish without replacing a destination")
+    rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+    rename.restype = ctypes.c_int
+    descriptor = -100 if directory_fd is None else directory_fd  # Linux AT_FDCWD.
+    if rename(descriptor, os.fsencode(source), descriptor, os.fsencode(target), 1):
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), str(target))
+
+
 def write_atomic(
     path,
     data: bytes,
@@ -79,10 +94,9 @@ def write_atomic(
         if replace_existing:
             os.replace(temporary, target)
         else:
-            # An atomic hard-link publication cannot replace even a racing
-            # destination. Both names refer to our already complete regular file.
-            os.link(temporary, target, follow_symlinks=False)
-            temporary.unlink()
+            # A single commit leaves no fallible staging-name unlink after the
+            # target becomes visible. Unsupported filesystems refuse safely.
+            rename_noreplace(temporary, target)
         fsync_directory(directory)
     except BaseException:
         try:

@@ -67,7 +67,7 @@
         "aterm/layouts_controller.py:94-97",
         "aterm/layouts_controller.py:106-120",
         "aterm/state.py:143-163",
-        "aterm/session_files_controller.py:136-142"
+        "aterm/session_files_controller.py:139-145"
       ],
       "status": "reviewed",
       "spec_text": "loading a saved layout can hide a live terminal that was created after the layout was saved. a named layout replaces the visible hierarchy. aterm keeps the omitted terminal's ownership record so the operator can bring its existing session back into view."
@@ -89,7 +89,7 @@
         "aterm/layouts_controller.py:106-120",
         "aterm/state.py:143-163",
         "aterm/recovery_controller.py:269-278",
-        "aterm/session_files_controller.py:136-142"
+        "aterm/session_files_controller.py:139-145"
       ],
       "status": "reviewed",
       "spec_text": "loading a saved layout can hide a live terminal that was created after the layout was saved. a named layout replaces the visible hierarchy. aterm keeps the omitted terminal's ownership record so the operator can bring its existing session back into view."
@@ -137,7 +137,7 @@
       "code": [
         "aterm/layouts_controller.py:LayoutsController.load",
         "aterm/app.py:AtermApplication._install_saved_layout",
-        "aterm/session_files_controller.py:136-142"
+        "aterm/session_files_controller.py:139-145"
       ],
       "status": "reviewed",
       "spec_text": "loading replaces the visible groups, projects and terminals with the named layout. the same atomic configuration write keeps ownership records for omitted terminals whose sessions are live or unknown. after persistence succeeds, aterm detaches the old vte clients and reconciles the loaded layout on the dedicated tmux server."
@@ -149,10 +149,10 @@
       "code": [
         "aterm/state.py:143-163",
         "aterm/layouts_controller.py:106-120",
-        "aterm/config.py:458-466",
-        "aterm/config.py:475-482",
+        "aterm/config.py:459-467",
+        "aterm/config.py:476-483",
         "aterm/tmux.py:95-104",
-        "aterm/session_files_controller.py:136-142"
+        "aterm/session_files_controller.py:139-145"
       ],
       "status": "reviewed",
       "spec_text": "loading replaces the visible groups, projects and terminals with the named layout. the same atomic configuration write keeps ownership records for omitted terminals whose sessions are live or unknown. after persistence succeeds, aterm detaches the old vte clients and reconciles the loaded layout on the dedicated tmux server."
@@ -166,7 +166,7 @@
         "aterm/app.py:AtermApplication._install_saved_layout",
         "aterm/workspace.py:Workspace.reset",
         "aterm/tmux.py:TMUX_SERVER",
-        "aterm/session_files_controller.py:136-142"
+        "aterm/session_files_controller.py:139-145"
       ],
       "status": "reviewed",
       "spec_text": "loading replaces the visible groups, projects and terminals with the named layout. the same atomic configuration write keeps ownership records for omitted terminals whose sessions are live or unknown. after persistence succeeds, aterm detaches the old vte clients and reconciles the loaded layout on the dedicated tmux server."
@@ -225,7 +225,7 @@
         "aterm/layouts_controller.py:106-120",
         "aterm/recovery_controller.py:163-178",
         "aterm/config.py:253-262",
-        "aterm/session_files_controller.py:136-142"
+        "aterm/session_files_controller.py:139-145"
       ],
       "status": "reviewed",
       "spec_text": "i created a terminal after saving a layout. i can load that layout, restart aterm, and find the terminal under outside this layout. show here adds it to its original project if that project exists in the layout. if the project is missing, i choose an existing destination project. i return to the same session and pane."
@@ -322,7 +322,7 @@
         "aterm/state.py:83-88",
         "aterm/recovery_controller.py:280-292",
         "aterm/layouts_controller.py:106-120",
-        "aterm/session_files_controller.py:136-142"
+        "aterm/session_files_controller.py:139-145"
       ],
       "status": "reviewed",
       "spec_text": "i can handle an unavailable server or a failed configuration write without losing track of sessions. close sessions and quit still names and acts on the current layout's terminals."
@@ -347,7 +347,7 @@
         "aterm/layouts_controller.py:106-120",
         "aterm/app.py:AtermApplication._install_saved_layout",
         "aterm/state.py:65-68",
-        "aterm/session_files_controller.py:136-142"
+        "aterm/session_files_controller.py:139-145"
       ],
       "status": "reviewed",
       "spec_text": "fr-001 layout load replaces the visible hierarchy. in the same atomic write, aterm carries forward existing outside-layout records and keeps each newly omitted terminal with live or unknown liveness. a terminal id and session name each have one durable record across both collections. a record present in the new visible layout leaves the outside-layout collection. failed persistence leaves the prior layout and attachments in place."
@@ -359,10 +359,10 @@
       "code": [
         "aterm/state.py:143-163",
         "aterm/layouts_controller.py:106-120",
-        "aterm/config.py:458-466",
-        "aterm/config.py:475-482",
+        "aterm/config.py:459-467",
+        "aterm/config.py:476-483",
         "aterm/tmux.py:95-104",
-        "aterm/session_files_controller.py:136-142"
+        "aterm/session_files_controller.py:139-145"
       ],
       "status": "reviewed",
       "spec_text": "fr-001 layout load replaces the visible hierarchy. in the same atomic write, aterm carries forward existing outside-layout records and keeps each newly omitted terminal with live or unknown liveness. a terminal id and session name each have one durable record across both collections. a record present in the new visible layout leaves the outside-layout collection. failed persistence leaves the prior layout and attachments in place."
@@ -386,7 +386,7 @@
       "code": [
         "aterm/state.py:StateStore.outside_after_load",
         "aterm/layouts_controller.py:LayoutsController.load",
-        "aterm/session_files_controller.py:136-142"
+        "aterm/session_files_controller.py:139-145"
       ],
       "status": "reviewed",
       "spec_text": "fr-001 layout load replaces the visible hierarchy. in the same atomic write, aterm carries forward existing outside-layout records and keeps each newly omitted terminal with live or unknown liveness. a terminal id and session name each have one durable record across both collections. a record present in the new visible layout leaves the outside-layout collection. failed persistence leaves the prior layout and attachments in place."
@@ -397,9 +397,9 @@
       "text": "Failed persistence leaves the prior layout and attachments in place.",
       "code": [
         "aterm/layouts_controller.py:106-120",
-        "aterm/config.py:458-466",
-        "aterm/config.py:475-482",
-        "aterm/session_files_controller.py:136-142"
+        "aterm/config.py:459-467",
+        "aterm/config.py:476-483",
+        "aterm/session_files_controller.py:139-145"
       ],
       "status": "reviewed",
       "spec_text": "fr-001 layout load replaces the visible hierarchy. in the same atomic write, aterm carries forward existing outside-layout records and keeps each newly omitted terminal with live or unknown liveness. a terminal id and session name each have one durable record across both collections. a record present in the new visible layout leaves the outside-layout collection. failed persistence leaves the prior layout and attachments in place."
@@ -520,9 +520,9 @@
         "aterm/layouts_controller.py:106-120",
         "aterm/state.py:143-163",
         "aterm/config.py:245-251",
-        "aterm/config.py:458-466",
+        "aterm/config.py:459-467",
         "aterm/model.py:MAX_OUTSIDE_LAYOUT",
-        "aterm/session_files_controller.py:136-142"
+        "aterm/session_files_controller.py:139-145"
       ],
       "status": "reviewed",
       "spec_text": "fr-003 aterm retains up to 256 outside-layout records. a fresh discovery with a definitive missing or ended result permits removal. timeout, error, or incomplete discovery keeps the record. if a load would exceed capacity after pruning verified ended records, aterm reports the count and limit before persisting and leaves the old layout active. if a cleanup write fails, the durable records remain and cleanup can retry."
@@ -632,7 +632,7 @@
       "code": [
         "aterm/recovery_controller.py:269-278",
         "aterm/layout_editor.py:215-242",
-        "aterm/config.py:475-482"
+        "aterm/config.py:476-483"
       ],
       "status": "reviewed",
       "spec_text": "fr-005 show here makes a known terminal visible. aterm verifies that the exact session is live and still has the creation timestamp shown by discovery. it persists the visible project association and removal from the outside-layout collection together, and attaches only after the write. if verification fails, the entry keeps its prior association until reconciliation confirms an end. a failed write leaves the record in its previous location."
@@ -819,7 +819,7 @@
         "aterm/recovery_controller.py:222-228",
         "aterm/layouts_controller.py:LayoutsController._finish_load_discovery",
         "aterm/session_files_controller.py:SessionFilesController._active",
-        "aterm/session_files_controller.py:131-142"
+        "aterm/session_files_controller.py:134-145"
       ],
       "status": "reviewed",
       "spec_text": "fr-008 discovery and checks run on the existing tmux worker. applying a result on the gtk thread requires the current layout generation. dismissed dialogs and stale results cannot apply changes to a replacement layout."
@@ -835,7 +835,7 @@
         "aterm/app.py:AtermApplication._bump_generation",
         "aterm/layouts_controller.py:LayoutsController._finish_load_discovery",
         "aterm/session_files_controller.py:SessionFilesController._active",
-        "aterm/session_files_controller.py:131-142"
+        "aterm/session_files_controller.py:134-145"
       ],
       "status": "reviewed",
       "spec_text": "fr-008 discovery and checks run on the existing tmux worker. applying a result on the gtk thread requires the current layout generation. dismissed dialogs and stale results cannot apply changes to a replacement layout."

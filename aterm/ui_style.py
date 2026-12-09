@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from html import escape
 import weakref
 
 from gi.repository import Gtk, Pango
@@ -35,6 +36,13 @@ def palette(widget: Gtk.Widget) -> Palette | None:
         dark = (0.2126 * background.red + 0.7152 * background.green
                 + 0.0722 * background.blue) < 0.5
     return DARK if dark else LIGHT
+
+
+def semantic_markup(widget: Gtk.Widget, markup: str) -> str:
+    """Use native HighContrast foregrounds for semantic chrome indicators."""
+    if palette(widget) is None:
+        return escape(Pango.parse_markup(markup, -1, "_")[2])
+    return markup
 
 
 def role(widget: Gtk.Widget, name: str) -> Gtk.Widget:
@@ -160,6 +168,13 @@ label.aterm-label, label.aterm-field { color: @theme_fg_color; }
 label.aterm-label:disabled, label.aterm-field:disabled { color: @insensitive_fg_color; }
 menuitem:hover label.aterm-label { color: @theme_selected_fg_color; }
 """
+        # Semantic surfaces own their paired foreground/background colors.
+        # Tracking still provides interface zoom without replacing those roles.
+        css += """
+button.destructive-action label.aterm-label,
+button.suggested-action label.aterm-label,
+infobar label.aterm-label { color: inherit; }
+"""
         self._provider.load_from_data(css.encode())
         for widget in list(self._widgets):
             if isinstance(widget, Gtk.Label) and hasattr(widget, "_aterm_key_values"):
@@ -196,6 +211,13 @@ def style_menu(menu: Gtk.Menu, owner: Gtk.Widget) -> None:
             manager.track(menu)
             return
         parent = parent.get_transient_for()
+
+
+def style_notice(bar: Gtk.InfoBar) -> None:
+    """Track a packed notice explicitly; Gtk.Box packing does not emit add."""
+    manager = getattr(bar.get_toplevel(), "_aterm_chrome_style", None)
+    if manager is not None:
+        manager.track(bar)
 
 
 def run_dialog(dialog: Gtk.Dialog) -> int:

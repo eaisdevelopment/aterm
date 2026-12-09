@@ -13,6 +13,94 @@ from aterm.tmux import Discovery
 from aterm.workspace_document import snapshot_workspace
 
 
+@pytest.mark.parametrize('action', ['save', 'load'])
+def test_slow_chosen_path_keeps_main_context_responsive(tmp_path, monkeypatch, action):
+    """Filesystem canonicalization must let GTK dispatch input while it waits."""
+    import threading
+    from gi.repository import GLib
+    from aterm.background_work import BackgroundWork
+    from aterm.startup_recovery import wait_for_startup_work
+    from aterm.tmux import AsyncRunner
+
+    controller, _store, path, _config, _trace, _notices, _errors, _window = fixture_controller(
+        tmp_path, monkeypatch)
+    monkeypatch.setattr(module, 'wait_for_startup_work', wait_for_startup_work)
+    work = BackgroundWork(AsyncRunner())
+    controller._submit_file = work.submit_file
+    original_resolve = module.Path.resolve
+    dispatched, responsive = threading.Event(), []
+
+    def dispatch_input():
+        dispatched.set()
+        return GLib.SOURCE_REMOVE
+
+    def slow_resolve(selected, *args, **kwargs):
+        if selected == path:
+            GLib.idle_add(dispatch_input)
+            # A bounded delayed filesystem response: GTK must dispatch before
+            # this response becomes available, not after canonicalization ends.
+            responsive.append(dispatched.wait(2))
+        return original_resolve(selected, *args, **kwargs)
+
+    monkeypatch.setattr(module.Path, 'resolve', slow_resolve)
+    try:
+        assert getattr(controller, f'request_{action}')()
+        assert responsive == [True]
+    finally:
+        work.close()
+
+
+@pytest.mark.parametrize('interruption', ['generation', 'closing'])
+def test_stale_path_validation_cannot_start_the_load(tmp_path, monkeypatch, interruption):
+    """A path result from an old lifecycle never starts the next file operation."""
+    import threading
+    from gi.repository import GLib
+    from aterm.background_work import BackgroundWork
+    from aterm.startup_recovery import wait_for_startup_work
+    from aterm.tmux import AsyncRunner
+
+    controller, store, path, config, trace, notices, errors, window = fixture_controller(
+        tmp_path, monkeypatch)
+    previous, before = store.layout, config.read_bytes()
+    closed, dispatched, submissions = [False], threading.Event(), []
+    controller._closing = lambda: closed[0]
+    work = BackgroundWork(AsyncRunner())
+    monkeypatch.setattr(module, 'wait_for_startup_work', wait_for_startup_work)
+
+    def submit(action, done):
+        submissions.append(action)
+        return work.submit_file(action, done)
+
+    controller._submit_file = submit
+    original_resolve = module.Path.resolve
+
+    def invalidate():
+        if interruption == 'generation':
+            store.bump_generation()
+        else:
+            closed[0] = True
+        dispatched.set()
+        return GLib.SOURCE_REMOVE
+
+    def slow_resolve(selected, *args, **kwargs):
+        if selected == path:
+            GLib.idle_add(invalidate)
+            dispatched.wait(2)
+        return original_resolve(selected, *args, **kwargs)
+
+    monkeypatch.setattr(module.Path, 'resolve', slow_resolve)
+    try:
+        assert not controller.request_load()
+        assert len(submissions) == 1  # Path validation alone, never a document read.
+        assert store.layout is previous and config.read_bytes() == before
+        assert not trace and not notices and not errors and store.operation is None
+        assert controller._folder is None
+        if not closed[0]:
+            assert window.sensitive
+    finally:
+        work.close()
+
+
 def fixture_controller(tmp_path, monkeypatch):
     old = AppState([Group('g_old', 'Old', [Project('p_old', 'Old', str(tmp_path), [
         Terminal('t_keep', 'Keep'), Terminal('t_omit', 'Omit'),

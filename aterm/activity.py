@@ -16,10 +16,11 @@ class ActivityStatus(Enum):
     WATCHING = (0, "Watching", "")
     UNAVAILABLE = (0, "Activity unavailable", "")
     ENDED = (0, "Ended", "")
-    RECENT = (1, "Recent activity", "#3584e4")
-    QUIET = (2, "Quiet", "#2e9d47")
-    QUIET_5M = (3, "Quiet 5m+", "#b2850d")
-    QUIET_10M = (4, "Quiet 10m+", "#d84848")
+    # Each hue also meets 3:1 against both selected chrome backgrounds.
+    RECENT = (1, "Recent activity", "#3987e5")
+    QUIET = (2, "Quiet", "#2d9945")
+    QUIET_5M = (3, "Quiet 5m+", "#ab7f0c")
+    QUIET_10M = (4, "Quiet 10m+", "#dc5c5c")
 
     def __init__(self, priority: int, label: str, colour: str) -> None:
         self.priority = priority

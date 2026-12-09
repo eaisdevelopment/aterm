@@ -39,6 +39,7 @@ All notable changes to ATerm are recorded here. The format follows
 
 ### Fixed
 
+- Preserve workspace backups when the configuration directory is a symbolic link.
 - Remove privately staged copies after a publication failure even when copied
   directories were read-only, preserving source bytes and permissions.
 - Take the Debian launcher from the pinned source, and build usable identical
@@ -46,6 +47,9 @@ All notable changes to ATerm are recorded here. The format follows
 
 ### Compatibility
 
+- Exclusive recovery, rollback-copy and diagnostic publication requires Linux
+  no-replace rename support from the filesystem. Unsupported operations refuse
+  while preserving existing names; there is no overwrite fallback.
 - Configuration schema 5 adds project-order mode. The first successful rewrite
   of schema 4 preserves its exact original bytes as `config.json.pre-v5`.
   Older releases cannot read schema 5; restore the preserved schema-4 copy

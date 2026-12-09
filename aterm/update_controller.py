@@ -141,5 +141,7 @@ class UpdateController:
 
         bar.connect("response", respond)
         self._container.pack_start(bar, False, False, 0)
+        from aterm.ui_style import style_notice
+        style_notice(bar)
         bar.show_all()
         self.bar = bar

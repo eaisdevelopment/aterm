@@ -177,6 +177,37 @@ def test_failed_startup_persistence_keeps_current_config_and_allows_cancel(tmp_p
     assert len(errors) == 1 and not controller._ready
 
 
+@pytest.mark.parametrize('closed', [True, False], ids=['closed', 'window-destroyed'])
+def test_failed_startup_does_not_prompt_again_after_window_closes(tmp_path, monkeypatch, closed):
+    state, _store, controller, _worker, _notices, path, tabs = make_recovery_fixture(tmp_path)
+    point = WorkspaceHistory(path).record(1, snapshot_workspace(state, tabs))
+    before, backup = path.read_bytes(), point.read_bytes()
+    choices = []
+    monkeypatch.setattr(recovery, 'wait_for_startup_work', lambda _submit, work: work())
+
+    def choose(*_args):
+        choices.append('fresh')
+        assert len(choices) == 1, 'Recovery prompted again after its window closed'
+        return 'fresh'
+
+    def fail(*_args):
+        raise ConfigError(path, 'injected write failure')
+
+    def close_after_error(*_args):
+        if closed:
+            controller.close()
+        else:
+            monkeypatch.setattr(controller, '_window', lambda: None)
+
+    monkeypatch.setattr(controller, '_choose_startup', choose)
+    monkeypatch.setattr(recovery, 'save_config', fail)
+    monkeypatch.setattr(recovery.dialogs, 'show_error', close_after_error)
+    assert controller.prepare_startup() is None
+    assert choices == ['fresh']
+    assert path.read_bytes() == before and point.read_bytes() == backup
+    assert not controller._ready
+
+
 def test_document_records_are_not_authority_to_adopt_live_or_unknown_sessions(tmp_path):
     state, _store, _controller, _worker, _notices, _path, tabs = make_recovery_fixture(tmp_path)
     state.outside_layout.append(OutsideTerminal(Terminal('t_forged', 'Forged'), 'p_old', 'Old'))
