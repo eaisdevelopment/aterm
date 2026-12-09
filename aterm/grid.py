@@ -199,10 +199,13 @@ class TerminalGrid(Gtk.Box):
         cell.show_all()
         return cell
 
-    def set_cell_state(self, widget: Gtk.Widget, state: TerminalState) -> None:
+    def set_cell_state(
+        self, widget: Gtk.Widget, state: TerminalState,
+        activity_colour: str = "", activity: str | None = None,
+    ) -> None:
         labels = self._cell_labels.get(widget.get_parent())
         if labels is not None:
-            apply_status(labels.status, state)
+            apply_status(labels.status, state, activity_colour, activity)
 
     def has_placeholder(self) -> bool:
         return not self.cells
