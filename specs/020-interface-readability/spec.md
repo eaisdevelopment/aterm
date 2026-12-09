@@ -36,6 +36,9 @@ to style terminal ancestors. The styling module must support that boundary.
   field, sorting semantics, accessible text and focus. Avoid horizontal scrolling;
   vertical overflow remains accessible within the narrow panel. A manual
   narrower divider is allowed. Do not enlarge the panel to fit wider content.
+  Initially reserve space for the bounded resource summary before giving spare
+  height to Supervisor; both sections remain manually resizable. This replaces
+  spec 018's original equal-height default to avoid unnecessary outer scrolling.
 
 Plan: reuse GTK3 CSS on explicitly tagged chrome and existing renderers. The
 constitution check passes under the owner-approved UI-only scope; no new data
