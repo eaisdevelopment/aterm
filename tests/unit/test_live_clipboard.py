@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import signal
 import struct
 import subprocess
 import sys
@@ -21,6 +22,7 @@ from aterm.clipboard import clipboard
 from aterm.model import Project, Terminal
 from aterm.terminal import TerminalTab, Vte
 from tests.waiting import iterate_gtk, wait_until
+from tests.pointer_input import NativePointer
 
 pytestmark = [
     needs_display,
@@ -132,3 +134,131 @@ def test_clipboard_shortcuts_with_a_real_vte_and_tmux_pane(live_server, tmp_path
         board.clear()
         tab.destroy()
         window.destroy()
+
+
+_MOUSE_RECORDER = r'''
+import os, subprocess, sys, tty
+from pathlib import Path
+tty.setraw(0)
+trace = Path(sys.argv[1])
+trace.write_bytes(b"")
+os.write(1, b"abcdefghijklmnopqrstuvwxyz\r\nMouse clipboard recorder\r\n")
+child = subprocess.Popen([sys.executable, "-c",
+    "import os,signal; os.write(1,b'\\x1b[?1000h\\x1b[?1002h\\x1b[?1003h\\x1b[?1006hMOUSE ARMED'); signal.pause()"])
+Path(sys.argv[2]).write_text(str(child.pid))
+try:
+    with trace.open("ab", buffering=0) as output:
+        while data := os.read(0, 4096):
+            output.write(data)
+finally:
+    if child.poll() is None:
+        child.terminate()
+    child.wait()
+'''
+
+
+def test_mouse_clipboard_survives_child_crash_and_same_pane_reconnect(live_server, tmp_path):
+    """Native pointer/keys, real input bytes, abnormal exit and retained pane."""
+    trace, child_file = tmp_path / "input", tmp_path / "mouse-child"
+    terminal = Terminal("t_mouse_clipboard", "Mouse clipboard")
+    project = Project("p_mouse_clipboard", "Mouse clipboard", str(tmp_path))
+    name = terminal.session_name
+    result = live_server.run("new-session", "-d", "-s", name,
+                             sys.executable, "-c", _MOUSE_RECORDER,
+                             str(trace), str(child_file))
+    assert result.returncode == 0, result.stderr
+    assert live_server.run("set-option", "-g", "status", "off").returncode == 0
+    identity_format = "#{session_id}|#{pane_id}|#{pane_pid}"
+    def value(fmt):
+        result = live_server.run("list-panes", "-t", "=" + name, "-F", fmt)
+        assert result.returncode == 0, result.stderr
+        return result.stdout.strip()
+    original = value(identity_format)
+    windows, tabs = [], []
+    def attach():
+        window = Gtk.Window()
+        window.set_decorated(False)
+        if Gdk.Display.get_default().__gtype__.name == "GdkWaylandDisplay":
+            window.fullscreen()
+        window.set_default_size(600, 300)
+        tab = TerminalTab(project, terminal, live_server.tmux)
+        windows.append(window)
+        tabs.append(tab)
+        window.add(tab.widget)
+        window.show_all()
+        tab.attach()
+        vte = tab._vte
+        assert _until(lambda: tab._attached and "MOUSE ARMED" in
+                      vte.get_text_format(Vte.Format.TEXT))
+        if Gdk.Display.get_default().__gtype__.name == "GdkWaylandDisplay":
+            assert _until(lambda: window.get_window().get_state() & Gdk.WindowState.FULLSCREEN)
+        tab.grab_focus()
+        assert _until(vte.is_focus)
+        return window, tab
+    board = clipboard()
+    pointer = None
+    try:
+        window, tab = attach()
+        assert _until(lambda: child_file.exists() and value("#{mouse_any_flag}") == "1")
+        for phase in ("live-child", "abnormal-child-exit", "reattached"):
+            if phase == "abnormal-child-exit":
+                child_pid = int(child_file.read_text())
+                pane_pid = int(original.rsplit("|", 1)[1])
+                status = Path(f"/proc/{child_pid}/status").read_text()
+                assert f"PPid:\t{pane_pid}\n" in status
+                os.kill(child_pid, signal.SIGKILL)
+                assert _until(lambda: "State:\tZ" in Path(f"/proc/{child_pid}/status").read_text())
+            elif phase == "reattached":
+                tab.destroy()
+                window.destroy()
+                window, tab = attach()
+            assert value(identity_format) == original
+            assert value("#{mouse_any_flag}") == "1", phase
+            vte = tab._vte
+            pointer = NativePointer(window, vte)
+            width, height = vte.get_char_width(), vte.get_char_height()
+            motion = []
+            handler = vte.connect("motion-notify-event", lambda *_: motion.append(True) or False)
+            pointer.move(2 * width, height / 2)
+            assert _until(lambda: motion)
+            # The all-motion hover is deliberately outside the clipboard gesture.
+            assert _until(lambda: trace.read_bytes().endswith(b"M"))
+            before = trace.read_bytes()
+            board.set_text("KEEP REGULAR CLIPBOARD", -1)
+            pointer.button(1, True)
+            assert _until(lambda: vte.is_focus())
+            pointer.move(9 * width, height / 2)
+            pointer.button(1, False)
+            assert _until(vte.get_has_selection), phase
+            assert board.wait_for_text() == "KEEP REGULAR CLIPBOARD"
+            _press(window, "ctrl+c")
+            assert _until(lambda: board.wait_for_text() == "abcdefghijklmnopqrstuvwxyz"[2:9]), (
+                phase, board.wait_for_text(), vte.get_text_format(Vte.Format.TEXT),
+            )
+            assert trace.read_bytes() == before, phase
+            paste = "café\nsecond line"
+            board.set_text(paste, -1)
+            _press(window, "ctrl+v")
+            # Native VTE converts pasted line feeds to terminal carriage returns.
+            # There is no trailing line break, so no extra Enter is permitted.
+            pasted_bytes = paste.encode().replace(b"\n", b"\r")
+            assert _until(lambda: trace.read_bytes() == before + pasted_bytes), phase
+            vte.unselect_all()
+            _press(window, "ctrl+c")
+            expected = before + pasted_bytes + b"\x03"
+            assert _until(lambda: trace.read_bytes() == expected), phase
+            assert not _until(lambda: trace.read_bytes() != expected, timeout=0.2)
+            vte.disconnect(handler)
+            # These are separate drags, not a double-click gesture at the same
+            # cell across lifecycle phases.
+            click_time = Gtk.Settings.get_default().get_property("gtk-double-click-time")
+            _until(lambda: False, timeout=click_time / 1000 + 0.05)
+    finally:
+        if pointer is not None:
+            pointer.button(1, False)
+            pointer.button(3, False)
+        board.clear()
+        for tab in tabs:
+            tab.destroy()
+        for window in windows:
+            window.destroy()

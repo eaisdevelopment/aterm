@@ -20,8 +20,10 @@ export PYTHONPATH="$PWD" GIO_USE_VFS=local GTK_USE_PORTAL=0 GSETTINGS_BACKEND=me
 export NO_AT_BRIDGE=1 GTK_A11Y=none G_DEBUG=fatal-criticals
 export ATERM_CLIPBOARD_PROBE=1 ATERM_TEST_CLIPBOARD_KEYS=wayland
 export ATERM_WESTON_KEY_FIFO="$XDG_RUNTIME_DIR/keyboard"
+export ATERM_WESTON_POINTER_FIFO="$XDG_RUNTIME_DIR/pointer"
 mkdir -m 700 "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME" "$TMUX_TMPDIR"
 mkfifo -m 600 "$ATERM_WESTON_KEY_FIFO"
+mkfifo -m 600 "$ATERM_WESTON_POINTER_FIFO"
 
 cc -std=c11 -Wall -Wextra -Werror -fPIC -shared \
     tests/acceptance/weston_keyboard.c -o "$run/keyboard.so" \

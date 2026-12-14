@@ -88,7 +88,7 @@ default handler: return `True` to consume, `False` to forward.
 
 | Input | Required handling | Verified API |
 |---|---|---|
-| Mouse drag | VTE-native text selection | default |
+| Mouse drag | VTE-native text selection, including under child mouse reporting | ATerm pointer policy delegates to VTE's native selection handler |
 | `Ctrl+C` with a terminal selection | Copy to the **system** clipboard; consume; do not deliver `SIGINT` | `get_has_selection()` then `copy_clipboard_format(Vte.Format.TEXT)` |
 | `Ctrl+C` with no terminal selection | Do not consume; let VTE deliver `0x03` | handler returns `False` |
 | `Ctrl+V` | Paste system-clipboard text through VTE's native paste; consume so no raw `^V` leaks; no added newline | `paste_clipboard()` |
@@ -100,6 +100,15 @@ default handler: return `True` to consume, `False` to forward.
 | Any other key | The focused VTE and tmux receive the existing event path. Plain Ctrl+letter, Alt+letter, Alt+digit, Ctrl+Page Up and Ctrl+Page Down, Escape and the remaining function keys stay out of ATerm's global bindings. | Clipboard handler returns `False` for other keys |
 
 ### Hard rules
+
+BL-D34 (owner correction, 14 December 2026) reserves ordinary left drag and
+right-click for the native selection/menu even under child mouse reporting.
+ATerm may adapt pointer-event modifiers to VTE's existing bypass; the user must
+not need Shift. A new plain drag replaces rather than extends the old selection.
+Explicit Shift, double/triple click and existing wheel handling are preserved.
+No selection/copy gesture may send a click/drag or Ctrl+C interrupt to the child.
+This overrides the earlier SEC-13 acceptance of Shift-drag as the only route;
+it does not enable tmux mouse or add a tmux-buffer clipboard bridge.
 
 1. **Gate every copy on `get_has_selection()`.** Calling `copy_clipboard_format(TEXT)` with no
    selection overwrites the system clipboard with an empty string (verified `KEEP_ME` → `""`).
