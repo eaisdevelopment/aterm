@@ -7,21 +7,25 @@ its own PR), then use it.
 | Script | What it does |
 |---|---|
 | `pr-status.sh` | Open PRs with head → base, mergeability and CI |
+| `inspect-ci.sh PR SHA OUTPUT` | Read exact-head check metadata and save failed GitHub job logs to a new private local directory; does not rerun jobs or send logs to a reviewer service |
 | `merge-prs.sh N...` | Merge PRs in order; stop at the first that is not MERGEABLE with all CI green and a `qa/acodex` PASS on its head; retarget PRs stacked on a merged branch to main |
 | `qa-pass.sh PR SHA REPORT` | Record acodex's PASS as the `qa/acodex` status on the exact head acodex tested; refused if the PR moved since |
 | `protect-main.sh` | Make GitHub require `test`, `launch`, `wayland` and `qa/acodex` on main, including for admins |
 | `retarget-pr.sh N BASE` | Change a PR's base through the REST API (`gh pr edit --base` fails here) |
+| `describe-pr.sh N TITLE BODY_FILE` | Update a PR's concrete title/body through REST, preserving body-file newlines |
 | `trial-merge.sh [--test] BRANCH...` | Merge branches onto origin/main in a throwaway worktree, report conflicts, and optionally run the suite as CI does |
+| `integrate-worktree.sh WT BRANCH...` | Merge explicit remote pins into a clean isolated integrate/ or release/ worktree; preserve conflicts for resolution, never push or change main/tags |
 | `watch-remote.sh [MIN]` | Wait until a branch or the PR list changes on origin |
 | `new-worktree.sh BRANCH [BASE]` | Start a branch in its own worktree from origin/main; refuses a branch that already exists on origin |
 | `open-worktree.sh BRANCH` | Check out an existing remote branch in its own worktree (for rebases and fix-ups) |
-| `ship-branch.sh WT SUBJECT [BODY]` | Commit a worktree, push, and open the PR if none is open; refuses main |
+| `ship-branch.sh WT SUBJECT [BODY]` | Commit a worktree, push, and open the PR if none is open; refuses main. `OPS_PR_DRAFT=1` opens a draft; `OPS_PR_BASE` chooses a stack base. |
 | `wait-main-ci.sh [MIN]` | Wait for the CI run on origin/main's commit; exit 0 only on success |
 | `rebase-branch.sh WT [ONTO]` | Rebase a worktree's branch onto origin/main and push with lease; aborts and lists files on conflict |
 | `close-pr.sh N REASON` | Close a PR with a comment and delete its branch |
 | `release.sh VERSION EVIDENCE.json CHECKLIST.md` | Verify the exact main candidate, wait for the tag workflow, attach the completed evidence, and publish the draft |
 | `move-stable.sh VERSION` | Point `stable` at a published release after the owner's sign-off |
 | `prepare-release.sh --candidate VERSION OUTPUT` | Prepare the exact current source archive, version marker, release notes and checksum for review without creating a tag or release |
+| `export-replay-bundle.sh WORKTREE FULL_SHA OUTPUT` | Export a clean exact HEAD and release tags with full history into a new private directory for disposable acceptance; no fetch, refs or publication |
 | `test_guard.py` | Run a trusted test argv in a verified bounded service outside the invoking pane; see [limits and evidence](test-guard.md) |
 | `incident_evidence.py --pid PID --unit UNIT` | Read bounded allowlisted evidence for explicitly known local targets; leaves historical pane/victim attribution unknown |
 
