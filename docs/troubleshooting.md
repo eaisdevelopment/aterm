@@ -1,6 +1,6 @@
 # ATerm support and recovery
 
-ATerm 1.3.2 supports Ubuntu 24.04 on X11 and native Wayland with the system Python 3.12, PyGObject, GTK 3, VTE 2.91 and distribution tmux. CI uses
+ATerm 1.5.1 supports Ubuntu 24.04 on X11 and native Wayland with the system Python 3.12, PyGObject, GTK 3, VTE 2.91 and distribution tmux. CI uses
 Ubuntu 24.04. Report the exact distribution version and display backend when asking about another
 environment.
 
@@ -57,9 +57,13 @@ automatic pre-migration copies.
 
 1. Quit ATerm with sessions running. Make a fresh copy of the current profile using the
    procedure above. This preserves terminal associations added since the upgrade.
-2. For a return from ATerm 1.3.2 to 1.3.1, 1.2.0, 1.1, 1.0.0 or 0.4.0, keep the active schema 4 profile.
-   These earlier releases can reopen its saved layouts, marks and terminal ownership records.
-   Keep the profile copy to preserve open file tabs and workspace order.
+2. ATerm 1.5.0 and 1.5.1 use schema 5. Before returning to 1.4.0 or another
+   schema-4 release, preserve the current profile, then restore the original
+   schema-4 `config.json.pre-v5` as `config.json`, or restore the matching
+   pre-upgrade profile. Older loaders refuse schema 5; reinstalling their
+   launcher alone does not make the current configuration compatible.
+   A return between 1.5.1 and 1.5.0 needs no schema change. Keep the profile
+   copy to preserve newer terminal associations, open file tabs and order.
    For a return to a release that uses an earlier schema, restore the earlier profile from your
    pre-upgrade copy. To restore only `config.json`, copy the matching `config.json.pre-vN` to
    `config.json` within the active profile after saving its current contents. Find the matching
