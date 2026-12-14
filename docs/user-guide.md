@@ -1,6 +1,6 @@
 # ATerm user guide
 
-This guide covers ATerm 1.4.0. See the [demo kit](demo/README.md)
+This guide covers ATerm 1.5.1. See the [demo kit](demo/README.md)
 for a repeatable introduction with disposable projects.
 
 ## Start ATerm
@@ -11,13 +11,13 @@ On Ubuntu 24.04 with a desktop session, install the system packages.
 sudo apt install git python3 python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91 tmux
 ```
 
-Clone the repository and install a desktop launcher pinned to the 1.4.0 tag. The installer
+Clone the repository and install a desktop launcher pinned to the 1.5.1 tag. The installer
 reads release tags from the Git checkout.
 
 ```sh
 git clone https://github.com/eaisdevelopment/aterm.git
 cd aterm
-bin/install-desktop --tag v1.4.0
+bin/install-desktop --tag v1.5.1
 ```
 
 If you already have a checkout, run `git fetch --tags` there before installing.
@@ -40,7 +40,9 @@ use the full path to the checkout's `bin/aterm`. See
 4. To leave terminals working while you close the window, choose
    **File → Quit (sessions keep running)**. Return to ATerm on the same tmux socket to reconnect.
 
-Projects appear alphabetically within each group. Drag a terminal or file tab within its
+The Projects heading selects alphabetical or manual order. In manual mode,
+move or drag projects within their group; alphabetical mode keeps the stored
+manual order for later. Drag a terminal or file tab within its
 project to change its position. Right-click a terminal tab and choose **Rename Terminal…**
 to rename that tab. Hover over a shortened tab label to read the full name.
 
@@ -135,7 +137,8 @@ The sidebar is included in 1.4.0 and later. Earlier releases do not have it.
 
 The right side has **Supervisor** above **Resources & Events**. Drag the dividers
 to resize the sections, or toggle **View → Supervisor and Resources** to hide
-them. Hiding the panel does not end its terminal.
+them. The sidebar stays within 15% of the window width; narrow views wrap
+controls and present process details vertically. Hiding the panel does not end its terminal.
 
 Click **Start Supervisor** for an ordinary shell. You can run your own commands
 there; ATerm does not launch an agent or type instructions automatically. The
@@ -166,9 +169,9 @@ observed pane changes during this run; it is not a persistent audit log.
 
 Provider balances and automatic resource-warning prompts remain deferred.
 
-## tmux management in the development candidate
+## tmux management
 
-These controls are in the development candidate, not the published 1.4.0 release.
+These controls shipped in 1.5.0 and are included in 1.5.1.
 Choose **Management → tmux & Sessions…** to inspect ATerm's dedicated server.
 The window shows server PID/start identity, uptime, CPU/RSS, session ownership,
 attached clients, history storage and each pane's actual history capacity.
@@ -242,7 +245,7 @@ working while it runs. A completed installation offers **Restart now** or
 unsaved-file choices and preserves running tmux sessions.
 
 Versions before 1.3.1 need one initial upgrade to gain the checker. Install the published
-1.4.0 source archive as described in the [README](../README.md#install-and-start),
+1.5.1 source archive as described in the [README](../README.md#install-and-start),
 quit with sessions running and reopen from the desktop entry. Merely opening an
 already-running old instance does not switch its code.
 
@@ -253,10 +256,12 @@ for [rollback](troubleshooting.md#return-to-an-earlier-release).
 
 ## Copy a path versus copy a file
 
-The Files context menu currently copies names, paths and URIs as clipboard text.
-It does not copy a file or directory to another project. Creating new files or
-folders directly in the tree and cross-project file Copy/Paste are recorded
-backlog items. Use your shell or file manager for those operations in this release.
+The Files context menu copies names, paths and URIs as clipboard text. Separate
+file-operation actions create a folder or empty file in the clicked directory,
+or copy a file/folder and paste it into another project's clicked directory.
+These operations do not use or change the terminal clipboard. Copies refuse
+collisions, symbolic links and special files, preserve the source and publish
+only the complete destination; they do not merge or overwrite existing entries.
 
 ## Before a presentation
 

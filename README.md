@@ -9,9 +9,9 @@ folders at once. Group projects, keep a separate set of terminals for each one,
 and browse and edit files beside the running work. Close the window and return
 to the same terminal sessions while their tmux server remains running.
 
-**Current release: [1.4.0](https://github.com/eaisdevelopment/aterm/releases/tag/v1.4.0).**
+**Current release: [1.5.1](https://github.com/eaisdevelopment/aterm/releases/tag/v1.5.1).**
 [User guide](docs/user-guide.md) · [Demo walkthrough](docs/demo/README.md) ·
-[Support and recovery](docs/troubleshooting.md) · [Release notes](docs/releases/v1.4.0.md)
+[Support and recovery](docs/troubleshooting.md) · [Release notes](docs/releases/v1.5.1.md)
 
 ## What you can do
 
@@ -56,14 +56,14 @@ by the Ubuntu release checks.
 
 ## Install and start
 
-Download `aterm-1.4.0.tar.gz` and `SHA256SUMS` from the
-[release](https://github.com/eaisdevelopment/aterm/releases/tag/v1.4.0). In the
+Download `aterm-1.5.1.tar.gz` and `SHA256SUMS` from the
+[release](https://github.com/eaisdevelopment/aterm/releases/tag/v1.5.1). In the
 download directory:
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
-tar -xzf aterm-1.4.0.tar.gz
-cd aterm-1.4.0
+tar -xzf aterm-1.5.1.tar.gz
+cd aterm-1.5.1
 ./bin/install-desktop
 ```
 
@@ -75,12 +75,17 @@ From a Git checkout, fetch the release tags and pin the desktop launcher:
 
 ```sh
 git fetch --tags
-./bin/install-desktop --tag v1.4.0
+./bin/install-desktop --tag v1.5.1
 ```
 
-This creates a separate export under `$XDG_DATA_HOME/aterm/v1.4.0`, normally
-`~/.local/share/aterm/v1.4.0`. Later edits in the checkout do not change that
+This creates a separate export under `$XDG_DATA_HOME/aterm/v1.5.1`, normally
+`~/.local/share/aterm/v1.5.1`. Later edits in the checkout do not change that
 pinned installation. See [updates and rollback](docs/user-guide.md#update-aterm).
+
+For a system installation, download `aterm_1.5.1_all.deb` and `SHA256SUMS` from
+the same release, verify the checksum, then run
+`sudo apt install ./aterm_1.5.1_all.deb`. A per-user desktop entry takes
+precedence over the system entry; check **Help → About ATerm** after reopening.
 
 ## Try a five-minute workflow
 
@@ -163,8 +168,9 @@ mouse reporting receives ordinary wheel events on its live screen. See the
 ## Groups
 
 Groups organise projects. Select a project, not a group heading, before opening
-a terminal. Projects are displayed alphabetically within each group. Group grid
-view is a separate way to see that group's existing terminals.
+a terminal. The Projects heading selects alphabetical or manual order; manual
+mode enables within-group moves and drag ordering. Group grid view is a
+separate way to see that group's existing terminals.
 
 ## Window geometry
 
@@ -254,10 +260,12 @@ coincide. Removing the project from ATerm does not remove its directory.
 
 ## Tests
 
-The [1.4.0 release evidence](https://github.com/eaisdevelopment/aterm/releases/tag/v1.4.0)
-records 1,607 tests passed on each of X11 and native Wayland, plus launch,
-schema compatibility, lint and seven invariant mutations. Those counts apply to
-that pinned release, not every later checkout or a physical usability study.
+The [1.5.1 release evidence](https://github.com/eaisdevelopment/aterm/releases/tag/v1.5.1)
+includes full X11/native Wayland suites, launch/schema compatibility, seven
+invariant mutations, native clipboard regressions and installed-package
+upgrade/rollback receipts. The composite records 178 mechanically supported
+rows and 18 explicitly unperformed human/authenticated-agent rows. Publication
+uses the attached owner decision; automation is not a physical usability study.
 
 Developers use the system interpreter and pytest. Substantial local runs must use
 [bounded test execution](scripts/ops/test-guard.md), private configuration, tmux,
@@ -285,8 +293,9 @@ a test result as evidence for a particular workflow. The
 - Session continuity requires the same live tmux server and socket; it is not reboot recovery.
 - ATerm is not a full IDE, remote fleet manager or automatic agent orchestrator.
 - Provider accounts, quotas/balances, billing and related dashboards are deferred.
-- Creating files/folders from the tree and copying file contents between project
-  trees are backlog items. Existing copy-path actions copy text, not file contents.
+- Cross-project file copies refuse collisions, symbolic links and special files;
+  they do not merge directories or overwrite destinations. Copy-path actions
+  remain separate from file-content copying and the terminal clipboard.
 - Binary or invalid UTF-8 files and some unsafe save targets are read-only.
 - Wayland compositors control window placement. Clipboard behaviour depends on
   the real focused desktop; release evidence names the tested input mechanism.

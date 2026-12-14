@@ -1,6 +1,6 @@
 # ATerm compatibility contract
 
-This contract applies through ATerm 1.3.2. The owner approved the original
+This contract applies through ATerm 1.5.1. The owner approved the original
 schema 4 compatibility contract on 4 December 2026. The release
 gate records the exact revision, historical release pins, and acceptance evidence.
 
@@ -12,7 +12,7 @@ terminal associations that survive a GUI restart.
 
 | Record | Required fields | Additional fields |
 | --- | --- | --- |
-| Root | `groups` | `version`, `outside_layout` |
+| Root | `groups` | `version`, `outside_layout`, `project_order` |
 | Group | `id`, `name`, `projects` | |
 | Project | `id`, `name`, absolute `path`, `terminals` | |
 | Terminal | `id`, `name`, `session_name` | Boolean `monitor_activity`, `slave_driver`, `marked`, each defaulting to false |
@@ -27,7 +27,8 @@ only when the suffix is a valid terminal ID. ATerm retains up to 256 outside-lay
 It keeps liveness, terminal output, time counters, and the Files pane navigation state in memory.
 
 A named layout is a separate UTF-8 JSON file under `aterm/sets/` named
-`set_<16 lowercase hexadecimal digits>.json`. Its two root fields are `name` and `groups`.
+`set_<16 lowercase hexadecimal digits>.json`. Its root fields are `name`, `groups`
+and optional `project_order` (alphabetical when omitted).
 It snapshots the visible hierarchy, terminal identities, order, and the two activity preferences.
 Manual marks and outside-layout ownership belong to the active configuration. To restore or adopt
 a live terminal, use [Recover Terminals](user-guide.md#recover-a-terminal). A separately derived
@@ -53,9 +54,10 @@ operator explicitly opens the link or chooses it in Save As.
 | 0.1.0 | 1, represented by the absence of a version key | `config.json.pre-v2` |
 | 0.2.0, 0.2.1, 0.2.2 | 2 | `config.json.pre-v3` |
 | 0.3.0 | 3, adds activity preferences | `config.json.pre-v4` |
-| 0.4.0, 1.0, 1.1, 1.2 and 1.3 | 4, adds outside-layout ownership | Same-schema reopen |
+| 0.4.0, 1.0, 1.1, 1.2, 1.3 and 1.4 | 4, adds outside-layout ownership | `config.json.pre-v5` when upgrading to 1.5 |
+| 1.5.0 and 1.5.1 | 5, adds project-order mode | Same-schema reopen |
 
-On read, older documents migrate in memory in order from 1 through 4. Before the first write
+On read, older documents migrate in memory in order from 1 through 5. Before the first write
 from an older schema, ATerm creates a copy of the original bytes. The suffix identifies the
 first migration from the original schema, even if a release crosses several schema versions.
 For example, going directly from 0.2.2 to a schema 4 release makes `config.json.pre-v3`.
@@ -67,8 +69,12 @@ chosen release on the same tmux socket. A surviving pane reattaches to the same 
 The optional 1.3 application telemetry service uses separate runtime/install
 metadata and adds no configuration schema field. Its absence or failure does
 not prevent ordinary ATerm use. See the [1.3 upgrade and rollback notes](releases/v1.3.0.md).
-For a downgrade, keep a copy of the current profile. ATerm 1.0 and 0.4.0 can both reopen the active
-schema-4 profile. Those releases ignore the 1.1 workspace file.
+For a downgrade, keep a copy of the current profile. Releases through 1.4.0
+cannot read schema 5. Restore the original schema-4 `config.json.pre-v5` as
+`config.json`, or restore a compatible profile, before launching them. The
+backup predates any new 1.5 terminal associations; keep the newer profile to
+recover those associations later. ATerm 1.0 and 0.4.0 can reopen schema 4 and
+ignore the 1.1 workspace file. A 1.5.1 to 1.5.0 return needs no schema migration.
 For a release that uses an earlier schema, restore a compatible configuration
 before launching it, and recover saved layouts from the same profile copy when needed. Terminals
 created since that copy may remain live on the same socket. Their ownership records remain in the
