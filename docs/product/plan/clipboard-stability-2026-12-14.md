@@ -63,9 +63,8 @@ that caused a skipped test.
 - No owner-desktop mechanical test, human approval, external code review,
   full release matrix, package publication or host installation is inferred.
 
-The updated backlog distinguishes the selected defect from phrase/delay
-configuration, a proposed remote tmux backend and previously parked work.
-It also reconciles D23–D32, D6/D7 and readability against shipped 1.5.0.
+Backlog reconciliation remains a separate local planning change and is excluded
+from this fix-only release at the owner's direction.
 
 ## Research trail
 
