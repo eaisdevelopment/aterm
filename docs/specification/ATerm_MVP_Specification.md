@@ -224,6 +224,15 @@ A normal shell exit may end its tmux session. Losing the tmux server or rebootin
 
 Clipboard behaviour is a mandatory acceptance requirement, not an optional usability enhancement. The embedded terminal must work with the actual Ubuntu system clipboard, not merely with an application-local buffer or X11 primary selection.
 
+**Owner correction, 14 December 2026 (BL-D34):** Ordinary left-drag selection
+and right-click Copy/Paste belong to ATerm even when a child requests mouse
+reporting or leaves that mode enabled after an abnormal exit. They must not
+require holding Shift or entering a shell reset command. Keep selection/copy
+native to VTE, explicit regular-clipboard writes, conditional Ctrl+C and the
+existing wheel/history route. Selecting text alone must not overwrite the
+regular clipboard; Linux PRIMARY remains a distinct toolkit/desktop mechanism.
+Apply the same policy after reconnect without restarting the pane process.
+
 | Input | Required terminal behaviour |
 | --- | --- |
 | Mouse drag | Select terminal text using the terminal widget |

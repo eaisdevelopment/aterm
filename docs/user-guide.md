@@ -66,6 +66,14 @@ terminal follows the live screen. **Ctrl+B** followed by **[** opens tmux copy m
 to return to live output. For text copied to other apps, select it in VTE and press **Ctrl+C**.
 With no selection that key goes to the foreground program. **Ctrl+V** pastes through VTE.
 
+Ordinary mouse drag selects text and right-click opens **Copy/Paste**, including
+when a terminal application requests mouse reporting. You do not need Shift for
+these clipboard gestures. A new plain drag replaces the previous selection;
+double/triple click and intentional Shift selection remain available. Selection
+alone does not copy to the regular clipboard. Linux PRIMARY and desktop
+clipboard-manager synchronization remain separate desktop behavior. The wheel
+still reaches a live mouse-aware program through the existing history policy.
+
 ## Save, switch and recover layouts
 
 **File → Save Layout As…** snapshots the groups, projects and visible terminal associations

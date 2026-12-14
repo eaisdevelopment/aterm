@@ -33,6 +33,7 @@ from aterm.sessions import (  # noqa: E402
     register_terminal,
 )
 from aterm.state import TerminalState  # noqa: E402
+from aterm.terminal_pointer import ClipboardTerminal  # noqa: E402
 from aterm.tmux import (  # noqa: E402
     CommandResult,
     HistoryPane,
@@ -477,7 +478,7 @@ class TerminalTab:
             self._placeholder.destroy()
             self._placeholder = None
         self._cancellable = Gio.Cancellable()
-        vte = Vte.Terminal()
+        vte = ClipboardTerminal()
         tab_accessible = self.widget.get_accessible()
         accessible = vte.get_accessible()
         if name := tab_accessible.get_name():
