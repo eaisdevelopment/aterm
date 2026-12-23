@@ -17,6 +17,7 @@ its own PR), then use it.
 | `open-worktree.sh BRANCH` | Check out an existing remote branch in its own worktree (for rebases and fix-ups) |
 | `ship-branch.sh WT SUBJECT [BODY]` | Commit a worktree, push, and open the PR if none is open; refuses main |
 | `wait-main-ci.sh [MIN]` | Wait for the CI run on origin/main's commit; exit 0 only on success |
+| `rerun-ci-job.sh RUN_ID FULL_SHA JOB_NAME` | Retry one failed, timed-out or cancelled tests job after verifying the exact run commit; preserves the original attempt and requires fresh result inspection |
 | `rebase-branch.sh WT [ONTO]` | Rebase a worktree's branch onto origin/main and push with lease; aborts and lists files on conflict |
 | `close-pr.sh N REASON` | Close a PR with a comment and delete its branch |
 | `release.sh VERSION EVIDENCE.json CHECKLIST.md` | Verify the exact main candidate, wait for the tag workflow, attach the completed evidence, and publish the draft |
