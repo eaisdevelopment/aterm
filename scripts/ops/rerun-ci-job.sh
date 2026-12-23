@@ -20,5 +20,5 @@ job=$(jq -er --arg name "$name" \
    | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled")
    | .databaseId | select(type == "number" and . > 0)' <<<"$details") ||
   die "one completed failed, timed-out or cancelled job is required"
-gh run rerun "$run" -R "$OPS_REPO" --job "$job"
+gh run rerun -R "$OPS_REPO" --job "$job"
 echo "requested $name retry for run $run at $expected; inspect the new result"
