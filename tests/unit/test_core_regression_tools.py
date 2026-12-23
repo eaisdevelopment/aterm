@@ -40,7 +40,9 @@ def summary(ci):
 
 def junit(path, tag=""):
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(f'<testsuites><testsuite tests="1"><testcase name="{CLIPBOARD}">{tag}</testcase></testsuite></testsuites>')
+    cases = "".join(f'<testcase name="{CLIPBOARD}[tmux-mouse-{mode}]">{tag}</testcase>'
+                    for mode in ("off", "on"))
+    path.write_text(f'<testsuites><testsuite tests="2">{cases}</testsuite></testsuites>')
     (path.parent / 'mutation.log').write_text('7/7 documented mutations caught\n')
 
 
@@ -70,7 +72,20 @@ def test_junit_requires_cases_and_live_clipboard_case(modules, tmp_path):
         with pytest.raises(live.RegressionError):
             live.strict_junit(path)
     junit(path)
-    assert live.strict_junit(path) == {"tests": 1, "skipped": 0, "failures": 0, "errors": 0}
+    assert live.strict_junit(path) == {"tests": 2, "skipped": 0, "failures": 0, "errors": 0}
+
+
+@pytest.mark.parametrize("name", [CLIPBOARD, f"{CLIPBOARD}[tmux-mouse-off]", f"{CLIPBOARD}[tmux-mouse-on]"])
+def test_both_validators_reject_missing_clipboard_mouse_mode(modules, tmp_path, name):
+    ci, live = modules
+    value = summary(ci)
+    for backend in ("x11", "wayland"):
+        junit(tmp_path / backend / "pytest.xml")
+    path = tmp_path / "wayland/pytest.xml"
+    path.write_text(f'<testsuites><testsuite tests="1"><testcase name="{name}"/></testsuite></testsuites>')
+    with pytest.raises(live.RegressionError):
+        live.strict_junit(path)
+    assert not ci.validate_summary(value, NONCE, REVISION, tmp_path)
 
 
 @pytest.mark.parametrize("change", ["missing-display", "wrong-backend", "missing-step", "failed-step", "skip-xml", "wrong-revision"])

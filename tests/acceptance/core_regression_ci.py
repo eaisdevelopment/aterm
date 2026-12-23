@@ -159,8 +159,9 @@ def validate_summary(summary: dict, nonce: str, revision: str, evidence: Path) -
                 or sum(int(suite.get("tests")) for suite in suites) != len(report.findall(".//testcase"))
                 or any(suite.get(key, "0") != "0" for suite in suites for key in ("skipped", "failures", "errors"))):
             return False
-        if not any(case.get("name") == "test_clipboard_shortcuts_with_a_real_vte_and_tmux_pane"
-                   for case in report.findall(".//testcase")):
+        name = "test_clipboard_shortcuts_with_a_real_vte_and_tmux_pane"
+        required = {f"{name}[tmux-mouse-off]", f"{name}[tmux-mouse-on]"}
+        if not required <= {case.get("name") for case in report.findall(".//testcase")}:
             return False
         mutation = literal_path(evidence / backend / "mutation.log")
         if not 0 < mutation.stat().st_size <= 1024 * 1024:
