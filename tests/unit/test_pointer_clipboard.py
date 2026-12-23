@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 
 import gi
 import pytest
@@ -97,11 +98,23 @@ def test_plain_drag_keeps_native_selection_and_right_click_menu(tmp_path, mouse)
         event(Gdk.EventType.BUTTON_RELEASE, 5 * width, height / 2)
         assert tab.copy_selection()
         assert board.wait_for_text() == "abcdefghijklmnopqrstuvwxyz\n"
+        commits = []
+        vte.connect("commit", lambda _vte, data, _size: commits.append(data))
         event(Gdk.EventType.BUTTON_PRESS, 15 * width, height / 2, button=3)
         assert until(tab._clipboard.menu.get_mapped), "right-click did not open Copy/Paste"
         assert [i.get_label() for i in tab._clipboard.menu.get_children()] == ["Copy", "Paste"]
-        pointer.button(3, False)
+        # A menu can consume the original release or close before it reaches
+        # VTE. Neither a late release nor later motion may report a right drag
+        # to tmux and open its menu, which would consume the next Ctrl+C.
         tab._clipboard.menu.popdown()
+        assert until(lambda: not tab._clipboard.menu.get_mapped())
+        event(Gdk.EventType.BUTTON_RELEASE, 15 * width, height / 2, button=3)
+        event(Gdk.EventType.MOTION_NOTIFY, 20 * width, height / 2)
+        reports = [int(match[1]) for data in commits
+                   if (match := re.match(r"\x1b\[<(\d+);", data))]
+        assert all(button & 3 != 2 for button in reports), commits
+        if mouse:
+            assert 35 in reports, "ordinary all-motion hover stopped reaching the child"
     finally:
         if pointer is not None:
             pointer.button(1, False)

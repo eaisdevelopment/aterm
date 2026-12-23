@@ -14,6 +14,9 @@ All notable changes to ATerm are recorded here. The format follows
   bridge are introduced.
 - Verify fresh-server, existing-server repair and server-recreation defaults,
   and exercise clipboard behavior with tmux mouse both enabled and disabled.
+- Open the terminal Copy/Paste menu without leaving VTE's right-button state
+  latched. Later pointer motion cannot open a tmux menu that consumes Ctrl+C.
+  Ordinary child-requested hover reporting remains available.
 
 ## [1.5.1] - 2026-12-14
 
