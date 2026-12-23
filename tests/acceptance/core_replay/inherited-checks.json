@@ -843,7 +843,7 @@
       {
         "stem": "features/keys",
         "checks": [
-          "wheel.server-mouse-off",
+          "wheel.server-mouse-on",
           "wheel.clipboard-selected",
           "wheel.clipboard-copied",
           "wheel.clipboard-no-program-input",
