@@ -23,23 +23,17 @@ _SESSION_PANE_STATES = "#{W:#{P:#{pane_dead}}}"
 
 # Decision D1 (2026-11-30): ATerm draws its own tab bar and names, so tmux's
 # chrome is redundant, and an agent should get Escape as soon as it is pressed.
-# `mouse` is deliberately absent: with mouse mode on tmux takes the drag, VTE
-# never forms a selection, and ATerm's Ctrl+C-copies-a-selection contract would
-# then interrupt the agent instead; this VTE build does not honour OSC 52, so
-# tmux's own selection could not reach the clipboard to compensate.
-# The checks behind these values, so a future proposal to change one has to
-# confront them rather than argue from taste:
-#   * tests/unit/test_vte_capabilities.py pins what this VTE does with OSC 52
-#     (it ignores it, under both terminators) and asserts that "mouse" stays
-#     out of this tuple;
-#   * the acceptance rows acodex is adding record the same two facts on the
-#     real display path.
-# Turning mouse mode on without revisiting both means Ctrl+C stops copying a
-# selection and starts interrupting the agent.
+# Owner correction, 2026-12-23: enable program-native wheel input for all
+# projects, including fresh servers. Full-screen programs can disable their
+# mouse route when tmux says mouse is off, leaving no usable scrolling when
+# alternate-screen history is empty. Since BL-D34, ClipboardTerminal reserves
+# ordinary left-drag and right-click for native VTE selection/Copy/Paste.
+# Keep that bypass; neither OSC 52 bridging nor synthetic arrows are needed.
 ERGONOMIC_OPTIONS = (
     ("escape-time", "10"),
     ("status", "off"),
     ("history-limit", "10000"),
+    ("mouse", "on"),
 )
 DEFAULT_EXTRA_DIRS = ("~/.local/bin", "/usr/local/bin", "/usr/bin", "/snap/bin")
 

@@ -75,7 +75,8 @@ def _until(predicate, timeout: float = 5.0) -> bool:
     return wait_until(predicate, timeout=timeout, iterate=iterate_gtk)
 
 
-def test_clipboard_shortcuts_with_a_real_vte_and_tmux_pane(live_server, tmp_path):
+@pytest.mark.parametrize("server_mouse", [False, True], ids=["tmux-mouse-off", "tmux-mouse-on"])
+def test_clipboard_shortcuts_with_a_real_vte_and_tmux_pane(live_server, tmp_path, server_mouse):
     display = Gdk.Display.get_default()
     assert display is not None
     assert display.__gtype__.name == {
@@ -90,6 +91,7 @@ def test_clipboard_shortcuts_with_a_real_vte_and_tmux_pane(live_server, tmp_path
     for args in (
         ("new-session", "-d", "-s", name, sys.executable, "-c", _RECORDER, str(trace)),
         ("set-option", "-g", "status", "off"),
+        ("set-option", "-g", "mouse", "on" if server_mouse else "off"),
     ):
         result = live_server.run(*args)
         assert result.returncode == 0, result.stderr
@@ -157,7 +159,8 @@ finally:
 '''
 
 
-def test_mouse_clipboard_survives_child_crash_and_same_pane_reconnect(live_server, tmp_path):
+@pytest.mark.parametrize("server_mouse", [False, True], ids=["tmux-mouse-off", "tmux-mouse-on"])
+def test_mouse_clipboard_survives_child_crash_and_same_pane_reconnect(live_server, tmp_path, server_mouse):
     """Native pointer/keys, real input bytes, abnormal exit and retained pane."""
     trace, child_file = tmp_path / "input", tmp_path / "mouse-child"
     terminal = Terminal("t_mouse_clipboard", "Mouse clipboard")
@@ -168,6 +171,7 @@ def test_mouse_clipboard_survives_child_crash_and_same_pane_reconnect(live_serve
                              str(trace), str(child_file))
     assert result.returncode == 0, result.stderr
     assert live_server.run("set-option", "-g", "status", "off").returncode == 0
+    assert live_server.run("set-option", "-g", "mouse", "on" if server_mouse else "off").returncode == 0
     identity_format = "#{session_id}|#{pane_id}|#{pane_pid}"
     def value(fmt):
         result = live_server.run("list-panes", "-t", "=" + name, "-F", fmt)

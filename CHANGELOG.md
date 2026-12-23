@@ -4,6 +4,17 @@ All notable changes to ATerm are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.2] - 2026-12-23
+
+- Enable native program mouse scrolling on ATerm's dedicated tmux server at
+  creation and startup repair. Full-screen programs that respect tmux's mouse
+  setting retain their wheel route in every project, including after a reboot.
+  Keep ordinary drag selection, conditional Ctrl+C, Ctrl+V and right-click
+  Copy/Paste on the protected native VTE path; no synthetic arrows or clipboard
+  bridge are introduced.
+- Verify fresh-server, existing-server repair and server-recreation defaults,
+  and exercise clipboard behavior with tmux mouse both enabled and disabled.
+
 ## [1.5.1] - 2026-12-14
 
 - Keep ordinary terminal drag selection and right-click Copy/Paste available

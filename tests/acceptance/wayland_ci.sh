@@ -56,6 +56,8 @@ if report.findall(".//skipped"):
     raise SystemExit("The native Wayland run must exercise the full display suite.")
 
 name = "test_clipboard_shortcuts_with_a_real_vte_and_tmux_pane"
-if report.find(f".//testcase[@name='{name}']") is None:
-    raise SystemExit("The live clipboard test did not run.")
+required = {f"{name}[tmux-mouse-off]", f"{name}[tmux-mouse-on]"}
+observed = {case.get("name") for case in report.findall(".//testcase")}
+if not required <= observed:
+    raise SystemExit("The live clipboard test must run with tmux mouse both off and on.")
 PY

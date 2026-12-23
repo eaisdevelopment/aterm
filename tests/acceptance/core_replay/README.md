@@ -70,6 +70,12 @@ can land outside the terminal when native window sizes/sidebar allocations
 differ. Coalescing, actual mouse-report bytes, program/history behavior, pane
 identity and unintended-input assertions remain mandatory.
 
+The retained wheel fixture's server-option oracle is adapted from mouse-off to
+mouse-on under the owner's 23 December 2026 policy correction. Its immutable
+input and hash remain unchanged. History navigation for non-reporting programs,
+actual child mouse reports, coalescing, input-byte and pane-identity assertions
+are retained; the policy change does not waive any wheel or clipboard check.
+
 Created-terminal ownership, ownership lifecycle and manual-mark restart
 adaptations use workspace_startup_fixture.activate_saved_workspace_fixture.
 Continuity's restart opts in with --saved-workspace-fixture. Only during those
