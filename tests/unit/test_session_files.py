@@ -50,10 +50,17 @@ def test_unknown_or_nonregular_destinations_are_preserved(tmp_path, kind):
         other = tmp_path / 'other.json'
         other.write_bytes(metadata())
         path.symlink_to(other)
+    if kind in ('invalid', 'future', 'unknown'):
+        # Make a read's ordinary atime update deterministic on relatime mounts.
+        os.utime(path, ns=(1, path.stat().st_mtime_ns))
     before = path.lstat()
     with pytest.raises((WorkspaceDocumentError, OSError)):
         inspect_destination(path)
-    assert path.lstat() == before
+    after = path.lstat()
+    # Inspection may update read access time. Identity, permissions, ownership,
+    # link count, size, modification/change times and original bytes must stay.
+    assert after[:7] == before[:7]
+    assert (after.st_mtime_ns, after.st_ctime_ns) == (before.st_mtime_ns, before.st_ctime_ns)
     if kind in ('invalid', 'future', 'unknown'):
         assert path.read_bytes() == (b'unknown bytes' if kind == 'invalid' else json.dumps(data).encode())
 
