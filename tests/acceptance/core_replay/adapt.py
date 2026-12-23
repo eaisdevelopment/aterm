@@ -256,6 +256,11 @@ def materialize(output: Path) -> dict[str, str]:
                 '                     *(["--restore-workspace-fixture"] if phase == "restart" else [])],\n'
                 '                    f"{backend}-{phase}.log")')
         if str(target_relative) == "inherited/features/diagnostic.py":
+            # The owner replaced the mouse-off policy on 23 December 2026.
+            # Keep the retained source/hash intact and adapt its explicit oracle.
+            content = replace(content,
+                'check("wheel.server-mouse-off", mouse == "off")',
+                'check("wheel.server-mouse-on", mouse == "on")')
             content = replace(content,
                 '''                def wheel(button: str, repeat: str = "1") -> None:
                     pointer(*move(window.get_allocated_width() * 2 // 3,

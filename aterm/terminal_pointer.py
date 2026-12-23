@@ -29,6 +29,13 @@ class ClipboardTerminal(Vte.Terminal):
     __gtype_name__ = "VteATermClipboardTerminal"
 
     def do_button_press_event(self, event: Gdk.EventButton) -> bool:
+        if event.button == 3 and (menu := self.get_context_menu()) is not None:
+            # GTK may consume the release while its popup owns the pointer.
+            # Passing this press through VTE leaves its right-button state
+            # latched, so later hover can report a drag into tmux. Open the
+            # same native menu without starting a VTE mouse gesture.
+            menu.popup_at_pointer(event)
+            return True
         if event.button not in (1, 3):
             return Vte.Terminal.do_button_press_event(self, event)
         if (
@@ -44,14 +51,18 @@ class ClipboardTerminal(Vte.Terminal):
         return Vte.Terminal.do_button_press_event(self, adapted.button)
 
     def do_button_release_event(self, event: Gdk.EventButton) -> bool:
-        # The release needs the same bypass as the press, or a right-button
-        # release can leak to the program after its menu was opened natively.
+        if event.button == 3 and self.get_context_menu() is not None:
+            return True
+        # Selection releases need the same bypass as their presses. The
+        # configured clipboard menu's release is consumed above.
         if event.button in (1, 3):
             adapted = _selection_event(event)
             return Vte.Terminal.do_button_release_event(self, adapted.button)
         return Vte.Terminal.do_button_release_event(self, event)
 
     def do_motion_notify_event(self, event: Gdk.EventMotion) -> bool:
+        if event.state & Gdk.ModifierType.BUTTON3_MASK and self.get_context_menu() is not None:
+            return True
         if event.state & (Gdk.ModifierType.BUTTON1_MASK | Gdk.ModifierType.BUTTON3_MASK):
             adapted = _selection_event(event)
             return Vte.Terminal.do_motion_notify_event(self, adapted.motion)

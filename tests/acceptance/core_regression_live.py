@@ -205,8 +205,10 @@ def strict_junit(path: Path) -> dict:
             or sum(int(suite.get("tests")) for suite in suites) != len(cases)
             or any(suite.get(key, "0") != "0" for suite in suites for key in ("skipped", "failures", "errors"))):
         raise RegressionError("JUnit declared counts are incomplete or inconsistent")
-    if not any(case.get("name") == "test_clipboard_shortcuts_with_a_real_vte_and_tmux_pane" for case in cases):
-        raise RegressionError("live clipboard test did not run")
+    name = "test_clipboard_shortcuts_with_a_real_vte_and_tmux_pane"
+    required = {f"{name}[tmux-mouse-off]", f"{name}[tmux-mouse-on]"}
+    if not required <= {case.get("name") for case in cases}:
+        raise RegressionError("live clipboard tests must run with tmux mouse both off and on")
     return {"tests": len(cases), "skipped": 0, "failures": 0, "errors": 0}
 
 
@@ -330,7 +332,9 @@ def worker(backend: str, nonce: str, revision: str) -> int:
                            check=True, env=environment, timeout=30)
             environment["WAYLAND_DISPLAY"] = "aterm-core-private"
             environment["ATERM_WESTON_KEY_FIFO"] = str(BASE / backend / "runtime/keyboard")
+            environment["ATERM_WESTON_POINTER_FIFO"] = str(BASE / backend / "runtime/pointer")
             os.mkfifo(environment["ATERM_WESTON_KEY_FIFO"], 0o600)
+            os.mkfifo(environment["ATERM_WESTON_POINTER_FIFO"], 0o600)
             compositor_log = (output / "weston-stderr.log").open("xb")
             compositor = subprocess.Popen(["weston", "--backend=headless", "--renderer=pixman", "--shell=kiosk",
                                            "--no-config", "--idle-time=0", "--width=1600", "--height=1000",

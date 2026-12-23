@@ -65,6 +65,11 @@ def test_create_argv_is_exact_and_isolated():
         "history-limit",
         "10000",
         ";",
+        "set-option",
+        "-g",
+        "mouse",
+        "on",
+        ";",
         "new-session",
         "-d",
         "-s",
@@ -529,6 +534,11 @@ def test_ergonomics_options_are_applied_to_the_dedicated_server():
         "-g",
         "history-limit",
         "10000",
+        ";",
+        "set-option",
+        "-g",
+        "mouse",
+        "on",
     ]
 
 
@@ -565,6 +575,7 @@ def test_the_ergonomics_options_reach_a_real_server(tmp_path):
             ("escape-time", "10"),
             ("status", "off"),
             ("history-limit", "10000"),
+            ("mouse", "on"),
         ):
             shown = subprocess.run(
                 [tmux, "-L", "aterm", "show-options", "-gv", option],

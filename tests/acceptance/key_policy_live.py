@@ -257,7 +257,7 @@ def main() -> None:
                     [tmux, "-L", "aterm", "show-options", "-gv", "mouse"],
                     text=True, timeout=3,
                 ).strip()
-                check("wheel.server-mouse-off", mouse == "off")
+                check("wheel.server-mouse-on", mouse == "on")
                 wheel("4", "3")
                 scrolled = until(scrolled_back)
                 check("wheel.coalesced-up", scrolled and len(history_commands) == 1,
