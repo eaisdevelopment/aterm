@@ -332,7 +332,9 @@ def worker(backend: str, nonce: str, revision: str) -> int:
                            check=True, env=environment, timeout=30)
             environment["WAYLAND_DISPLAY"] = "aterm-core-private"
             environment["ATERM_WESTON_KEY_FIFO"] = str(BASE / backend / "runtime/keyboard")
+            environment["ATERM_WESTON_POINTER_FIFO"] = str(BASE / backend / "runtime/pointer")
             os.mkfifo(environment["ATERM_WESTON_KEY_FIFO"], 0o600)
+            os.mkfifo(environment["ATERM_WESTON_POINTER_FIFO"], 0o600)
             compositor_log = (output / "weston-stderr.log").open("xb")
             compositor = subprocess.Popen(["weston", "--backend=headless", "--renderer=pixman", "--shell=kiosk",
                                            "--no-config", "--idle-time=0", "--width=1600", "--height=1000",
