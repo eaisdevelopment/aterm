@@ -17,6 +17,7 @@ All notable changes to ATerm are recorded here. The format follows
 - Open the terminal Copy/Paste menu without leaving VTE's right-button state
   latched. Later pointer motion cannot open a tmux menu that consumes Ctrl+C.
   Ordinary child-requested hover reporting remains available.
+- [Version-pinned installation and rollback instructions](https://github.com/eaisdevelopment/aterm/blob/v1.5.2/docs/releases/v1.5.2.md).
 
 ## [1.5.1] - 2026-12-14
 
